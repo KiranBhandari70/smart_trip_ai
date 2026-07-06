@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:local_auth/local_auth.dart';
-import '../../features/home/presentation/main_page.dart';
+import 'package:smart_trip_ai/features/home/presentation/home_dashboard.dart';
 
 class Biometric extends StatefulWidget {
   const Biometric({super.key});
@@ -48,7 +48,7 @@ class _BiometricState extends State<Biometric> {
           context,
           MaterialPageRoute(
             builder: (context)=>
-            const HomeScreen(),
+            const HomeDashboard(),
           ),
         );
 

@@ -88,22 +88,37 @@ class _BiometricState extends State<Biometric> {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: _authenticate,
-      child: Container(
-        padding:
-        const EdgeInsets.all(15),
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: Colors.white54,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        GestureDetector(
+          onTap: _authenticate,
+          child: Container(
+            padding: const EdgeInsets.all(15),
+            decoration: const BoxDecoration(
+              shape: BoxShape.circle,
+              color: Colors.white54,
+            ),
+            child: const Icon(
+              Icons.fingerprint_sharp,
+              size: 50,
+              color: Colors.black87,
+            ),
+          ),
         ),
-
-        child: const Icon(
-          Icons.fingerprint_sharp,
-          size:50,
-          color:Colors.black87,
-        ),
-      ),
+        if (_message.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text(
+            _message,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: Colors.indigo,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ],
     );
   }
 }

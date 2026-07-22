@@ -30,18 +30,95 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  Future<Map<String, dynamic>> register(String name, String email, String password) async {
+  Future<Map<String, dynamic>> sendOTP(String name, String email) async {
     _isLoading = true;
     notifyListeners();
-
     try {
-      final response = await ApiService.register(
+      return await ApiService.sendOTP(name: name, email: email);
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<Map<String, dynamic>> verifyAndRegister({
+    required String name,
+    required String email,
+    required String password,
+    required String otp,
+  }) async {
+    _isLoading = true;
+    notifyListeners();
+    try {
+      final response = await ApiService.verifyAndRegister(
         name: name,
         email: email,
         password: password,
+        otp: otp,
       );
-      
+
+      if (response['success'] == true && response['data'] != null) {
+        _user = response['data']['user'];
+        _token = response['data']['token'];
+      }
+
       return response;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<Map<String, dynamic>> googleLogin({
+    required String name,
+    required String email,
+    required String googleId,
+  }) async {
+    _isLoading = true;
+    notifyListeners();
+    try {
+      final response = await ApiService.googleLogin(
+        name: name,
+        email: email,
+        googleId: googleId,
+      );
+
+      if (response['success'] == true && response['data'] != null) {
+        _user = response['data']['user'];
+        _token = response['data']['token'];
+      }
+
+      return response;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<Map<String, dynamic>> forgotPassword(String email) async {
+    _isLoading = true;
+    notifyListeners();
+    try {
+      return await ApiService.forgotPassword(email: email);
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<Map<String, dynamic>> resetPassword({
+    required String email,
+    required String otp,
+    required String password,
+  }) async {
+    _isLoading = true;
+    notifyListeners();
+    try {
+      return await ApiService.resetPassword(
+        email: email,
+        otp: otp,
+        password: password,
+      );
     } finally {
       _isLoading = false;
       notifyListeners();

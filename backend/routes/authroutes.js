@@ -1,12 +1,5 @@
 import express from 'express';
-import {
-  register,
-  login,
-  getMe,
-  sendOTP,
-  verifyAndRegister,
-  forgotPassword,
-  resetPassword
+import {register,login,getMe,sendOTP,verifyAndRegister,forgotPassword,resetPassword,googleLogin
 } from '../controllers/authcontroller.js';
 
 import { protect } from '../middlewares/authmiddleware.js';
@@ -18,6 +11,7 @@ router.post('/verify-otp', verifyAndRegister);
 router.post('/register', register);
 router.post('/forgot-password', forgotPassword);
 router.post('/reset-password', resetPassword);
+router.post('/google-login', googleLogin);
 
 router.post('/login', login);
 

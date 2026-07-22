@@ -2,10 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'package:smart_trip_ai/core/theme/app_theme.dart';
 import 'features/authentication/presentation/login_screen.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
+
 
 void main() {
   WidgetsBinding widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
   FlutterNativeSplash.preserve(widgetsBinding: widgetsBinding);
+  dotenv.load(fileName: ".env");
   runApp(const SmartTripAI());
 }
 

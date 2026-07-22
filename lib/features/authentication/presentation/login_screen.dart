@@ -10,6 +10,7 @@ import './register_screen.dart';
 import '../../../core/services/biometric_service.dart';
 import '../../../core/services/api_service.dart';
 import '../../../features/home/presentation/home_dashboard.dart';
+import '../../../core/services/google_auth_service.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -23,7 +24,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
-  final Biometric biometric =  Biometric();
+  final GoogleAuthService _googleAuthService = GoogleAuthService();
 
   @override
   void dispose() {
@@ -65,6 +66,44 @@ class _LoginScreenState extends State<LoginScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text("Error: $e"),
+        ),
+      );
+    }
+  }
+
+  Future<void> _handleGoogleSignIn() async {
+    try {
+      final user = await _googleAuthService.signIn();
+
+      if (user == null) return;
+
+      final response = await ApiService.googleLogin(
+        name: user.displayName ?? "Google User",
+        email: user.email,
+        googleId: user.id,
+      );
+
+      if (response["success"] == true) {
+        if (!mounted) return;
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (context) => const HomeDashboard(),
+          ),
+        );
+      } else {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(response["message"] ?? "Google Login failed"),
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text("Google Sign-In failed: $e"),
         ),
       );
     }
@@ -152,6 +191,24 @@ class _LoginScreenState extends State<LoginScreen> {
                                   PrimaryButton(
                                     title: "Login",
                                     onPressed: _handleLogin,
+                                  ),
+
+                                  const SizedBox(height: 10),
+
+                                  const Text("OR"),
+
+                                  const SizedBox(height: 10),
+
+                                  OutlinedButton.icon(
+                                    onPressed: _handleGoogleSignIn,
+                                    icon: const Icon(Icons.g_mobiledata),
+                                    label: const Text("Continue with Google"),
+                                    style: OutlinedButton.styleFrom(
+                                      minimumSize: const Size(double.infinity, 45),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(15),
+                                      ),
+                                    ),
                                   ),
 
                                   const SizedBox(height: 10),

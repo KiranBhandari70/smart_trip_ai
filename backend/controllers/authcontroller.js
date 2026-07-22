@@ -4,8 +4,22 @@ import {
   sendRegistrationOTP,
   verifyOTPAndRegister,
   sendPasswordResetOTP,
-  resetPasswordWithOTP
+  resetPasswordWithOTP,
+  googleLogin as googleLoginService
 } from '../services/authservice.js';
+
+export const googleLogin = async (req, res, next) => {
+  try {
+    const data = await googleLoginService(req.body);
+    res.status(200).json({
+      success: true,
+      message: 'Google login successful',
+      data,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
 
 export const forgotPassword = async (req, res, next) => {
   try {

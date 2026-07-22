@@ -24,7 +24,7 @@ export const sendRegistrationOTP = async ({ name, email }) => {
     await sendEmail({
       email,
       subject: 'Smart Trip AI - Verification Code',
-      message: `Hello ${name}, your verification code is ${otp}. It expires in 10 minutes.`,
+      message: `Hello ${name}, your verification code is ${otp}. It expires in 3 minutes.`,
       html: `<h3>Welcome to Smart Trip AI</h3><p>Hello ${name},</p><p>Your verification code is: <b>${otp}</b></p><p>This code expires in 10 minutes.</p>`,
     });
   } catch (error) {
@@ -51,7 +51,7 @@ export const sendPasswordResetOTP = async ({ email }) => {
     await sendEmail({
       email,
       subject: 'Smart Trip AI - Password Reset Code',
-      message: `Your password reset code is ${otp}. It expires in 10 minutes.`,
+      message: `Your password reset code is ${otp}. It expires in 3 minutes.`,
       html: `<h3>Password Reset</h3><p>Your password reset code is: <b>${otp}</b></p><p>This code expires in 10 minutes.</p>`,
     });
   } catch (error) {
@@ -121,6 +121,31 @@ export const register = async ({ name, email, password }) => {
     id: user._id,
     name: user.name,
     email: user.email,
+  };
+};
+
+export const googleLogin = async ({ name, email, googleId }) => {
+  let user = await User.findOne({ email });
+
+  if (!user) {
+    // Create new user if they don't exist
+    user = await User.create({
+      name,
+      email,
+      password: Math.random().toString(36).slice(-10), // Random password
+      isVerified: true,
+    });
+  }
+
+  const token = generateToken(user._id);
+
+  return {
+    token,
+    user: {
+      id: user._id,
+      name: user.name,
+      email: user.email,
+    },
   };
 };
 

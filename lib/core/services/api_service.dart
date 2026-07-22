@@ -82,34 +82,6 @@ class ApiService {
     }
   }
 
-  // Register (Direct - Old)
-  static Future<Map<String, dynamic>> register({
-    required String name,
-    required String email,
-    required String password,
-  }) async {
-    try {
-      final response = await http.post(
-        Uri.parse("${ApiConstants.baseUrl}${ApiConstants.register}"),
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: jsonEncode({
-          "name": name,
-          "email": email,
-          "password": password,
-        }),
-      );
-
-      return jsonDecode(response.body);
-    } catch (e) {
-      return {
-        "success": false,
-        "message": "Connection failed: $e",
-      };
-    }
-  }
-
   // Login
   static Future<Map<String, dynamic>> login({
     required String email,
@@ -133,6 +105,28 @@ class ApiService {
         "success": false,
         "message": "Connection failed: $e",
       };
+    }
+  }
+
+  // Google Login
+  static Future<Map<String, dynamic>> googleLogin({
+    required String name,
+    required String email,
+    required String googleId,
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse("${ApiConstants.baseUrl}/auth/google-login"),
+        headers: {"Content-Type": "application/json"},
+        body: jsonEncode({
+          "name": name,
+          "email": email,
+          "googleId": googleId,
+        }),
+      );
+      return jsonDecode(response.body);
+    } catch (e) {
+      return {"success": false, "message": "Connection failed: $e"};
     }
   }
 }

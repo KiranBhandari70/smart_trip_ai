@@ -1,6 +1,7 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:smart_trip_ai/shared/widgets/card.dart';
+import '../../../core/services/google_auth_service.dart';
 import '../../../core/utils/validators.dart';
 import '../../../shared/widgets/app_logo.dart';
 import '../../../shared/widgets/custom_text_field.dart';
@@ -9,6 +10,7 @@ import '../../../shared/widgets/app_background.dart';
 import 'terms_and_conditions.dart';
 import 'register_otp_screen.dart';
 import '../../../core/services/api_service.dart';
+import '../../home/presentation/home_dashboard.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -23,6 +25,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
+  final GoogleAuthService _googleAuthService = GoogleAuthService();
 
   @override
   void dispose() {
@@ -67,6 +70,56 @@ class _RegisterScreenState extends State<RegisterScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text("Error: $e"),
+        ),
+      );
+    }
+  }
+
+  Future<void> _handleGoogleSignIn() async {
+    try {
+      final user = await _googleAuthService.signIn();
+
+      if (user == null) {
+        return;
+      }
+
+      debugPrint("Name: ${user.displayName}");
+      debugPrint("Email: ${user.email}");
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text("Welcome ${user.displayName}!"),
+        ),
+      );
+
+      // Send Google info to your backend.
+      final response = await ApiService.googleLogin(
+        name: user.displayName ?? "Google User",
+        email: user.email,
+        googleId: user.id,
+      );
+
+      if (response["success"] == true) {
+        if (!mounted) return;
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (context) => const HomeDashboard(),
+          ),
+        );
+      } else {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(response["message"] ?? "Google Login failed on server"),
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text("Google Sign-In failed: $e"),
         ),
       );
     }
@@ -196,7 +249,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
                       const SizedBox(height: 10),
                       OutlinedButton.icon(
-                        onPressed: () {},
+                        onPressed: _handleGoogleSignIn,
                         icon: const Icon(Icons.g_mobiledata),
                         label: const Text("Continue with Google"),
                         style: OutlinedButton.styleFrom(

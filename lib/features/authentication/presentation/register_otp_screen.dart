@@ -1,11 +1,12 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+import 'package:smart_trip_ai/providers/auth_provider.dart';
 import '../../../shared/widgets/app_background.dart';
 import '../../../shared/widgets/card.dart';
 import '../../../shared/widgets/primary_button.dart';
 import '../../../shared/widgets/app_logo.dart';
-import '../../../core/services/api_service.dart';
 import 'register_screen.dart';
 
 /// OTP Verification Screen for Registration.
@@ -38,7 +39,6 @@ class _RegisterOtpScreenState extends State<RegisterOtpScreen>
   late AnimationController _shakeController;
   late Animation<double> _shakeAnimation;
 
-  bool _isLoading = false;
   bool _isResending = false;
 
   // Countdown timer for resend OTP
@@ -109,10 +109,10 @@ class _RegisterOtpScreenState extends State<RegisterOtpScreen>
       return;
     }
 
-    setState(() => _isLoading = true);
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
 
     try {
-      final response = await ApiService.verifyAndRegister(
+      final response = await authProvider.verifyAndRegister(
         name: widget.name,
         email: widget.email,
         password: widget.password,
@@ -120,7 +120,6 @@ class _RegisterOtpScreenState extends State<RegisterOtpScreen>
       );
 
       if (!mounted) return;
-      setState(() => _isLoading = false);
 
       if (response["success"] == true) {
         _showSnackBar('Account created successfully! Please login.', isError: false);
@@ -134,7 +133,6 @@ class _RegisterOtpScreenState extends State<RegisterOtpScreen>
       }
     } catch (e) {
       if (!mounted) return;
-      setState(() => _isLoading = false);
       _showSnackBar('An error occurred: $e', isError: true);
     }
   }
@@ -143,11 +141,13 @@ class _RegisterOtpScreenState extends State<RegisterOtpScreen>
     if (_resendCountdown > 0 || _isResending) return;
 
     setState(() => _isResending = true);
+    
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
 
     try {
-      final response = await ApiService.sendOTP(
-        name: widget.name,
-        email: widget.email,
+      final response = await authProvider.sendOTP(
+        widget.name,
+        widget.email,
       );
 
       if (!mounted) return;
@@ -168,6 +168,7 @@ class _RegisterOtpScreenState extends State<RegisterOtpScreen>
     }
   }
 
+
   void _showSnackBar(String message, {bool isError = false}) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -181,6 +182,7 @@ class _RegisterOtpScreenState extends State<RegisterOtpScreen>
 
   @override
   Widget build(BuildContext context) {
+    final authProvider = Provider.of<AuthProvider>(context);
     return Scaffold(
       body: AppBackground(
         child: SafeArea(
@@ -270,7 +272,7 @@ class _RegisterOtpScreenState extends State<RegisterOtpScreen>
                       PrimaryButton(
                         title: 'Verify & Create Account',
                         onPressed: _handleVerify,
-                        isLoading: _isLoading,
+                        isLoading: authProvider.isLoading,
                       ),
 
                       const SizedBox(height: 20),

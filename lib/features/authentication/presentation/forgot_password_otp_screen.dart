@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../../../core/services/api_service.dart';
+import 'package:provider/provider.dart';
+import 'package:smart_trip_ai/providers/auth_provider.dart';
 import '../../../core/utils/validators.dart';
 import '../../../shared/widgets/app_background.dart';
 import '../../../shared/widgets/card.dart';
@@ -35,7 +36,6 @@ class _ForgotPasswordOtpScreenState extends State<ForgotPasswordOtpScreen>
   late AnimationController _shakeController;
   late Animation<double> _shakeAnimation;
 
-  bool _isLoading = false;
   bool _isResending = false;
   int _resendCountdown = 60;
   Timer? _resendTimer;
@@ -100,17 +100,16 @@ class _ForgotPasswordOtpScreenState extends State<ForgotPasswordOtpScreen>
 
     if (!_formKey.currentState!.validate()) return;
 
-    setState(() => _isLoading = true);
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
 
     try {
-      final response = await ApiService.resetPassword(
+      final response = await authProvider.resetPassword(
         email: widget.email,
         otp: otp,
         password: _passwordController.text,
       );
 
       if (!mounted) return;
-      setState(() => _isLoading = false);
 
       if (response["success"] == true) {
         _showSnackBar('Password reset successfully! Please login.', isError: false);
@@ -124,7 +123,6 @@ class _ForgotPasswordOtpScreenState extends State<ForgotPasswordOtpScreen>
       }
     } catch (e) {
       if (!mounted) return;
-      setState(() => _isLoading = false);
       _showSnackBar('An error occurred: $e', isError: true);
     }
   }
@@ -132,8 +130,11 @@ class _ForgotPasswordOtpScreenState extends State<ForgotPasswordOtpScreen>
   Future<void> _handleResend() async {
     if (_resendCountdown > 0 || _isResending) return;
     setState(() => _isResending = true);
+    
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+
     try {
-      final response = await ApiService.forgotPassword(email: widget.email);
+      final response = await authProvider.forgotPassword(widget.email);
       if (!mounted) return;
       setState(() => _isResending = false);
       if (response["success"] == true) {
@@ -163,6 +164,7 @@ class _ForgotPasswordOtpScreenState extends State<ForgotPasswordOtpScreen>
 
   @override
   Widget build(BuildContext context) {
+    final authProvider = Provider.of<AuthProvider>(context);
     return Scaffold(
       body: AppBackground(
         child: SafeArea(
@@ -229,7 +231,7 @@ class _ForgotPasswordOtpScreenState extends State<ForgotPasswordOtpScreen>
                         PrimaryButton(
                           title: 'Update Password',
                           onPressed: _handleResetPassword,
-                          isLoading: _isLoading,
+                          isLoading: authProvider.isLoading,
                         ),
                         
                         const SizedBox(height: 20),

@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:smart_trip_ai/features/authentication/presentation/forgot_password_otp_screen.dart';
 import 'package:smart_trip_ai/shared/widgets/card.dart';
-import '../../../core/services/api_service.dart';
+import 'package:smart_trip_ai/providers/auth_provider.dart';
 import '../../../core/utils/validators.dart';
 import '../../../shared/widgets/app_background.dart';
 import '../../../shared/widgets/custom_text_field.dart';
@@ -17,20 +18,18 @@ class ForgetPassword extends StatefulWidget {
 class _ForgetPasswordState extends State<ForgetPassword> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
-  bool _isLoading = false;
 
   Future<void> _handleSendOtp() async {
     if (!_formKey.currentState!.validate()) return;
 
-    setState(() => _isLoading = true);
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
 
     try {
-      final response = await ApiService.forgotPassword(
-        email: _emailController.text.trim(),
+      final response = await authProvider.forgotPassword(
+        _emailController.text.trim(),
       );
 
       if (!mounted) return;
-      setState(() => _isLoading = false);
 
       if (response["success"] == true) {
         Navigator.push(
@@ -48,7 +47,6 @@ class _ForgetPasswordState extends State<ForgetPassword> {
       }
     } catch (e) {
       if (!mounted) return;
-      setState(() => _isLoading = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text("Error: $e")),
       );
@@ -57,6 +55,7 @@ class _ForgetPasswordState extends State<ForgetPassword> {
 
   @override
   Widget build(BuildContext context) {
+    final authProvider = Provider.of<AuthProvider>(context);
     return Scaffold(
       body: AppBackground(
         child: SafeArea(
@@ -94,7 +93,7 @@ class _ForgetPasswordState extends State<ForgetPassword> {
                         const SizedBox(height: 16),
                         PrimaryButton(
                           title: "Send Code",
-                          isLoading: _isLoading,
+                          isLoading: authProvider.isLoading,
                           onPressed: _handleSendOtp,
                         ),
                         TextButton(
@@ -113,4 +112,5 @@ class _ForgetPasswordState extends State<ForgetPassword> {
     );
   }
 }
+
 

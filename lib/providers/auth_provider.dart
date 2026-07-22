@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../core/services/api_service.dart';
+import '../core/services/storage_service.dart';
 
 class AuthProvider extends ChangeNotifier {
   bool _isLoading = false;
@@ -11,6 +12,15 @@ class AuthProvider extends ChangeNotifier {
   String? _token;
   String? get token => _token;
 
+  AuthProvider() {
+    _loadToken();
+  }
+
+  Future<void> _loadToken() async {
+    _token = await StorageService.getToken();
+    notifyListeners();
+  }
+
   Future<Map<String, dynamic>> login(String email, String password) async {
     _isLoading = true;
     notifyListeners();
@@ -21,6 +31,9 @@ class AuthProvider extends ChangeNotifier {
       if (response['success'] == true) {
         _user = response['data']['user'];
         _token = response['data']['token'];
+        if (_token != null) {
+          await StorageService.saveToken(_token!);
+        }
       }
       
       return response;
@@ -60,6 +73,9 @@ class AuthProvider extends ChangeNotifier {
       if (response['success'] == true && response['data'] != null) {
         _user = response['data']['user'];
         _token = response['data']['token'];
+        if (_token != null) {
+          await StorageService.saveToken(_token!);
+        }
       }
 
       return response;
@@ -86,6 +102,9 @@ class AuthProvider extends ChangeNotifier {
       if (response['success'] == true && response['data'] != null) {
         _user = response['data']['user'];
         _token = response['data']['token'];
+        if (_token != null) {
+          await StorageService.saveToken(_token!);
+        }
       }
 
       return response;
@@ -125,9 +144,10 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  void logout() {
+  Future<void> logout() async {
     _user = null;
     _token = null;
+    await StorageService.clearToken();
     notifyListeners();
   }
 }

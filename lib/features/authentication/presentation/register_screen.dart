@@ -1,5 +1,6 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:smart_trip_ai/shared/widgets/card.dart';
 import '../../../core/services/google_auth_service.dart';
 import '../../../core/utils/validators.dart';
@@ -9,7 +10,7 @@ import '../../../shared/widgets/primary_button.dart';
 import '../../../shared/widgets/app_background.dart';
 import 'terms_and_conditions.dart';
 import 'register_otp_screen.dart';
-import '../../../core/services/api_service.dart';
+import 'package:smart_trip_ai/providers/auth_provider.dart';
 import '../../home/presentation/home_dashboard.dart';
 
 class RegisterScreen extends StatefulWidget {
@@ -39,10 +40,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
   Future<void> _handleRegister() async {
     if (!_formKey.currentState!.validate()) return;
 
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+
     try {
-      final response = await ApiService.sendOTP(
-        name: _nameController.text,
-        email: _emailController.text,
+      final response = await authProvider.sendOTP(
+        _nameController.text.trim(),
+        _emailController.text.trim(),
       );
 
       if (response["success"] == true) {
@@ -51,8 +54,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
           context,
           MaterialPageRoute(
             builder: (context) => RegisterOtpScreen(
-              email: _emailController.text,
-              name: _nameController.text,
+              email: _emailController.text.trim(),
+              name: _nameController.text.trim(),
               password: _passwordController.text,
             ),
           ),
@@ -76,6 +79,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
   }
 
   Future<void> _handleGoogleSignIn() async {
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+
     try {
       final user = await _googleAuthService.signIn();
 
@@ -83,17 +88,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         return;
       }
 
-      debugPrint("Name: ${user.displayName}");
-      debugPrint("Email: ${user.email}");
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text("Welcome ${user.displayName}!"),
-        ),
-      );
-
-      // Send Google info to your backend.
-      final response = await ApiService.googleLogin(
+      final response = await authProvider.googleLogin(
         name: user.displayName ?? "Google User",
         email: user.email,
         googleId: user.id,
@@ -124,6 +119,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       );
     }
   }
+
 
 
   void termsAndConditions() {

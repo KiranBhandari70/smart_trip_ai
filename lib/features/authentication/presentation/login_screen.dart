@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:smart_trip_ai/features/authentication/presentation/forgot_password_screen.dart';
 import 'package:smart_trip_ai/shared/widgets/card.dart';
 import 'package:smart_trip_ai/shared/widgets/app_background.dart';
@@ -8,9 +9,10 @@ import '../../../core/utils/validators.dart';
 import '../../../shared/widgets/app_logo.dart';
 import './register_screen.dart';
 import '../../../core/services/biometric_service.dart';
-import '../../../core/services/api_service.dart';
+import 'package:smart_trip_ai/providers/auth_provider.dart';
 import '../../../features/home/presentation/home_dashboard.dart';
 import '../../../core/services/google_auth_service.dart';
+
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -36,13 +38,16 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> _handleLogin() async {
     if (!_formKey.currentState!.validate()) return;
 
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+
     try {
-      final response = await ApiService.login(
-        email: _emailController.text,
-        password: _passwordController.text,
+      final response = await authProvider.login(
+        _emailController.text.trim(),
+        _passwordController.text,
       );
 
       if (response["success"] == true) {
+        if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text("Login Successful"),
@@ -56,13 +61,15 @@ class _LoginScreenState extends State<LoginScreen> {
           ),
         );
       } else {
+        if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(response["message"]),
+            content: Text(response["message"] ?? "Login failed"),
           ),
         );
       }
     } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text("Error: $e"),
@@ -71,13 +78,15 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+
   Future<void> _handleGoogleSignIn() async {
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
     try {
       final user = await _googleAuthService.signIn();
 
       if (user == null) return;
 
-      final response = await ApiService.googleLogin(
+      final response = await authProvider.googleLogin(
         name: user.displayName ?? "Google User",
         email: user.email,
         googleId: user.id,
@@ -108,6 +117,7 @@ class _LoginScreenState extends State<LoginScreen> {
       );
     }
   }
+
 
   void forgetPassword() {
     Navigator.push(context,

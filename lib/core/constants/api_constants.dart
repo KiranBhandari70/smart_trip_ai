@@ -1,6 +1,9 @@
 class ApiConstants {
-  // Replace YOUR_IP with the IPv4 address from ipconfig (e.g., 192.168.1.15)
-  static const String baseUrl = 'http://192.168.1.99:5000/api';
+  // Use YOUR_IP for physical device (e.g. '192.168.1.99')
+  // Use 10.0.2.2 for Android Emulator
+  static const String _ip = '192.168.1.42';
+  
+  static const String baseUrl = 'http://$_ip:5000/api';
 
   static const String login = '/auth/login';
   static const String register = '/auth/register';
@@ -8,3 +11,4 @@ class ApiConstants {
   static const String generateTrip = '/trip/generate';
   static const String recommendations = '/trip/recommendations';
 }
+

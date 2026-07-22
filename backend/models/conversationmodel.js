@@ -1,0 +1,32 @@
+import mongoose from 'mongoose';
+
+const conversationSchema = new mongoose.Schema({
+  userId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    required: true
+  },
+  status: {
+    type: String,
+    enum: ['collecting', 'generating', 'completed'],
+    default: 'collecting'
+  },
+  preferences: {
+    destination: { type: String, default: null },
+    budget: { type: Number, default: null },
+    duration: { type: Number, default: null },
+    travelDates: { type: String, default: null },
+    travelers: { type: Number, default: null },
+    travelType: { type: String, default: null },
+    interests: { type: [String], default: [] }
+  },
+  messages: [{
+    sender: { type: String, enum: ['ai', 'user'] },
+    text: { type: String },
+    timestamp: { type: Date, default: Date.now }
+  }],
+  lastItinerary: { type: mongoose.Schema.Types.Mixed, default: null }
+}, { timestamps: true });
+
+const Conversation = mongoose.model('Conversation', conversationSchema);
+export default Conversation;

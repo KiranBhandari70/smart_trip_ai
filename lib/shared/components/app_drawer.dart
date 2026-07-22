@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:smart_trip_ai/shared/widgets/app_logo.dart';
 import 'package:smart_trip_ai/features/history/presentation/trip_history_screen.dart';
 import 'package:smart_trip_ai/features/saved_trips/presentation/saved_trips_screen.dart';
@@ -6,6 +7,8 @@ import 'package:smart_trip_ai/features/trip_planning/presentation/trip_planner_s
 import 'package:smart_trip_ai/features/settings/presentation/settings_screen.dart';
 import 'package:smart_trip_ai/features/profile/presentation/profile_screen.dart';
 import 'package:smart_trip_ai/features/authentication/presentation/login_screen.dart';
+import '../../../providers/auth_provider.dart';
+import '../../../providers/chat_provider.dart';
 
 class AppDrawer extends StatelessWidget {
   const AppDrawer({super.key});
@@ -54,7 +57,12 @@ class AppDrawer extends StatelessWidget {
               leading: const Icon(Icons.chat_bubble_outline, color: Colors.indigo),
               title: const Text("New Chat"),
               onTap: () {
-                Navigator.pop(context); // Close drawer to return to current chat
+                final auth = Provider.of<AuthProvider>(context, listen: false);
+                final chat = Provider.of<ChatProvider>(context, listen: false);
+                if (auth.token != null) {
+                  chat.resetChat(auth.token!);
+                }
+                Navigator.pop(context);
               },
             ),
             ListTile(

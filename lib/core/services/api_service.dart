@@ -1,15 +1,138 @@
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+import '../constants/api_constants.dart';
+
 class ApiService {
-
-  Future<dynamic> get(
-      String endpoint) async {
-
-    // implement later
+  // Send OTP
+  static Future<Map<String, dynamic>> sendOTP({
+    required String name,
+    required String email,
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse("${ApiConstants.baseUrl}/auth/send-otp"),
+        headers: {"Content-Type": "application/json"},
+        body: jsonEncode({"name": name, "email": email}),
+      );
+      return jsonDecode(response.body);
+    } catch (e) {
+      return {"success": false, "message": "Connection failed: $e"};
+    }
   }
 
-  Future<dynamic> post(
-      String endpoint,
-      Map<String, dynamic> data) async {
+  // Verify OTP and Register
+  static Future<Map<String, dynamic>> verifyAndRegister({
+    required String name,
+    required String email,
+    required String password,
+    required String otp,
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse("${ApiConstants.baseUrl}/auth/verify-otp"),
+        headers: {"Content-Type": "application/json"},
+        body: jsonEncode({
+          "name": name,
+          "email": email,
+          "password": password,
+          "otp": otp,
+        }),
+      );
+      return jsonDecode(response.body);
+    } catch (e) {
+      return {"success": false, "message": "Connection failed: $e"};
+    }
+  }
 
-    // implement later
+  // Forgot Password
+  static Future<Map<String, dynamic>> forgotPassword({
+    required String email,
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse("${ApiConstants.baseUrl}/auth/forgot-password"),
+        headers: {"Content-Type": "application/json"},
+        body: jsonEncode({"email": email}),
+      );
+      return jsonDecode(response.body);
+    } catch (e) {
+      return {"success": false, "message": "Connection failed: $e"};
+    }
+  }
+
+  // Reset Password
+  static Future<Map<String, dynamic>> resetPassword({
+    required String email,
+    required String otp,
+    required String password,
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse("${ApiConstants.baseUrl}/auth/reset-password"),
+        headers: {"Content-Type": "application/json"},
+        body: jsonEncode({
+          "email": email,
+          "otp": otp,
+          "password": password,
+        }),
+      );
+      return jsonDecode(response.body);
+    } catch (e) {
+      return {"success": false, "message": "Connection failed: $e"};
+    }
+  }
+
+  // Register (Direct - Old)
+  static Future<Map<String, dynamic>> register({
+    required String name,
+    required String email,
+    required String password,
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse("${ApiConstants.baseUrl}${ApiConstants.register}"),
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: jsonEncode({
+          "name": name,
+          "email": email,
+          "password": password,
+        }),
+      );
+
+      return jsonDecode(response.body);
+    } catch (e) {
+      return {
+        "success": false,
+        "message": "Connection failed: $e",
+      };
+    }
+  }
+
+  // Login
+  static Future<Map<String, dynamic>> login({
+    required String email,
+    required String password,
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse("${ApiConstants.baseUrl}${ApiConstants.login}"),
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: jsonEncode({
+          "email": email,
+          "password": password,
+        }),
+      );
+
+      return jsonDecode(response.body);
+    } catch (e) {
+      return {
+        "success": false,
+        "message": "Connection failed: $e",
+      };
+    }
   }
 }

@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:smart_trip_ai/shared/widgets/app_background.dart';
 import '../../../shared/components/app_drawer.dart';
 
 class ChatMessage {

@@ -8,6 +8,8 @@ import '../../../core/utils/validators.dart';
 import '../../../shared/widgets/app_logo.dart';
 import './register_screen.dart';
 import '../../../core/services/biometric_service.dart';
+import '../../../core/services/api_service.dart';
+import '../../../features/home/presentation/home_dashboard.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -30,11 +32,40 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  void _handleLogin() {
-    if (_formKey.currentState?.validate() ?? false) {
-      // Logic for Login
+  Future<void> _handleLogin() async {
+    if (!_formKey.currentState!.validate()) return;
+
+    try {
+      final response = await ApiService.login(
+        email: _emailController.text,
+        password: _passwordController.text,
+      );
+
+      if (response["success"] == true) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text("Login Successful"),
+          ),
+        );
+
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (context) => const HomeDashboard(),
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(response["message"]),
+          ),
+        );
+      }
+    } catch (e) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Processing Login...')),
+        SnackBar(
+          content: Text("Error: $e"),
+        ),
       );
     }
   }
@@ -79,6 +110,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                   const SizedBox(height: 16),
 
                                   CustomTextField(
+                                    controller: _emailController,
                                     hintText: "Email",
                                     prefixIcon: Icons.mark_email_read,
                                     keyboardType: TextInputType.emailAddress,
@@ -89,6 +121,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                   const SizedBox (height: 16),
 
                                   CustomTextField(
+                                    controller: _passwordController,
                                     hintText: "Password",
                                     prefixIcon: Icons.lock_person,
                                     obscureText: true,

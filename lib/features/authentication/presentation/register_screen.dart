@@ -7,6 +7,8 @@ import '../../../shared/widgets/custom_text_field.dart';
 import '../../../shared/widgets/primary_button.dart';
 import '../../../shared/widgets/app_background.dart';
 import 'terms_and_conditions.dart';
+import 'register_otp_screen.dart';
+import '../../../core/services/api_service.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -31,14 +33,46 @@ class _RegisterScreenState extends State<RegisterScreen> {
     super.dispose();
   }
 
-  void _handleRegister() {
-    if (_formKey.currentState?.validate() ?? false) {
-      // Logic for registration
+  Future<void> _handleRegister() async {
+    if (!_formKey.currentState!.validate()) return;
+
+    try {
+      final response = await ApiService.sendOTP(
+        name: _nameController.text,
+        email: _emailController.text,
+      );
+
+      if (response["success"] == true) {
+        if (!mounted) return;
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => RegisterOtpScreen(
+              email: _emailController.text,
+              name: _nameController.text,
+              password: _passwordController.text,
+            ),
+          ),
+        );
+      } else {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(response["message"] ?? "Failed to send OTP"),
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Processing Registration...')),
+        SnackBar(
+          content: Text("Error: $e"),
+        ),
       );
     }
   }
+
+
   void termsAndConditions() {
     Navigator.push(context,
       MaterialPageRoute(builder: (context) => const TermsAndConditions(),),);

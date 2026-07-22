@@ -1,0 +1,395 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../../../shared/widgets/app_background.dart';
+import '../../../shared/widgets/card.dart';
+import '../../../shared/widgets/primary_button.dart';
+import '../../../shared/widgets/app_logo.dart';
+import '../../../core/services/api_service.dart';
+import 'register_screen.dart';
+
+/// OTP Verification Screen for Registration.
+/// Receives the email and user data from [RegisterScreen]
+/// and asks the user to enter the 6-digit OTP sent to their email.
+class RegisterOtpScreen extends StatefulWidget {
+  final String email;
+  final String name;
+  final String password;
+
+  const RegisterOtpScreen({
+    super.key,
+    required this.email,
+    required this.name,
+    required this.password,
+  });
+
+  @override
+  State<RegisterOtpScreen> createState() => _RegisterOtpScreenState();
+}
+
+class _RegisterOtpScreenState extends State<RegisterOtpScreen>
+    with SingleTickerProviderStateMixin {
+  // 6 individual controllers and focus nodes for each OTP digit box
+  final List<TextEditingController> _controllers =
+      List.generate(6, (_) => TextEditingController());
+  final List<FocusNode> _focusNodes =
+      List.generate(6, (_) => FocusNode());
+
+  late AnimationController _shakeController;
+  late Animation<double> _shakeAnimation;
+
+  bool _isLoading = false;
+  bool _isResending = false;
+
+  // Countdown timer for resend OTP
+  int _resendCountdown = 60;
+  Timer? _resendTimer;
+
+  @override
+  void initState() {
+    super.initState();
+
+    // Shake animation for invalid OTP feedback
+    _shakeController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 500),
+    );
+    _shakeAnimation = Tween<double>(begin: 0, end: 10).animate(
+      CurvedAnimation(parent: _shakeController, curve: Curves.elasticIn),
+    );
+
+    _startResendTimer();
+  }
+
+  @override
+  void dispose() {
+    for (final c in _controllers) { c.dispose(); }
+    for (final f in _focusNodes) { f.dispose(); }
+    _shakeController.dispose();
+    _resendTimer?.cancel();
+    super.dispose();
+  }
+
+  void _startResendTimer() {
+    _resendCountdown = 60;
+    _resendTimer?.cancel();
+    _resendTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) { timer.cancel(); return; }
+      setState(() {
+        if (_resendCountdown > 0) {
+          _resendCountdown--;
+        } else {
+          timer.cancel();
+        }
+      });
+    });
+  }
+
+  /// Combines the 6 digit boxes into one OTP string
+  String get _otpValue =>
+      _controllers.map((c) => c.text).join();
+
+  void _onDigitChanged(int index, String value) {
+    if (value.isNotEmpty && index < 5) {
+      // Auto-advance to the next box
+      FocusScope.of(context).requestFocus(_focusNodes[index + 1]);
+    } else if (value.isEmpty && index > 0) {
+      // Move back on delete
+      FocusScope.of(context).requestFocus(_focusNodes[index - 1]);
+    }
+    setState(() {});
+  }
+
+  void _handleVerify() async {
+    final otp = _otpValue;
+
+    if (otp.length < 6) {
+      _showSnackBar('Please enter all 6 digits of the OTP.', isError: true);
+      _shakeController.forward(from: 0);
+      return;
+    }
+
+    setState(() => _isLoading = true);
+
+    try {
+      final response = await ApiService.verifyAndRegister(
+        name: widget.name,
+        email: widget.email,
+        password: widget.password,
+        otp: otp,
+      );
+
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+
+      if (response["success"] == true) {
+        _showSnackBar('Account created successfully! Please login.', isError: false);
+        Future.delayed(const Duration(seconds: 1), () {
+          if (!mounted) return;
+          Navigator.of(context).popUntil((route) => route.isFirst);
+        });
+      } else {
+        _showSnackBar(response["message"] ?? 'Verification failed', isError: true);
+        _shakeController.forward(from: 0);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      _showSnackBar('An error occurred: $e', isError: true);
+    }
+  }
+
+  void _handleResend() async {
+    if (_resendCountdown > 0 || _isResending) return;
+
+    setState(() => _isResending = true);
+
+    try {
+      final response = await ApiService.sendOTP(
+        name: widget.name,
+        email: widget.email,
+      );
+
+      if (!mounted) return;
+      setState(() => _isResending = false);
+
+      if (response["success"] == true) {
+        for (final c in _controllers) { c.clear(); }
+        FocusScope.of(context).requestFocus(_focusNodes[0]);
+        _startResendTimer();
+        _showSnackBar('A new OTP has been sent to ${widget.email}');
+      } else {
+        _showSnackBar(response["message"] ?? 'Failed to resend OTP', isError: true);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isResending = false);
+      _showSnackBar('An error occurred: $e', isError: true);
+    }
+  }
+
+  void _showSnackBar(String message, {bool isError = false}) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: isError ? Colors.redAccent : Colors.green.shade600,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: AppBackground(
+        child: SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(25),
+            child: Column(
+              children: [
+                const AppLogo(width: 130),
+
+                Cards(
+                  child: Column(
+                    children: [
+                      // Icon
+                      Container(
+                        width: 64,
+                        height: 64,
+                        decoration: BoxDecoration(
+                          color: Colors.indigo.shade50,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          Icons.mark_email_read_rounded,
+                          size: 32,
+                          color: Colors.indigo.shade600,
+                        ),
+                      ),
+
+                      const SizedBox(height: 16),
+
+                      const Text(
+                        'Verify Your Email',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.black87,
+                        ),
+                      ),
+
+                      const SizedBox(height: 8),
+
+                      Text(
+                        'We\'ve sent a 6-digit code to',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.grey.shade600,
+                        ),
+                      ),
+
+                      const SizedBox(height: 2),
+
+                      Text(
+                        widget.email,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.indigo,
+                        ),
+                      ),
+
+                      const SizedBox(height: 28),
+
+                      // OTP Boxes
+                      AnimatedBuilder(
+                        animation: _shakeAnimation,
+                        builder: (context, child) => Transform.translate(
+                          offset: Offset(
+                            _shakeAnimation.value *
+                                (_shakeController.status ==
+                                        AnimationStatus.forward
+                                    ? 1
+                                    : -1),
+                            0,
+                          ),
+                          child: child,
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: List.generate(6, (index) => _buildOtpBox(index)),
+                        ),
+                      ),
+
+                      const SizedBox(height: 28),
+
+                      // Verify Button
+                      PrimaryButton(
+                        title: 'Verify & Create Account',
+                        onPressed: _handleVerify,
+                        isLoading: _isLoading,
+                      ),
+
+                      const SizedBox(height: 20),
+
+                      // Resend OTP section
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            "Didn't receive the code? ",
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Colors.grey.shade600,
+                            ),
+                          ),
+                          _resendCountdown > 0
+                              ? Text(
+                                  'Resend in ${_resendCountdown}s',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.grey.shade400,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                )
+                              : GestureDetector(
+                                  onTap: _handleResend,
+                                  child: _isResending
+                                      ? const SizedBox(
+                                          width: 14,
+                                          height: 14,
+                                          child: CircularProgressIndicator(
+                                              strokeWidth: 2),
+                                        )
+                                      : const Text(
+                                          'Resend OTP',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: Colors.indigo,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                ),
+                        ],
+                      ),
+
+                      const SizedBox(height: 12),
+
+                      // Wrong email? Go back
+                      GestureDetector(
+                        onTap: () => Navigator.pop(context),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(Icons.arrow_back_ios_new_rounded,
+                                size: 12, color: Colors.grey.shade500),
+                            const SizedBox(width: 4),
+                            Text(
+                              'Wrong email? Go back',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Colors.grey.shade500,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildOtpBox(int index) {
+    final isFilled = _controllers[index].text.isNotEmpty;
+
+    return SizedBox(
+      width: 44,
+      height: 52,
+      child: TextFormField(
+        controller: _controllers[index],
+        focusNode: _focusNodes[index],
+        keyboardType: TextInputType.number,
+        textAlign: TextAlign.center,
+        maxLength: 1,
+        style: const TextStyle(
+          fontSize: 20,
+          fontWeight: FontWeight.bold,
+          color: Colors.indigo,
+        ),
+        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+        onChanged: (val) => _onDigitChanged(index, val),
+        decoration: InputDecoration(
+          counterText: '',
+          contentPadding: EdgeInsets.zero,
+          filled: true,
+          fillColor: isFilled
+              ? Colors.indigo.shade50
+              : Colors.white.withValues(alpha: 0.7),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: BorderSide(
+              color: isFilled ? Colors.indigo.shade400 : Colors.black12,
+              width: 1.5,
+            ),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: BorderSide(
+              color: Colors.indigo.shade600,
+              width: 2,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

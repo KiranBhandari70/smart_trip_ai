@@ -29,3 +29,9 @@ export const getCityById = async (id) => {
 export const getAllCities = async () => {
   return await City.find().limit(100);
 };
+
+export const getCityByName = async (city) => {
+    return await City.findOne({
+        city: { $regex: `^${city}$`, $options: "i" }
+    });
+};

@@ -55,3 +55,9 @@ export const filterHotels = async ({
 
   return await Hotel.find(query).limit(20);
 };
+
+export const getHotelsByCity = async (city) => {
+    return await Hotel.find({
+        city: { $regex: city, $options: "i" }
+    });
+};

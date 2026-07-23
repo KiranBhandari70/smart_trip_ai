@@ -67,3 +67,9 @@ export const filterRestaurants = async ({
 
   return await Restaurant.find(query).limit(20);
 };
+
+export const getRestaurantsByCity = async (city) => {
+    return await Restaurant.find({
+        city: { $regex: city, $options: "i" }
+    });
+};

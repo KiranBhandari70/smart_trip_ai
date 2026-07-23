@@ -9,6 +9,7 @@ import cityRoutes from "./routes/cityRoutes.js";
 import attractionRoutes from "./routes/touristattractionroutes.js";
 import hotelRoutes from "./routes/hotelroutes.js";
 import restaurantRoutes from "./routes/restaurantroutes.js";
+import tripRoutes from "./routes/triproutes.js";
 
 dotenv.config();
 
@@ -29,6 +30,7 @@ app.use("/api/cities", cityRoutes);
 app.use("/api/attractions", attractionRoutes);
 app.use("/api/hotels", hotelRoutes);
 app.use("/api/restaurants", restaurantRoutes);
+app.use("/api/trips", tripRoutes);
 
 // Test Route
 app.get('/', (req, res) => {

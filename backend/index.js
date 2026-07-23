@@ -5,6 +5,10 @@ import connectDB from './config/db.js';
 import authRoutes from './routes/authroutes.js';
 import chatRoutes from './routes/chatroutes.js';
 import errorHandler from './middlewares/errormiddleware.js';
+import cityRoutes from "./routes/cityRoutes.js";
+import attractionRoutes from "./routes/touristattractionroutes.js";
+import hotelRoutes from "./routes/hotelroutes.js";
+import restaurantRoutes from "./routes/restaurantroutes.js";
 
 dotenv.config();
 
@@ -21,7 +25,10 @@ app.use(express.urlencoded({ extended: true }));
 // Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/chat', chatRoutes);
-
+app.use("/api/cities", cityRoutes);
+app.use("/api/attractions", attractionRoutes);
+app.use("/api/hotels", hotelRoutes);
+app.use("/api/restaurants", restaurantRoutes);
 
 // Test Route
 app.get('/', (req, res) => {

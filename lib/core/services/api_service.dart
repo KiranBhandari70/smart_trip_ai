@@ -129,4 +129,52 @@ class ApiService {
       return {"success": false, "message": "Connection failed: $e"};
     }
   }
+
+  // Generic GET
+  static Future<Map<String, dynamic>> get({
+    required String endpoint,
+    String? token,
+  }) async {
+    try {
+      final response = await http.get(
+        Uri.parse("${ApiConstants.baseUrl}$endpoint"),
+        headers: {
+          "Content-Type": "application/json",
+          if (token != null) "Authorization": "Bearer $token",
+        },
+      );
+
+      return jsonDecode(response.body);
+    } catch (e) {
+      return {
+        "success": false,
+        "message": "Connection failed: $e",
+      };
+    }
+  }
+
+// Generic POST
+  static Future<Map<String, dynamic>> post({
+    required String endpoint,
+    required Map<String, dynamic> body,
+    String? token,
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse("${ApiConstants.baseUrl}$endpoint"),
+        headers: {
+          "Content-Type": "application/json",
+          if (token != null) "Authorization": "Bearer $token",
+        },
+        body: jsonEncode(body),
+      );
+
+      return jsonDecode(response.body);
+    } catch (e) {
+      return {
+        "success": false,
+        "message": "Connection failed: $e",
+      };
+    }
+  }
 }

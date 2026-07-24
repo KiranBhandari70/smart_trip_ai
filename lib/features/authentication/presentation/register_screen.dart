@@ -10,7 +10,7 @@ import '../../../shared/widgets/primary_button.dart';
 import '../../../shared/widgets/app_background.dart';
 import 'terms_and_conditions.dart';
 import 'register_otp_screen.dart';
-import 'package:smart_trip_ai/providers/auth_provider.dart';
+import '../providers/auth_provider.dart';
 import '../../home/presentation/home_dashboard.dart';
 
 class RegisterScreen extends StatefulWidget {

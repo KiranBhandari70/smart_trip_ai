@@ -2,7 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-import 'package:smart_trip_ai/providers/auth_provider.dart';
+import '../providers/auth_provider.dart';
 import '../../../shared/widgets/app_background.dart';
 import '../../../shared/widgets/card.dart';
 import '../../../shared/widgets/primary_button.dart';

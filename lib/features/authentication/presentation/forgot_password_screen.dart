@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:smart_trip_ai/features/authentication/presentation/forgot_password_otp_screen.dart';
 import 'package:smart_trip_ai/shared/widgets/card.dart';
-import 'package:smart_trip_ai/providers/auth_provider.dart';
+import '../providers/auth_provider.dart';
 import '../../../core/utils/validators.dart';
 import '../../../shared/widgets/app_background.dart';
 import '../../../shared/widgets/custom_text_field.dart';

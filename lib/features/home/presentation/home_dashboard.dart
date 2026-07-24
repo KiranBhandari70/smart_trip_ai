@@ -1,10 +1,9 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:smart_trip_ai/providers/auth_provider.dart';
-import 'package:smart_trip_ai/providers/chat_provider.dart';
-import 'package:smart_trip_ai/models/chat_message.dart';
 import '../../../shared/components/app_drawer.dart';
+import '../../authentication/providers/auth_provider.dart';
+import '../../chat/models/message_model.dart';
+import '../../chat/providers/chat_provider.dart';
 import '../../itinerary/widgets/itinerary_card.dart';
 
 class HomeDashboard extends StatefulWidget {
@@ -113,7 +112,7 @@ class _HomeDashboardState extends State<HomeDashboard> with TickerProviderStateM
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.4),
+        color: Colors.white.withValues(alpha: 0.4),
         border: const Border(
           bottom: BorderSide(color: Colors.white24, width: 1),
         ),
@@ -123,7 +122,7 @@ class _HomeDashboardState extends State<HomeDashboard> with TickerProviderStateM
           Builder(
             builder: (context) => Container(
               decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.6),
+                color: Colors.white.withValues(alpha: 0.6),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: IconButton(
@@ -194,7 +193,7 @@ class _HomeDashboardState extends State<HomeDashboard> with TickerProviderStateM
           child: Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.5),
+              color: Colors.white.withValues(alpha:0.5),
               borderRadius: BorderRadius.circular(16),
               border: Border.all(color: Colors.white54),
             ),
@@ -212,7 +211,7 @@ class _HomeDashboardState extends State<HomeDashboard> with TickerProviderStateM
     );
   }
 
-  Widget _buildConversationView(List<ChatMessage> messages) {
+  Widget _buildConversationView(List<MessageModel> messages) {
     return ListView.builder(
       controller: _scrollController,
       physics: const BouncingScrollPhysics(),
@@ -224,7 +223,7 @@ class _HomeDashboardState extends State<HomeDashboard> with TickerProviderStateM
     );
   }
 
-  Widget _buildMessageRow(ChatMessage message, bool isLast) {
+  Widget _buildMessageRow(MessageModel message, bool isLast) {
     final isUser = message.sender == MessageSender.user;
     final chatProvider = Provider.of<ChatProvider>(context, listen: false);
 
@@ -243,7 +242,7 @@ class _HomeDashboardState extends State<HomeDashboard> with TickerProviderStateM
                 child: Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: isUser ? Colors.indigo : Colors.white.withOpacity(0.8),
+                    color: isUser ? Colors.indigo : Colors.white.withValues(alpha:0.8),
                     borderRadius: BorderRadius.circular(16),
                   ),
                   child: Text(
@@ -277,7 +276,7 @@ class _HomeDashboardState extends State<HomeDashboard> with TickerProviderStateM
   Widget _buildBottomInputBar(ThemeData theme, bool isLoading) {
     return Container(
       padding: const EdgeInsets.all(12),
-      color: Colors.white.withOpacity(0.4),
+      color: Colors.white.withValues(alpha: 0.4),
       child: Row(
         children: [
           Expanded(
@@ -286,7 +285,7 @@ class _HomeDashboardState extends State<HomeDashboard> with TickerProviderStateM
               decoration: InputDecoration(
                 hintText: "Where to?",
                 filled: true,
-                fillColor: Colors.white.withOpacity(0.8),
+                fillColor: Colors.white.withValues(alpha: 0.8),
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
               ),
               onSubmitted: isLoading ? null : _handleSendMessage,

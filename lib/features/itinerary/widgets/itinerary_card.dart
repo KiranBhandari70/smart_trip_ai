@@ -23,7 +23,7 @@ class ItineraryCard extends StatelessWidget {
         width: double.infinity,
         padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.9),
+        color: Colors.white.withValues(alpha:0.9),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: Colors.indigo.shade100, width: 1.5),
         boxShadow: const [
@@ -43,7 +43,7 @@ class ItineraryCard extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  data['title'] ?? "Your Trip Itinerary",
+                  data['title']?.toString() ?? "Your Trip Itinerary",
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
@@ -55,9 +55,10 @@ class ItineraryCard extends StatelessWidget {
           ),
           const Divider(height: 20),
           Text(
-            data['summary'] ?? "",
+            data['summary']?.toString() ?? "",
             style: const TextStyle(fontSize: 13, color: Colors.black54),
           ),
+
           const SizedBox(height: 16),
           ...days.map((day) => _buildDaySection(day)).toList(),
           const Divider(height: 24),
@@ -103,19 +104,21 @@ class ItineraryCard extends StatelessWidget {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      "${act['startTime']} - ${act['title']}",
+                      "${act['startTime']?.toString() ?? ''} - ${act['title']?.toString() ?? ''}",
                       style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                     ),
                   ),
+
                 ],
               ),
               Padding(
                 padding: const EdgeInsets.only(left: 16),
                 child: Text(
-                  act['description'] ?? "",
+                  act['description']?.toString() ?? "",
                   style: const TextStyle(fontSize: 12, color: Colors.black54),
                 ),
               ),
+
             ],
           ),
         )).toList(),

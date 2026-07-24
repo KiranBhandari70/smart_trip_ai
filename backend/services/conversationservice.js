@@ -20,27 +20,124 @@ export const getNextQuestion = (preferences) => {
  * Later, this will call an LLM (OpenAI/Gemini) to parse the message.
  */
 export const extractPreferences = (text, currentPrefs) => {
-  const updatedPrefs = { ...currentPrefs };
-  const lowerText = text.toLowerCase();
+  const prefs = {
+    ...currentPrefs,
+    interests: currentPrefs.interests || [],
+  };
 
-  // Simple heuristic parsing (Temporary placeholder for LLM)
-  if (!updatedPrefs.destination && text.length > 2) updatedPrefs.destination = text;
-  else if (!updatedPrefs.budget && /\d+/.test(text)) updatedPrefs.budget = parseInt(text.match(/\d+/)[0]);
-  else if (!updatedPrefs.duration && /\d+/.test(text)) updatedPrefs.duration = parseInt(text.match(/\d+/)[0]);
-  else if (!updatedPrefs.travelers && /\d+/.test(text)) updatedPrefs.travelers = parseInt(text.match(/\d+/)[0]);
-  else if (!updatedPrefs.travelType) updatedPrefs.travelType = text;
-  else if (updatedPrefs.interests.length === 0) updatedPrefs.interests = text.split(',').map(i => i.trim());
+  const message = text.trim();
 
-  return updatedPrefs;
+  // -----------------------------
+  // Budget
+  // -----------------------------
+  const budgetMatch = message.match(/\b(\d{4,7})\b/);
+
+  if (!prefs.budget && budgetMatch) {
+    prefs.budget = Number(budgetMatch[1]);
+  }
+
+  // -----------------------------
+  // Duration
+  // -----------------------------
+  const dayMatch = message.match(/(\d+)\s*(day|days)/i);
+
+  if (!prefs.duration && dayMatch) {
+    prefs.duration = Number(dayMatch[1]);
+  }
+
+  // -----------------------------
+  // Travelers
+  // -----------------------------
+  const peopleMatch = message.match(/(\d+)\s*(people|persons|travellers|travelers)/i);
+
+  if (!prefs.travelers && peopleMatch) {
+    prefs.travelers = Number(peopleMatch[1]);
+  }
+
+  // -----------------------------
+  // Travel Type
+  // -----------------------------
+  const lower = message.toLowerCase();
+
+  if (!prefs.travelType) {
+    if (lower.includes("solo")) prefs.travelType = "Solo";
+    else if (lower.includes("family")) prefs.travelType = "Family";
+    else if (lower.includes("couple")) prefs.travelType = "Couple";
+    else if (lower.includes("friend")) prefs.travelType = "Friends";
+  }
+
+  // -----------------------------
+  // Interests
+  // -----------------------------
+  const availableInterests = [
+    "nature",
+    "adventure",
+    "food",
+    "culture",
+    "shopping",
+    "nightlife",
+    "beach",
+    "wildlife",
+    "trekking",
+    "photography",
+  ];
+
+  if (prefs.interests.length === 0) {
+    prefs.interests = availableInterests.filter((item) =>
+      lower.includes(item)
+    );
+  }
+
+  // -----------------------------
+  // Destination
+  // -----------------------------
+  if (!prefs.destination) {
+
+    const cleaned = message
+      .replace(/\d+/g, "")
+      .replace(/solo|family|friends|friend|couple/gi, "")
+      .replace(/budget/gi, "")
+      .replace(/day|days/gi, "")
+      .replace(/travel/gi, "")
+      .replace(/trip/gi, "")
+      .replace(/nature|adventure|food|culture|shopping|nightlife|beach|wildlife|trekking|photography/gi, "")
+      .trim();
+
+    if (cleaned.length > 2 && cleaned.length < 40) {
+      prefs.destination = cleaned;
+    }
+  }
+
+  return prefs;
+
 };
 
 export const getOrCreateConversation = async (userId) => {
-  let conv = await Conversation.findOne({ userId, status: 'collecting' });
-  if (!conv) {
-    conv = await Conversation.create({
+  let conversation = await Conversation.findOne({
+    userId,
+    status: "collecting",
+  });
+
+  if (!conversation) {
+    conversation = await Conversation.create({
       userId,
-      messages: [{ sender: 'ai', text: "Hello! 👋 I'm your Smart Trip AI. Let's plan your perfect journey. Where would you like to travel?" }]
+      preferences: {
+        destination: null,
+        budget: null,
+        duration: null,
+        travelers: null,
+        travelType: null,
+        interests: [],
+      },
+      messages: [
+        {
+          sender: "ai",
+          text: "Hello! 👋 I'm your Smart Trip AI. Where would you like to travel? 🌍",
+        },
+      ],
+      status: "collecting",
     });
   }
-  return conv;
+
+  return conversation;
 };

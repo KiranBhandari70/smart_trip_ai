@@ -40,8 +40,8 @@ export const handleChatMessage = async (req, res, next) => {
 
       conversation.status = 'completed';
       conversation.lastItinerary = itinerary;
-      conversation.messages.push({ sender: 'ai', text: "I've generated your perfect itinerary! ✨" });
-      await conversation.save();
+      conversation.messages.push({sender: "ai",
+      text: `Your ${conversation.preferences.duration}-day trip to ${conversation.preferences.destination} is ready!`});      await conversation.save();
 
       return res.status(200).json({
         success: true,

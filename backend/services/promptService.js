@@ -8,12 +8,19 @@ export const buildTripPrompt = ({
   preferences,
 }) => {
   return `
-You are an expert travel planner.
+You are Smart Trip AI, an expert travel planner.
 
-Generate a detailed ${preferences.days}-day travel itinerary.
+Create a personalized travel itinerary based ONLY on the information provided below.
+
+=========================
+TRIP INFORMATION
+=========================
 
 Destination:
 ${destination.city}, ${destination.country}
+
+Duration:
+${preferences.days} days
 
 Travel Type:
 ${preferences.travelType}
@@ -21,53 +28,130 @@ ${preferences.travelType}
 Interests:
 ${preferences.interests.join(", ")}
 
-Budget:
-Total: ${budgetPlan.totalBudget}
-Hotel Budget: ${budgetPlan.hotel}
-Food Budget: ${budgetPlan.food}
-Transport Budget: ${budgetPlan.transport}
-Activities Budget: ${budgetPlan.activities}
+=========================
+WEATHER
+=========================
 
-Current Weather:
-${weather.weather}
-Temperature: ${weather.temperature}°C
+Weather: ${weather?.weather ?? "Unknown"}
+Description: ${weather?.description ?? ""}
+Temperature: ${weather?.temperature ?? "Unknown"}°C
 
-Recommended Hotels:
+=========================
+BUDGET
+=========================
+
+Total Budget: ${budgetPlan.totalBudget}
+
+Estimated Hotel Cost:
+${budgetPlan.hotel.estimated}
+
+Estimated Food Cost:
+${budgetPlan.food.estimated}
+
+Estimated Transport Cost:
+${budgetPlan.transport}
+
+Estimated Activities Cost:
+${budgetPlan.activities}
+
+Remaining Budget:
+${budgetPlan.remainingBudget}
+
+=========================
+AVAILABLE HOTELS
+=========================
+
 ${hotels
   .map(
-    (hotel) =>
-      `- ${hotel.name} (Rating: ${hotel.rating}, Price: ${hotel.price_per_night})`
+    (hotel) => `
+Name: ${hotel.name}
+Price: ${hotel.price_per_night}
+Rating: ${hotel.rating}
+Amenities: ${(hotel.amenities || []).join(", ")}
+`
   )
   .join("\n")}
 
-Recommended Restaurants:
+=========================
+AVAILABLE RESTAURANTS
+=========================
+
 ${restaurants
-  .slice(0, 10)
   .map(
-    (restaurant) =>
-      `- ${restaurant.restaurantName} (${restaurant.cuisines.join(", ")})`
+    (restaurant) => `
+Name: ${restaurant.restaurantName}
+Cuisine: ${(restaurant.cuisines || []).join(", ")}
+Rating: ${restaurant.aggregateRating}
+Average Cost: ${restaurant.averageCostForTwo}
+`
   )
   .join("\n")}
 
-Nearby Attractions:
+=========================
+AVAILABLE ATTRACTIONS
+=========================
+
 ${attractions
-  .slice(0, 15)
+  .slice(0, 20)
   .map(
-    (place) =>
-      `- ${place.tags?.name || "Unknown Place"} (${place.tags?.tourism || "Attraction"})`
+    (place) => `
+Name: ${place.tags?.name || "Unknown"}
+Type: ${
+      place.tags?.tourism ||
+      place.tags?.historic ||
+      place.tags?.natural ||
+      "Attraction"
+    }
+`
   )
   .join("\n")}
 
-Generate:
+=========================
+IMPORTANT
+=========================
 
-1. Day-wise itinerary.
-2. Suggested hotel.
-3. Suggested restaurants for each day.
-4. Suggested attractions.
-5. Budget tips.
-6. Transportation suggestions.
-7. Final travel tips.
+Use ONLY the hotels listed above.
 
-Return the answer in clean Markdown.
+Use ONLY the restaurants listed above.
+
+Prefer the listed attractions.
+
+Respect the traveler's budget.
+
+Distribute activities across ${preferences.days} days.
+
+Return ONLY valid JSON.
+
+Do not include markdown.
+
+Do not include explanations.
+
+Output exactly in this format:
+
+{
+  "tripSummary": "",
+  "days": [
+    {
+      "day": 1,
+      "morning": [],
+      "afternoon": [],
+      "evening": [],
+      "hotel": {
+        "name": "",
+        "price": 0
+      },
+      "restaurants": [],
+      "estimatedCost": 0
+    }
+  ],
+  "budgetSummary": {
+    "hotel": 0,
+    "food": 0,
+    "transport": 0,
+    "activities": 0,
+    "total": 0
+  },
+  "travelTips": []
+}
 `;
 };

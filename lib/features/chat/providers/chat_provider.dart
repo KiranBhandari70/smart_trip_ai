@@ -1,23 +1,23 @@
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
-import '../core/constants/api_constants.dart';
-import '../models/chat_message.dart';
+import '../../../core/constants/api_constants.dart';
+import '../models/message_model.dart';
 
 class ChatProvider extends ChangeNotifier {
-  final List<ChatMessage> _messages = [];
+  final List<MessageModel> _messages = [];
   bool _isLoading = false;
   Map<String, dynamic>? _currentItinerary;
 
-  List<ChatMessage> get messages => _messages;
+  List<MessageModel> get messages => _messages;
   bool get isLoading => _isLoading;
   Map<String, dynamic>? get currentItinerary => _currentItinerary;
 
   Future<void> sendMessage(String text, String token) async {
     debugPrint("Sending message: $text");
-    
+
     // 1. Add user message locally
-    _messages.add(ChatMessage(
+    _messages.add(MessageModel(
       text: text,
       sender: MessageSender.user,
       timestamp: DateTime.now(),
@@ -26,7 +26,7 @@ class ChatProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final url = Uri.parse("${ApiConstants.baseUrl}/chat");
+      final url = Uri.parse("${ApiConstants.baseUrl}${ApiConstants.chat}");
       debugPrint("API URL: $url");
 
       final response = await http.post(
@@ -36,7 +36,7 @@ class ChatProvider extends ChangeNotifier {
           "Authorization": "Bearer $token"
         },
         body: jsonEncode({"message": text}),
-      ).timeout(const Duration(seconds: 15));
+      ).timeout(const Duration(seconds: 120));
 
       debugPrint("Response Status: ${response.statusCode}");
       debugPrint("Response Body: ${response.body}");
@@ -45,14 +45,14 @@ class ChatProvider extends ChangeNotifier {
 
       if (data['success']) {
         if (data['type'] == 'chat') {
-          _messages.add(ChatMessage(
+          _messages.add(MessageModel(
             text: data['message'],
             sender: MessageSender.ai,
             timestamp: DateTime.now(),
           ));
         } else if (data['type'] == 'itinerary') {
           _currentItinerary = data['data'];
-          _messages.add(ChatMessage(
+          _messages.add(MessageModel(
             text: "I've ready your itinerary! ✨",
             sender: MessageSender.ai,
             timestamp: DateTime.now(),
@@ -63,7 +63,7 @@ class ChatProvider extends ChangeNotifier {
       }
     } catch (e) {
       debugPrint("Chat Error: $e");
-      _messages.add(ChatMessage(
+      _messages.add(MessageModel(
         text: "Sorry, I'm having trouble connecting to the server ($e). Please check your connection.",
         sender: MessageSender.ai,
         timestamp: DateTime.now(),
@@ -81,7 +81,7 @@ class ChatProvider extends ChangeNotifier {
 
     try {
       final response = await http.get(
-        Uri.parse("${ApiConstants.baseUrl}/chat/history"),
+        Uri.parse("${ApiConstants.baseUrl}${ApiConstants.chatHistory}"),
         headers: {"Authorization": "Bearer $token"},
       ).timeout(const Duration(seconds: 10));
 
@@ -90,13 +90,13 @@ class ChatProvider extends ChangeNotifier {
         _messages.clear();
         if (data['messages'] != null) {
           for (var m in data['messages']) {
-            _messages.add(ChatMessage.fromJson(m));
+            _messages.add(MessageModel.fromJson(m));
           }
         }
-        
+
         // If there's a last itinerary in history, load it
         if (data['preferences'] != null && data['status'] == 'completed') {
-           // We could handle showing the completed itinerary here if needed
+          // We could handle showing the completed itinerary here if needed
         }
       }
     } catch (e) {
@@ -113,7 +113,7 @@ class ChatProvider extends ChangeNotifier {
     notifyListeners();
     try {
       final response = await http.post(
-        Uri.parse("${ApiConstants.baseUrl}/chat/reset"),
+        Uri.parse("${ApiConstants.baseUrl}${ApiConstants.resetChat}"),
         headers: {"Authorization": "Bearer $token"},
       );
       final data = jsonDecode(response.body);
@@ -121,7 +121,7 @@ class ChatProvider extends ChangeNotifier {
         _messages.clear();
         _currentItinerary = null;
         for (var m in data['messages']) {
-          _messages.add(ChatMessage.fromJson(m));
+          _messages.add(MessageModel.fromJson(m));
         }
       }
     } finally {

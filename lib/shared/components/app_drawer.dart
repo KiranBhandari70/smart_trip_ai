@@ -7,8 +7,8 @@ import 'package:smart_trip_ai/features/trip_planning/presentation/trip_planner_s
 import 'package:smart_trip_ai/features/settings/presentation/settings_screen.dart';
 import 'package:smart_trip_ai/features/profile/presentation/profile_screen.dart';
 import 'package:smart_trip_ai/features/authentication/presentation/login_screen.dart';
-import '../../../providers/auth_provider.dart';
-import '../../../providers/chat_provider.dart';
+import '../../features/authentication/providers/auth_provider.dart';
+import '../../features/chat/providers/chat_provider.dart';
 
 class AppDrawer extends StatelessWidget {
   const AppDrawer({super.key});
@@ -59,9 +59,7 @@ class AppDrawer extends StatelessWidget {
               onTap: () {
                 final auth = Provider.of<AuthProvider>(context, listen: false);
                 final chat = Provider.of<ChatProvider>(context, listen: false);
-                if (auth.token != null) {
-                  chat.resetChat(auth.token!);
-                }
+
                 Navigator.pop(context);
               },
             ),

@@ -12,11 +12,28 @@ export const generateItinerary = async (prompt) => {
       contents: prompt,
     });
 
-    return response.text;
+    const text = response.text.trim();
+
+    // Remove markdown code fences if Gemini adds them
+    const cleanedText = text
+      .replace(/```json/g, "")
+      .replace(/```/g, "")
+      .trim();
+
+    try {
+      return JSON.parse(cleanedText);
+    } catch (parseError) {
+      console.error("Failed to parse Gemini JSON:");
+      console.error(cleanedText);
+
+      return {
+        rawResponse: cleanedText,
+      };
+    }
   } catch (error) {
     console.error("Gemini Error:");
     console.error(error);
 
-    throw error;
+    throw new Error("Failed to generate itinerary.");
   }
 };

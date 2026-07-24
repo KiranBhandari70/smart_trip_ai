@@ -3,9 +3,12 @@ import { getHotelsByCity } from "./hotelservice.js";
 import { getRestaurantsByCity } from "./restaurantservice.js";
 import { getNearbyAttractions } from "./osmservice.js";
 import { getWeather } from "./weatherservice.js";
+import { buildTripPrompt } from "./promptService.js";
+import { generateItinerary } from "./aiService.js";
+import { calculateBudget } from "./budgetService.js";
 
 /**
- * Generate trip data
+ * Generate Smart AI Trip
  */
 export const generateTrip = async (tripData) => {
   const {
@@ -23,44 +26,74 @@ export const generateTrip = async (tripData) => {
     throw new Error("Destination not found.");
   }
 
-  // Find nearby attractions from OpenStreetMap
+  // Nearby attractions
   const attractions = await getNearbyAttractions(
     city.latitude,
     city.longitude
   );
 
+  // Weather
   const weather = await getWeather(
     city.latitude,
     city.longitude
   );
 
+  // Hotels
+  const hotels = (await getHotelsByCity(city.city))
+    .sort((a, b) => b.rating - a.rating)
+    .slice(0, 5);
 
-  // Find hotels
-const hotels = (await getHotelsByCity(city.city))
-  .filter(h => h.price_per_night <= budget / days)
-  .sort((a, b) => b.rating - a.rating)
-  .slice(0, 5);
-  // Find restaurants
-  const restaurants = await getRestaurantsByCity(city.city);
+  // Restaurants
+  const restaurants = (await getRestaurantsByCity(city.city))
+    .slice(0, 10);
 
-return {
-  destination: city,
-  hotels,
-  restaurants,
-  attractions,
-  weather,
-
-  preferences: {
+  // Smart Budget Calculation
+  const budgetPlan = calculateBudget(
     budget,
     days,
-    travelType,
-    interests,
-  },
+    hotels,
+    restaurants
+  );
 
-  summary: {
-    hotelCount: hotels.length,
-    restaurantCount: restaurants.length,
-    attractionCount: attractions.length,
-  },
-};
+  // Build AI Prompt
+  const prompt = buildTripPrompt({
+    destination: city,
+    weather,
+    hotels,
+    restaurants,
+    attractions,
+    budgetPlan,
+    preferences: {
+      budget,
+      days,
+      travelType,
+      interests,
+    },
+  });
+
+  // Generate AI itinerary
+  const aiItinerary = await generateItinerary(prompt);
+
+  return {
+    destination: city,
+    hotels,
+    restaurants,
+    attractions,
+    weather,
+    budgetPlan,
+    aiItinerary,
+
+    preferences: {
+      budget,
+      days,
+      travelType,
+      interests,
+    },
+
+    summary: {
+      hotelCount: hotels.length,
+      restaurantCount: restaurants.length,
+      attractionCount: attractions.length,
+    },
+  };
 };

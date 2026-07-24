@@ -28,7 +28,7 @@ class ItineraryDetailScreen extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.all(20),
                   decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.7),
+                    color: Colors.white.withValues(alpha: 0.7),
                     borderRadius: BorderRadius.circular(20),
                   ),
                   child: Column(
@@ -40,7 +40,7 @@ class ItineraryDetailScreen extends StatelessWidget {
                       ),
                       const SizedBox(height: 10),
                       Text(
-                        itinerary['summary'] ?? "",
+                        itinerary['summary']?.toString() ?? "",
                         style: const TextStyle(fontSize: 14, color: Colors.black87),
                       ),
                       const Divider(height: 30),
@@ -83,7 +83,7 @@ class ItineraryDetailScreen extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 20),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.8),
+        color: Colors.white.withValues(alpha:0.8),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: Colors.indigo.shade50),
       ),
@@ -114,13 +114,13 @@ class ItineraryDetailScreen extends StatelessWidget {
           Column(
             children: [
               Text(
-                act['startTime'] ?? "",
+                act['startTime']?.toString() ?? "",
                 style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold),
               ),
               Container(
                 width: 2,
                 height: 40,
-                color: Colors.indigo.withOpacity(0.2),
+                color: Colors.indigo.withValues(alpha:0.2),
               ),
             ],
           ),
@@ -130,12 +130,12 @@ class ItineraryDetailScreen extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  act['title'] ?? "",
+                  act['title']?.toString() ?? "",
                   style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  act['description'] ?? "",
+                  act['description']?.toString() ?? "",
                   style: const TextStyle(fontSize: 12, color: Colors.black54),
                 ),
                 if (act['location'] != null) ...[

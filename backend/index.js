@@ -10,6 +10,9 @@ import attractionRoutes from "./routes/touristattractionroutes.js";
 import hotelRoutes from "./routes/hotelroutes.js";
 import restaurantRoutes from "./routes/restaurantroutes.js";
 import tripRoutes from "./routes/triproutes.js";
+import testRoutes from "./routes/testroutes.js";
+import weatherTestRoutes from "./routes/weathertestroutes.js";
+import aiTestRoutes from "./routes/aiTestRoutes.js";
 
 dotenv.config();
 
@@ -31,6 +34,9 @@ app.use("/api/attractions", attractionRoutes);
 app.use("/api/hotels", hotelRoutes);
 app.use("/api/restaurants", restaurantRoutes);
 app.use("/api/trips", tripRoutes);
+app.use("/api/test", testRoutes);
+app.use("/api/weather-test", weatherTestRoutes);
+app.use("/api/ai-test", aiTestRoutes);
 
 // Test Route
 app.get('/', (req, res) => {

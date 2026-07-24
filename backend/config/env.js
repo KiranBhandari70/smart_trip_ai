@@ -15,4 +15,6 @@ export const config = {
   emailUser: process.env.EMAIL_USER,
   emailPassword: process.env.EMAIL_PASSWORD,
 
+  openWeatherApiKey: process.env.OPENWEATHER_API_KEY,
+  geminiApiKey: process.env.GEMINI_API_KEY,
 };

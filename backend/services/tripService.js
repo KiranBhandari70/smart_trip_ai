@@ -7,6 +7,43 @@ import { buildTripPrompt } from "./promptService.js";
 import { generateItinerary } from "./APIServices/aiService.js";
 import { calculateBudget } from "./budgetService.js";
 import { getCoordinates } from "./APIServices/geocodingService.js";
+import axios from "axios";
+
+const retrieveRagContext = async ({
+  destination,
+  country,
+  travelType,
+  interests,
+  days,
+  budget,
+  attractions,
+}) => {
+  try {
+    const response = await axios.post(
+      "http://127.0.0.1:8000/retrieve-context",
+      {
+        destination,
+        country,
+        travelType,
+        interests,
+        days,
+        budget,
+        attractions,
+      }
+    );
+
+    return response.data.context;
+  } catch (error) {
+    console.error(
+      "❌ RAG Context Retrieval Failed:",
+      error.response?.data || error.message
+    );
+
+    return {
+      attractions: [],
+    };
+  }
+};
 
 /**
  * Generate Smart AI Trip with intelligent fallbacks
@@ -70,6 +107,29 @@ export const generateTrip = async (tripData) => {
     resolvedLon || city.longitude
   );
 
+  // 3. Send user preferences + live data to Python RAG service
+  const ragResponse = await axios.post(
+    "http://127.0.0.1:8000/retrieve-context",
+    {
+      destination,
+      country: city.country,
+      travelType,
+      interests,
+      days,
+      budget,
+
+      // Real-time OSM data
+      live_osm_attractions: attractions,
+
+      // Real-time weather
+      weather,
+    }
+  );
+
+  const ragContext = ragResponse.data.context;
+
+  console.log("🧠 RAG Context:", ragContext);
+
   // Hotels (Fallback to nearest city if needed)
   let hotels = await getHotelsByCity(city.city);
   if (hotels.length === 0) {
@@ -99,23 +159,24 @@ export const generateTrip = async (tripData) => {
 
   // 4. Build AI Prompt
   // We tell the AI the original destination, but provide fallback data if necessary
-  const prompt = buildTripPrompt({
-    destination: {
-        city: destination, // Use original requested name
-        country: city.country
-    },
-    weather,
-    hotels,
-    restaurants,
-    attractions,
-    budgetPlan,
-    preferences: {
-      budget,
-      days,
-      travelType,
-      interests,
-    },
-  });
+const prompt = buildTripPrompt({
+  destination: {
+    city: destination,
+    country: city.country
+  },
+  weather,
+  hotels,
+  restaurants,
+  attractions,
+  ragContext,
+  budgetPlan,
+  preferences: {
+    budget,
+    days,
+    travelType,
+    interests,
+  },
+});
 
   // 5. Generate AI itinerary
   const aiItinerary = await generateItinerary(prompt);

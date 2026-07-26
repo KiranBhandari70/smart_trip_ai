@@ -1,0 +1,15 @@
+fastapi
+uvicorn
+pandas
+numpy
+scikit-learn
+torch
+transformers
+reportlab
+geopy
+pymongo
+motor
+python-dotenv
+sentence-transformers
+certifi
+httpx

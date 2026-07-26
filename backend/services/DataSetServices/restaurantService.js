@@ -73,3 +73,14 @@ export const getRestaurantsByCity = async (city) => {
         city: { $regex: city, $options: "i" }
     });
 };
+
+/**
+ * Find restaurants near coordinates
+ */
+export const findNearestRestaurants = async (latitude, longitude, limit = 10) => {
+  return await Restaurant.find({
+    latitude: { $gte: latitude - 0.5, $lte: latitude + 0.5 },
+    longitude: { $gte: longitude - 0.5, $lte: longitude + 0.5 },
+  })
+  .limit(limit);
+};

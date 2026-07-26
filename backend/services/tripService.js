@@ -1,14 +1,15 @@
-import { getCityByName } from "../services/DataSetServices/cityService.js";
+import { getCityByName, findNearestCity } from "../services/DataSetServices/cityService.js";
 import { getHotelsByCity } from "../services/DataSetServices/hotelService.js";
-import { getRestaurantsByCity } from "../services/DataSetServices/restaurantService.js";
+import { getRestaurantsByCity, findNearestRestaurants } from "../services/DataSetServices/restaurantService.js";
 import { getNearbyAttractions } from "./APIServices/osmService.js";
 import { getWeather } from "./APIServices/weatherService.js";
 import { buildTripPrompt } from "./promptService.js";
 import { generateItinerary } from "./APIServices/aiService.js";
 import { calculateBudget } from "./budgetService.js";
+import { getCoordinates } from "./APIServices/geocodingService.js";
 
 /**
- * Generate Smart AI Trip
+ * Generate Smart AI Trip with intelligent fallbacks
  */
 export const generateTrip = async (tripData) => {
   const {
@@ -19,35 +20,76 @@ export const generateTrip = async (tripData) => {
     interests,
   } = tripData;
 
-  // Find city
-  const city = await getCityByName(destination);
+  // 1. Try to find the city in our local DB
+  let city = await getCityByName(destination);
+  let resolvedLat, resolvedLon;
+  let useFallbackData = false;
 
   if (!city) {
-    throw new Error("Destination not found.");
+    // Destination not in DB - Try external Geocoding
+    const externalCoords = await getCoordinates(destination);
+
+    if (externalCoords) {
+      resolvedLat = externalCoords.latitude;
+      resolvedLon = externalCoords.longitude;
+
+      // Find the city in our DB that is closest to these coordinates
+      city = await findNearestCity(resolvedLat, resolvedLon);
+
+      if (city) {
+        console.log(`📍 Destination "${destination}" not in DB. Using nearest city: ${city.city}`);
+        useFallbackData = true;
+      }
+    }
+  } else {
+    resolvedLat = city.latitude;
+    resolvedLon = city.longitude;
   }
 
-  // Nearby attractions
+  // If still no city or coordinates, we use a generic placeholder to avoid blank replies
+  if (!city) {
+    city = {
+        city: destination,
+        country: "the requested region",
+        latitude: resolvedLat || 0,
+        longitude: resolvedLon || 0
+    };
+  }
+
+  // 2. Fetch Contextual Data (Hotels, Restaurants, Attractions, Weather)
+
+  // Nearby attractions from OSM (Always based on actual coordinates)
   const attractions = await getNearbyAttractions(
-    city.latitude,
-    city.longitude
+    resolvedLat || city.latitude,
+    resolvedLon || city.longitude
   );
 
-  // Weather
+  // Weather (Based on actual coordinates)
   const weather = await getWeather(
-    city.latitude,
-    city.longitude
+    resolvedLat || city.latitude,
+    resolvedLon || city.longitude
   );
 
-  // Hotels
-  const hotels = (await getHotelsByCity(city.city))
-    .sort((a, b) => b.rating - a.rating)
-    .slice(0, 5);
+  // Hotels (Fallback to nearest city if needed)
+  let hotels = await getHotelsByCity(city.city);
+  if (hotels.length === 0) {
+      // Try to find generic highly rated hotels if no exact match
+      hotels = await getHotelsByCity("Kathmandu"); // Generic default for Nepal apps or just empty
+  }
+  hotels = hotels.sort((a, b) => b.rating - a.rating).slice(0, 5);
 
-  // Restaurants
-  const restaurants = (await getRestaurantsByCity(city.city))
-    .slice(0, 10);
+  // Restaurants (Try by coordinates first, then city name)
+  let restaurants = [];
+  if (resolvedLat && resolvedLon) {
+      restaurants = await findNearestRestaurants(resolvedLat, resolvedLon);
+  }
 
-  // Smart Budget Calculation
+  if (restaurants.length === 0) {
+      restaurants = await getRestaurantsByCity(city.city);
+  }
+  restaurants = restaurants.slice(0, 10);
+
+  // 3. Smart Budget Calculation
   const budgetPlan = calculateBudget(
     budget,
     days,
@@ -55,9 +97,13 @@ export const generateTrip = async (tripData) => {
     restaurants
   );
 
-  // Build AI Prompt
+  // 4. Build AI Prompt
+  // We tell the AI the original destination, but provide fallback data if necessary
   const prompt = buildTripPrompt({
-    destination: city,
+    destination: {
+        city: destination, // Use original requested name
+        country: city.country
+    },
     weather,
     hotels,
     restaurants,
@@ -71,29 +117,26 @@ export const generateTrip = async (tripData) => {
     },
   });
 
-  // Generate AI itinerary
+  // 5. Generate AI itinerary
   const aiItinerary = await generateItinerary(prompt);
 
   return {
-    destination: city,
+    destination: {
+        name: destination,
+        actualDataFrom: city.city,
+        coordinates: { lat: resolvedLat || city.latitude, lon: resolvedLon || city.longitude }
+    },
     hotels,
     restaurants,
     attractions,
     weather,
     budgetPlan,
     aiItinerary,
-
     preferences: {
       budget,
       days,
       travelType,
       interests,
-    },
-
-    summary: {
-      hotelCount: hotels.length,
-      restaurantCount: restaurants.length,
-      attractionCount: attractions.length,
     }
-    };
-}
+  };
+};

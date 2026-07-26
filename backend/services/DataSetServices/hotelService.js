@@ -61,3 +61,15 @@ export const getHotelsByCity = async (city) => {
         city: { $regex: city, $options: "i" }
     });
 };
+
+/**
+ * Fallback: Search hotels by city name or neighboring areas
+ */
+export const searchHotelsFallback = async (city) => {
+  return await Hotel.find({
+    $or: [
+      { city: { $regex: city, $options: "i" } },
+      { neighborhood: { $regex: city, $options: "i" } }
+    ]
+  }).limit(20);
+};

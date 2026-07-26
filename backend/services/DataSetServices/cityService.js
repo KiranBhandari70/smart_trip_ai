@@ -35,3 +35,19 @@ export const getCityByName = async (city) => {
         city: { $regex: `^${city}$`, $options: "i" }
     });
 };
+
+/**
+ * Find the nearest city in the database to given coordinates
+ */
+export const findNearestCity = async (latitude, longitude) => {
+  return await City.findOne({
+    location: {
+      $near: {
+        $geometry: {
+          type: "Point",
+          coordinates: [longitude, latitude],
+        },
+      },
+    },
+  });
+};

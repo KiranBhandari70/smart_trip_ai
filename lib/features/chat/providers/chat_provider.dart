@@ -14,9 +14,8 @@ class ChatProvider extends ChangeNotifier {
   Map<String, dynamic>? get currentItinerary => _currentItinerary;
 
   Future<void> sendMessage(String text, String token) async {
-    debugPrint("Sending message: $text");
+    debugPrint("ChatProvider: Sending message: $text");
 
-    // 1. Add user message locally
     _messages.add(MessageModel(
       text: text,
       sender: MessageSender.user,
@@ -27,8 +26,7 @@ class ChatProvider extends ChangeNotifier {
 
     try {
       final url = Uri.parse("${ApiConstants.baseUrl}${ApiConstants.chat}");
-      debugPrint("API URL: $url");
-
+      
       final response = await http.post(
         url,
         headers: {
@@ -38,33 +36,38 @@ class ChatProvider extends ChangeNotifier {
         body: jsonEncode({"message": text}),
       ).timeout(const Duration(seconds: 120));
 
-      debugPrint("Response Status: ${response.statusCode}");
-      debugPrint("Response Body: ${response.body}");
+      if (response.body.isEmpty) {
+        throw Exception("Server returned an empty body");
+      }
 
-      final data = jsonDecode(response.body);
+      final dynamic data = jsonDecode(response.body);
 
-      if (data['success']) {
+      if (data is Map && data['success'] == true) {
         if (data['type'] == 'chat') {
           _messages.add(MessageModel(
-            text: data['message'],
+            text: data['message']?.toString() ?? "AI didn't provide a response",
             sender: MessageSender.ai,
             timestamp: DateTime.now(),
           ));
         } else if (data['type'] == 'itinerary') {
           _currentItinerary = data['data'];
           _messages.add(MessageModel(
-            text: "I've ready your itinerary! ✨",
+            text: "I've generated your perfect itinerary! ✨",
             sender: MessageSender.ai,
             timestamp: DateTime.now(),
           ));
         }
       } else {
-        throw Exception(data['message'] ?? "Unknown error");
+        String errorMsg = "API Error";
+        if (data is Map && data['message'] != null) {
+          errorMsg = data['message'].toString();
+        }
+        throw Exception(errorMsg);
       }
     } catch (e) {
-      debugPrint("Chat Error: $e");
+      debugPrint("ChatProvider Error: $e");
       _messages.add(MessageModel(
-        text: "Sorry, I'm having trouble connecting to the server ($e). Please check your connection.",
+        text: "Connection Issue: $e",
         sender: MessageSender.ai,
         timestamp: DateTime.now(),
       ));
@@ -74,7 +77,6 @@ class ChatProvider extends ChangeNotifier {
     }
   }
 
-
   Future<void> loadHistory(String token) async {
     _isLoading = true;
     notifyListeners();
@@ -83,25 +85,23 @@ class ChatProvider extends ChangeNotifier {
       final response = await http.get(
         Uri.parse("${ApiConstants.baseUrl}${ApiConstants.chatHistory}"),
         headers: {"Authorization": "Bearer $token"},
-      ).timeout(const Duration(seconds: 10));
+      ).timeout(const Duration(seconds: 15));
 
-      final data = jsonDecode(response.body);
-      if (data['success']) {
+      final dynamic data = jsonDecode(response.body);
+      if (data is Map && data['success'] == true) {
         _messages.clear();
-        if (data['messages'] != null) {
+        if (data['messages'] is List) {
           for (var m in data['messages']) {
             _messages.add(MessageModel.fromJson(m));
           }
         }
 
-        // If there's a last itinerary in history, load it
         if (data['itinerary'] != null) {
           _currentItinerary = data['itinerary'];
         } else {
           _currentItinerary = null;
         }
       }
-
     } catch (e) {
       debugPrint("Load History Error: $e");
     } finally {
@@ -110,7 +110,6 @@ class ChatProvider extends ChangeNotifier {
     }
   }
 
-
   Future<void> resetChat(String token) async {
     _isLoading = true;
     notifyListeners();
@@ -118,15 +117,20 @@ class ChatProvider extends ChangeNotifier {
       final response = await http.post(
         Uri.parse("${ApiConstants.baseUrl}${ApiConstants.resetChat}"),
         headers: {"Authorization": "Bearer $token"},
-      );
-      final data = jsonDecode(response.body);
-      if (data['success']) {
+      ).timeout(const Duration(seconds: 10));
+
+      final dynamic data = jsonDecode(response.body);
+      if (data is Map && data['success'] == true) {
         _messages.clear();
         _currentItinerary = null;
-        for (var m in data['messages']) {
-          _messages.add(MessageModel.fromJson(m));
+        if (data['messages'] is List) {
+          for (var m in data['messages']) {
+            _messages.add(MessageModel.fromJson(m));
+          }
         }
       }
+    } catch (e) {
+      debugPrint("Reset Chat Error: $e");
     } finally {
       _isLoading = false;
       notifyListeners();
@@ -139,4 +143,3 @@ class ChatProvider extends ChangeNotifier {
     notifyListeners();
   }
 }
-

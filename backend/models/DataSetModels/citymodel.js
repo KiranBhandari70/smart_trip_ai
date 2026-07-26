@@ -15,6 +15,10 @@ const citySchema = new mongoose.Schema(
     population: Number,
     latitude: Number,
     longitude: Number,
+    location: {
+      type: { type: String, default: "Point" },
+      coordinates: [Number], // [longitude, latitude]
+    },
     cityId: String,
   },
   {
@@ -22,4 +26,19 @@ const citySchema = new mongoose.Schema(
   }
 );
 
+citySchema.index({ location: "2dsphere" });
+citySchema.index({ city: "text" });
+
+// Pre-save hook to set location field
+citySchema.pre("save", function (next) {
+  if (this.latitude && this.longitude) {
+    this.location = {
+      type: "Point",
+      coordinates: [this.longitude, this.latitude],
+    };
+  }
+  next();
+});
+
 export default mongoose.model("City", citySchema);
+

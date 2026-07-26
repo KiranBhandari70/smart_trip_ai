@@ -106,6 +106,10 @@ const restaurantSchema = new mongoose.Schema(
   }
 );
 
+restaurantSchema.index({ latitude: 1, longitude: 1 });
+restaurantSchema.index({ restaurantName: "text" });
+
 const Restaurant = mongoose.model("Restaurant", restaurantSchema);
+
 
 export default Restaurant;

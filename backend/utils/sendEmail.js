@@ -1,17 +1,18 @@
 import nodemailer from 'nodemailer';
+import { config } from '../config/env.js';
 
 const sendEmail = async (options) => {
   const transporter = nodemailer.createTransport({
-    host: process.env.EMAIL_HOST,
-    port: process.env.EMAIL_PORT,
+    host: config.emailHost,
+    port: config.emailPort,
     auth: {
-      user: process.env.EMAIL_USER,
-      pass: process.env.EMAIL_PASSWORD,
+      user: config.emailUser,
+      pass: config.emailPassword,
     },
   });
 
   const mailOptions = {
-    from: `"Smart Trip AI" <${process.env.EMAIL_USER}>`,
+    from: `"Smart Trip AI" <${config.emailUser}>`,
     to: options.email,
     subject: options.subject,
     text: options.message,

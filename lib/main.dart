@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'package:provider/provider.dart';
-import 'package:smart_trip_ai/core/theme/app_theme.dart';
 import 'features/authentication/presentation/login_screen.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'features/authentication/providers/auth_provider.dart';
@@ -54,7 +53,6 @@ class _SmartTripAIState extends State<SmartTripAI> {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'Smart Trip AI',
-      theme: AppTheme.lightTheme,
       home: Consumer<AuthProvider>(
         builder: (context, auth, _) {
           if (auth.token != null) {

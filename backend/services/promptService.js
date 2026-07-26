@@ -129,29 +129,23 @@ Do not include explanations.
 Output exactly in this format:
 
 {
-  "tripSummary": "",
+  "title": "Short catchy title",
+  "summary": "High-level summary of the trip",
+  "estimatedBudget": 0,
   "days": [
     {
       "day": 1,
-      "morning": [],
-      "afternoon": [],
-      "evening": [],
-      "hotel": {
-        "name": "",
-        "price": 0
-      },
-      "restaurants": [],
-      "estimatedCost": 0
+      "activities": [
+        {
+          "startTime": "09:00 AM",
+          "title": "Activity Name",
+          "description": "Short engaging description including location if applicable",
+          "estimatedCost": 0
+        }
+      ]
     }
   ],
-  "budgetSummary": {
-    "hotel": 0,
-    "food": 0,
-    "transport": 0,
-    "activities": 0,
-    "total": 0
-  },
-  "travelTips": []
+  "travelTips": ["Tip 1", "Tip 2"]
 }
 `;
 };

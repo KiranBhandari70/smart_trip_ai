@@ -1,9 +1,11 @@
 import jwt from 'jsonwebtoken';
+import { config } from '../config/env.js';
+
 
 const generateToken = (id) => {
   return jwt.sign(
     { id },
-    process.env.JWT_SECRET,
+    config.jwtSecret,
     {
       expiresIn: '1d',
     }

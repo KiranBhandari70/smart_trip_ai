@@ -1,18 +1,20 @@
 import express from 'express';
 import dotenv from 'dotenv';
+import {config} from './config/env.js';
 import cors from 'cors';
+
 import connectDB from './config/db.js';
-import authRoutes from './routes/authroutes.js';
-import chatRoutes from './routes/chatroutes.js';
-import errorHandler from './middlewares/errormiddleware.js';
-import cityRoutes from "./routes/cityRoutes.js";
-import attractionRoutes from "./routes/touristattractionroutes.js";
-import hotelRoutes from "./routes/hotelroutes.js";
-import restaurantRoutes from "./routes/restaurantroutes.js";
-import tripRoutes from "./routes/triproutes.js";
-import testRoutes from "./routes/testroutes.js";
-import weatherTestRoutes from "./routes/weathertestroutes.js";
-import aiTestRoutes from "./routes/aiTestRoutes.js";
+import authRoutes from './routes/authRoutes.js';
+import chatRoutes from './routes/chatRoutes.js';
+import errorHandler from './middlewares/errorMiddleware.js';
+import cityRoutes from "./routes/DataSetRoutes/cityRoutes.js";
+import attractionRoutes from "./routes/DataSetRoutes/touristAttractionRoutes.js";
+import hotelRoutes from "./routes/DataSetRoutes/hotelRoutes.js";
+import restaurantRoutes from "./routes/DataSetRoutes/restaurantRoutes.js";
+import tripRoutes from "./routes/tripRoutes.js";
+import testRoutes from "./routes/TestRoutes/testRoutes.js";
+import weatherTestRoutes from "./routes/TestRoutes/weatherTestRoutes.js";
+import aiTestRoutes from "./routes/TestRoutes/aiTestRoutes.js";
 
 dotenv.config();
 
@@ -50,7 +52,7 @@ app.get('/', (req, res) => {
 app.use(errorHandler);
 
 // Start Server
-const PORT = process.env.PORT || 5000;
+const PORT = config.port;
 
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`🚀 Server is listening on http://0.0.0.0:${PORT}`);

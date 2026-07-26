@@ -95,10 +95,13 @@ class ChatProvider extends ChangeNotifier {
         }
 
         // If there's a last itinerary in history, load it
-        if (data['preferences'] != null && data['status'] == 'completed') {
-          // We could handle showing the completed itinerary here if needed
+        if (data['itinerary'] != null) {
+          _currentItinerary = data['itinerary'];
+        } else {
+          _currentItinerary = null;
         }
       }
+
     } catch (e) {
       debugPrint("Load History Error: $e");
     } finally {

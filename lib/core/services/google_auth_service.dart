@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
 class GoogleAuthService {
@@ -24,10 +25,10 @@ class GoogleAuthService {
 
       return account;
     } on GoogleSignInException catch (e) {
-      print('Google Sign-In Error: ${e.code}');
+      debugPrint('Google Sign-In Error: ${e.code}');
       return null;
     } catch (e) {
-      print('Unexpected Error: $e');
+      debugPrint('Unexpected Error: $e');
       return null;
     }
   }
@@ -36,7 +37,15 @@ class GoogleAuthService {
     try {
       await _googleSignIn.signOut();
     } catch (e) {
-      print('Sign Out Error: $e');
+      debugPrint('Sign Out Error: $e');
+    }
+  }
+
+  Future<void> disconnect() async {
+    try {
+      await _googleSignIn.disconnect();
+    } catch (e) {
+      debugPrint('Disconnect Error: $e');
     }
   }
 }

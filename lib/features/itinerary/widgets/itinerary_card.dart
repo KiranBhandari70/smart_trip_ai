@@ -60,7 +60,7 @@ class ItineraryCard extends StatelessWidget {
           ),
 
           const SizedBox(height: 16),
-          ...days.map((day) => _buildDaySection(day)).toList(),
+          for (var day in days) _buildDaySection(day),
           const Divider(height: 24),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,

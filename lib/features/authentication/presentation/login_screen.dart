@@ -126,6 +126,8 @@ class _LoginScreenState extends State<LoginScreen> {
 
     @override
     Widget build(BuildContext context) {
+      final authProvider = Provider.of<AuthProvider>(context);
+
       return Scaffold(
           body: AppBackground(
               child: SafeArea(
@@ -200,6 +202,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
                                   PrimaryButton(
                                     title: "Login",
+                                    isLoading: authProvider.isLoading,
                                     onPressed: _handleLogin,
                                   ),
 
@@ -255,7 +258,8 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                           ),
                           const SizedBox(height: 16),
-                          const Biometric(),
+                          if (authProvider.biometricEnabled)
+                            const Biometric(),
                         ],
                       )
                   )
@@ -263,4 +267,5 @@ class _LoginScreenState extends State<LoginScreen> {
           )
       );
     }
+
   }

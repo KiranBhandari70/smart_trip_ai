@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:local_auth/local_auth.dart';
+import 'package:provider/provider.dart';
 import 'package:smart_trip_ai/features/home/presentation/home_dashboard.dart';
+import '../../features/authentication/providers/auth_provider.dart';
 
 class Biometric extends StatefulWidget {
   const Biometric({super.key});
@@ -44,17 +46,25 @@ class _BiometricState extends State<Biometric> {
       if (!mounted) return;
 
       if (authenticated) {
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(
-            builder: (context)=>
-            const HomeDashboard(),
-          ),
-        );
+        setState(() => _message = 'Verifying...');
+        
+        final authProvider = Provider.of<AuthProvider>(context, listen: false);
+        final response = await authProvider.loginWithBiometrics();
 
-        setState(() {
-          _message = 'Authentication Successful';
-        });
+        if (!mounted) return;
+
+        if (response['success'] == true) {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(
+              builder: (context)=> const HomeDashboard(),
+            ),
+          );
+        } else {
+          setState(() {
+            _message = response['message'] ?? 'Login failed';
+          });
+        }
       } else {
         setState(() {
           _message = 'Authentication Failed';
@@ -76,6 +86,7 @@ class _BiometricState extends State<Biometric> {
       }
     }
   }
+
 
   @override
   void initState() {

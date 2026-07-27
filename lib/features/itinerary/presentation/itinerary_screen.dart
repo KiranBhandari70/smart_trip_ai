@@ -56,7 +56,7 @@ class ItineraryDetailScreen extends StatelessWidget {
                   style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.indigo),
                 ),
                 const SizedBox(height: 15),
-                ...days.map((day) => _buildDayCard(day)).toList(),
+                for (var day in days) _buildDayCard(day),
               ],
             ),
           ),
@@ -99,7 +99,7 @@ class ItineraryDetailScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 15),
-          ...activities.map((act) => _buildActivityItem(act)).toList(),
+          for (var act in activities) _buildActivityItem(act),
         ],
       ),
     );

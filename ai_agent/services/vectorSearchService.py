@@ -1,21 +1,18 @@
 from sentence_transformers import SentenceTransformer
 from config.database import get_db
 
-# Reuse the same model for consistency
 model = SentenceTransformer("BAAI/bge-small-en-v1.5")
 
-async def semantic_search(query, country=None, attr_type=None, limit=5):
+async def semantic_search(collection_name, query, filters=None, limit=5):
     """
-    Phase 10: Hybrid Retrieval.
-    Combines semantic vector search with structured filters.
+    Unified Semantic Search for any collection (attractions, hotels, restaurants, etc.)
     """
     db = get_db()
     if db is None: return []
 
     query_vector = model.encode(query, normalize_embeddings=True).tolist()
 
-    # Define the search parameters
-    search_query = {
+    search_params = {
         "index": "vector_index",
         "path": "embedding",
         "queryVector": query_vector,
@@ -23,29 +20,22 @@ async def semantic_search(query, country=None, attr_type=None, limit=5):
         "limit": limit
     }
 
-    # Add categorical filters if they exist (This is the 'Hybrid' part)
-    # Note: Using 'filter' within $vectorSearch requires a specific Atlas index configuration
-    if country or attr_type:
-        filter_list = []
-        if country:
-            filter_list.append({"country": {"$eq": country}})
-        if attr_type:
-            filter_list.append({"type": {"$eq": attr_type}})
-        
-        search_query["filter"] = {"$and": filter_list}
+    # Apply metadata filters if provided (e.g. searching only in "Pokhara")
+    if filters:
+        search_params["filter"] = filters
 
     pipeline = [
-        {"$vectorSearch": search_query},
+        {"$vectorSearch": search_params},
         {
             "$project": {
                 "_id": 0,
-                "destinationName": 1,
-                "country": 1,
-                "type": 1,
+                "embedding": 0,  # Don't return the huge vector to save bandwidth
                 "score": {"$meta": "vectorSearchScore"}
             }
         }
     ]
-
-    cursor = db["attractions"].aggregate(pipeline)
+    
+    # We want the original fields, but Projecting 1 on everything else is messy, 
+    # so we just exclude the embedding.
+    cursor = db[collection_name].aggregate(pipeline)
     return await cursor.to_list(length=limit)

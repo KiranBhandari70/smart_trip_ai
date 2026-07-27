@@ -60,6 +60,9 @@ class AppDrawer extends StatelessWidget {
                 final auth = Provider.of<AuthProvider>(context, listen: false);
                 final chat = Provider.of<ChatProvider>(context, listen: false);
 
+                if (auth.token != null) {
+                  chat.resetChat(auth.token!);
+                }
                 Navigator.pop(context);
               },
             ),

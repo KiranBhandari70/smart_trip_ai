@@ -43,4 +43,3 @@ class TravelRecommender:
         self.df['cluster'] = kmeans.fit_predict(coords)
         
         return self.df.to_dict('records')
-

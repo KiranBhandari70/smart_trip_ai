@@ -13,14 +13,23 @@ class AuthProvider extends ChangeNotifier {
   String? _token;
   String? get token => _token;
 
+  bool _biometricEnabled = false;
+  bool get biometricEnabled => _biometricEnabled;
+
   AuthProvider() {
-    _loadToken();
+    _loadInitialState();
   }
 
-  Future<void> _loadToken() async {
+  Future<void> _loadInitialState() async {
     _token = await StorageService.getToken();
+    String? email = await StorageService.getLastUserEmail();
+    if (email != null) {
+      _biometricEnabled = await StorageService.isBiometricEnabled(email);
+    }
     notifyListeners();
   }
+
+  String? _plainPassword; // Temporary in-memory storage to link biometrics
 
   Future<Map<String, dynamic>> login(String email, String password) async {
     _isLoading = true;
@@ -32,14 +41,53 @@ class AuthProvider extends ChangeNotifier {
       if (response['success'] == true) {
         _user = response['data']['user'];
         _token = response['data']['token'];
+        _plainPassword = password; // Store temporarily for the current session
+        
         if (_token != null) {
           await StorageService.saveToken(_token!);
+          await StorageService.saveLastUserEmail(email);
+          
+          bool biometricEnabled = await StorageService.isBiometricEnabled(email);
+          if (biometricEnabled) {
+            await StorageService.saveSecurePassword(email, password);
+          }
+          
+          _biometricEnabled = biometricEnabled;
         }
       }
       
       return response;
     } finally {
       _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<Map<String, dynamic>> loginWithBiometrics() async {
+    String? email = await StorageService.getLastUserEmail();
+    if (email == null || email.isEmpty) {
+      return {"success": false, "message": "Please log in with your email first"};
+    }
+
+    String? password = await StorageService.getSecurePassword(email);
+    if (password == null || password.isEmpty) {
+      return {"success": false, "message": "Biometrics not set up for this account"};
+    }
+
+    debugPrint("AuthProvider: Attempting biometric login for $email");
+    return await login(email, password);
+  }
+
+  Future<void> toggleBiometric(bool enabled) async {
+    String? email = _user?['email'] ?? await StorageService.getLastUserEmail();
+    if (email != null) {
+      await StorageService.setBiometricEnabled(email, enabled);
+      _biometricEnabled = enabled;
+      
+      // If we have the plain password in memory from recent login, link it now
+      if (enabled && _plainPassword != null) {
+        await StorageService.saveSecurePassword(email, _plainPassword!);
+      }
       notifyListeners();
     }
   }
@@ -76,6 +124,8 @@ class AuthProvider extends ChangeNotifier {
         _token = response['data']['token'];
         if (_token != null) {
           await StorageService.saveToken(_token!);
+          await StorageService.saveLastUserEmail(email);
+          _biometricEnabled = await StorageService.isBiometricEnabled(email);
         }
       }
 
@@ -105,6 +155,8 @@ class AuthProvider extends ChangeNotifier {
         _token = response['data']['token'];
         if (_token != null) {
           await StorageService.saveToken(_token!);
+          await StorageService.saveLastUserEmail(email);
+          _biometricEnabled = await StorageService.isBiometricEnabled(email);
         }
       }
 
@@ -148,6 +200,7 @@ class AuthProvider extends ChangeNotifier {
   Future<void> logout() async {
     _user = null;
     _token = null;
+    _plainPassword = null;
     await StorageService.clearToken();
     notifyListeners();
   }

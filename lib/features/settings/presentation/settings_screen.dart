@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:local_auth/local_auth.dart';
+import '../../authentication/providers/auth_provider.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -8,11 +11,48 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  bool _biometricEnabled = true;
   bool _notificationsEnabled = true;
+  final LocalAuthentication _localAuth = LocalAuthentication();
+
+  Future<void> _handleBiometricToggle(bool val, AuthProvider authProvider) async {
+    if (val) {
+      // If enabling, verify with biometrics first
+      try {
+        bool canCheck = await _localAuth.canCheckBiometrics || await _localAuth.isDeviceSupported();
+        if (!canCheck) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text("Biometrics not available on this device")),
+            );
+          }
+          return;
+        }
+
+        bool authenticated = await _localAuth.authenticate(
+          localizedReason: 'Confirm to enable biometric login',
+          persistAcrossBackgrounding: true,
+        );
+
+        if (authenticated) {
+          await authProvider.toggleBiometric(true);
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text("Error: $e")),
+          );
+        }
+      }
+    } else {
+      // Just toggle off
+      await authProvider.toggleBiometric(false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final authProvider = Provider.of<AuthProvider>(context);
+
     return Scaffold(
       appBar: AppBar(
         title: const Text("Settings"),
@@ -33,12 +73,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           SwitchListTile(
             title: const Text("Biometric Login"),
             subtitle: const Text("Use fingerprint/face scan to log in"),
-            value: _biometricEnabled,
-            onChanged: (val) {
-              setState(() {
-                _biometricEnabled = val;
-              });
-            },
+            value: authProvider.biometricEnabled,
+            onChanged: (val) => _handleBiometricToggle(val, authProvider),
           ),
           SwitchListTile(
             title: const Text("Push Notifications"),

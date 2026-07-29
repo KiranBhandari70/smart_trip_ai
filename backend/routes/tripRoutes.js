@@ -1,11 +1,22 @@
-import express from "express";
+import express from 'express';
 import {
-  saveTrip,
-} from "../controllers/tripController.js";
-import { protect } from "../middlewares/authMiddleware.js";
+    saveTrip,
+    getUserTrips,
+    updateTrip,
+    deleteTrip
+} from '../controllers/tripController.js';
+import { protect } from '../middlewares/authMiddleware.js';
 
 const router = express.Router();
 
-router.post("/generate", protect, saveTrip);
+router.use(protect); // Ensure all trip routes are protected
+
+router.route('/')
+  .get(getUserTrips)
+  .post(saveTrip);
+
+router.route('/:id')
+  .put(updateTrip)
+  .delete(deleteTrip);
 
 export default router;

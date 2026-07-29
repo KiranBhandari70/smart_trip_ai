@@ -1,14 +1,28 @@
 import { generateTrip } from "./tripService.js";
 
 /**
- * Generate itinerary using the Smart Trip AI engine
+ * Generate itinerary using Smart Trip AI
  */
 export const generateItinerary = async (preferences) => {
   return await generateTrip({
     destination: preferences.destination,
-    budget: preferences.budget,
-    days: preferences.duration,
+
+    budget: preferences.budget?.amount,
+
+    currency: preferences.budget?.currency,
+
+    days: preferences.duration?.value,
+
+    durationUnit: preferences.duration?.unit,
+
+    travelDates: preferences.travelDates,
+
+    travelers: preferences.travelers,
+
     travelType: preferences.travelType,
-    interests: preferences.interests,
+
+    accommodation: preferences.accommodation,
+
+    interests: preferences.interests || [],
   });
 };

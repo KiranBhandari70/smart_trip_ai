@@ -37,5 +37,15 @@ async def semantic_search(collection_name, query, filters=None, limit=5):
     
     # We want the original fields, but Projecting 1 on everything else is messy, 
     # so we just exclude the embedding.
-    cursor = db[collection_name].aggregate(pipeline)
-    return await cursor.to_list(length=limit)
+    try:
+        cursor = db[collection_name].aggregate(pipeline)
+        return await cursor.to_list(length=limit)
+    except Exception as e:
+        if "Path 'city' needs to be indexed as filter" in str(e):
+            print("⚠️ ERROR: You must add 'city' as a filter field in your MongoDB Atlas Vector Index.")
+            print("Fix: Go to Atlas -> Search -> Edit Vector Index -> Add: {\"path\": \"city\", \"type\": \"filter\"}")
+            # Fallback: retry without filters if the index is missing
+            del search_params["filter"]
+            cursor = db[collection_name].aggregate(pipeline)
+            return await cursor.to_list(length=limit)
+        raise e

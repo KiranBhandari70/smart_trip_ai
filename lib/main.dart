@@ -63,7 +63,4 @@ class _SmartTripAIState extends State<SmartTripAI> {
       ),
     );
   }
-
 }
-
-

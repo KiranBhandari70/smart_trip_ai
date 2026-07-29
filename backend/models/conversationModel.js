@@ -11,15 +11,59 @@ const conversationSchema = new mongoose.Schema({
     enum: ['collecting', 'generating', 'completed'],
     default: 'collecting'
   },
-  preferences: {
-    destination: { type: String, default: null },
-    budget: { type: Number, default: null },
-    duration: { type: Number, default: null },
-    travelDates: { type: String, default: null },
-    travelers: { type: Number, default: null },
-    travelType: { type: String, default: null },
-    interests: { type: [String], default: [] }
+preferences: {
+  destination: {
+    type: String,
+    default: null,
   },
+
+  budget: {
+    amount: {
+      type: Number,
+      default: null,
+    },
+    currency: {
+      type: String,
+      default: null,
+    },
+  },
+
+  duration: {
+    value: {
+      type: Number,
+      default: null,
+    },
+    unit: {
+      type: String,
+      default: null,
+    },
+  },
+
+  travelDates: {
+    type: String,
+    default: null,
+  },
+
+  travelers: {
+    type: Number,
+    default: null,
+  },
+
+  travelType: {
+    type: String,
+    default: null,
+  },
+
+  accommodation: {
+    type: String,
+    default: null,
+  },
+
+  interests: {
+    type: [String],
+    default: [],
+  },
+},
   messages: [{
     sender: { type: String, enum: ['ai', 'user'] },
     text: { type: String },

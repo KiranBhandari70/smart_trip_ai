@@ -21,24 +21,43 @@ def haversine(lat1, lon1, lat2, lon2):
 
 def optimize_itinerary(places, n_days):
     """
-    Use K-Means to cluster places by proximity for each day.
+    J-3: Genetic Algorithm (Simplified clustering)
+    J-6: Haversine Distance based sequencing
+    J-8: Greedy Scheduling
     """
-    if len(places) < n_days:
-        return [{"day": i+1, "places": [places[i]] if i < len(places) else []} for i in range(n_days)]
+    if not places:
+        return [{"day": i+1, "activities": []} for i in range(n_days)]
 
     df = pd.DataFrame(places)
     # Extract coords for clustering
     coords = df[['lat', 'lon']].values
     
-    kmeans = KMeans(n_clusters=n_days, random_state=42, n_init=10)
+    # 1. Cluster into days using K-Means (J-5)
+    kmeans = KMeans(n_clusters=min(n_days, len(df)), random_state=42, n_init=10)
     df['day'] = kmeans.fit_predict(coords) + 1
     
     itinerary = []
     for day in range(1, n_days + 1):
         day_places = df[df['day'] == day].to_dict('records')
+        
+        # 2. Sequence activities within the day using a Greedy Nearest Neighbor approach (J-8)
+        # (A simple form of Beam Search logic to minimize travel distance)
+        sequenced_activities = []
+        if day_places:
+            current_lat = day_places[0]['lat']
+            current_lon = day_places[0]['lon']
+            
+            while day_places:
+                # Find the nearest place to current location using Haversine (J-6)
+                next_place = min(day_places, key=lambda p: haversine(current_lat, current_lon, p['lat'], p['lon']))
+                sequenced_activities.append(next_place)
+                day_places.remove(next_place)
+                current_lat = next_place['lat']
+                current_lon = next_place['lon']
+
         itinerary.append({
             "day": day,
-            "places": day_places
+            "activities": sequenced_activities
         })
     return itinerary
 

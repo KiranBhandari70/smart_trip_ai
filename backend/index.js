@@ -7,14 +7,6 @@ import connectDB from './config/db.js';
 import authRoutes from './routes/authRoutes.js';
 import chatRoutes from './routes/chatRoutes.js';
 import errorHandler from './middlewares/errorMiddleware.js';
-import cityRoutes from "./routes/DataSetRoutes/cityRoutes.js";
-import attractionRoutes from "./routes/DataSetRoutes/touristAttractionRoutes.js";
-import hotelRoutes from "./routes/DataSetRoutes/hotelRoutes.js";
-import restaurantRoutes from "./routes/DataSetRoutes/restaurantRoutes.js";
-import tripRoutes from "./routes/tripRoutes.js";
-import testRoutes from "./routes/TestRoutes/testRoutes.js";
-import weatherTestRoutes from "./routes/TestRoutes/weatherTestRoutes.js";
-import aiTestRoutes from "./routes/TestRoutes/aiTestRoutes.js";
 
 dotenv.config();
 
@@ -31,14 +23,6 @@ app.use(express.urlencoded({ extended: true }));
 // Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/chat', chatRoutes);
-app.use("/api/cities", cityRoutes);
-app.use("/api/attractions", attractionRoutes);
-app.use("/api/hotels", hotelRoutes);
-app.use("/api/restaurants", restaurantRoutes);
-app.use("/api/trips", tripRoutes);
-app.use("/api/test", testRoutes);
-app.use("/api/weather-test", weatherTestRoutes);
-app.use("/api/ai-test", aiTestRoutes);
 
 // Test Route
 app.get('/', (req, res) => {

@@ -111,20 +111,20 @@ export const generateTrip = async (tripData) => {
   const ragResponse = await axios.post(
     "http://127.0.0.1:8000/retrieve-context",
     {
-      destination,
-      country: city.country,
-      travelType,
-      interests,
-      days,
-      budget,
-
-      // Real-time OSM data
-      live_osm_attractions: attractions,
-
-      // Real-time weather
-      weather,
+      query: `${destination} trip with interests in ${interests.join(", ")}`,
+      preferences: {
+        destination,
+        country: city.country,
+        travelType,
+        interests,
+        days,
+        budget,
+        lat: resolvedLat || city.latitude,
+        lon: resolvedLon || city.longitude
+      }
     }
   );
+
 
   const ragContext = ragResponse.data.context;
 
@@ -157,47 +157,24 @@ export const generateTrip = async (tripData) => {
     restaurants
   );
 
-  // 4. Build AI Prompt
-  // We tell the AI the original destination, but provide fallback data if necessary
-const prompt = buildTripPrompt({
-  destination: {
-    city: destination,
-    country: city.country
-  },
-  weather,
-  hotels,
-  restaurants,
-  attractions,
-  ragContext,
-  budgetPlan,
-  preferences: {
-    budget,
-    days,
-    travelType,
-    interests,
-  },
-});
-
-  // 5. Generate AI itinerary
-  const aiItinerary = await generateItinerary(prompt);
-
-  return {
-    destination: {
-        name: destination,
-        actualDataFrom: city.city,
-        coordinates: { lat: resolvedLat || city.latitude, lon: resolvedLon || city.longitude }
-    },
-    hotels,
-    restaurants,
-    attractions,
-    weather,
-    budgetPlan,
-    aiItinerary,
+  // 4. Generate AI itinerary using the Python Agent
+  return await generateItinerary({
     preferences: {
+      destination,
       budget,
       days,
       travelType,
       interests,
+      lat: resolvedLat || city.latitude,
+      lon: resolvedLon || city.longitude
+    },
+    context: {
+      weather,
+      attractions: ragContext.recommended_places || [],
+      hotels,
+      restaurants
     }
-  };
+  });
 };
+
+

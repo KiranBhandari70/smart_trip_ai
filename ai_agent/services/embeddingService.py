@@ -20,7 +20,7 @@ async def embed_collection(collection_name):
     collection = db[collection_name]
     # Find items without embeddings
     cursor = collection.find({"embedding": {"$exists": False}})
-    items = await cursor.to_list()
+    items = await cursor.to_list(length=1000)
     
     if not items:
         print(f"✅ {collection_name} already embedded.")

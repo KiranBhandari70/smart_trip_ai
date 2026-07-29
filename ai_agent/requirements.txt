@@ -13,4 +13,4 @@ python-dotenv
 sentence-transformers
 certifi
 httpx
-google-generativeai
+google-genai

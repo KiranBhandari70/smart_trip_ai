@@ -50,6 +50,14 @@ def optimize_itinerary(places, n_days):
             while day_places:
                 # Find the nearest place to current location using Haversine (J-6)
                 next_place = min(day_places, key=lambda p: haversine(current_lat, current_lon, p['lat'], p['lon']))
+                
+                dist = haversine(current_lat, current_lon, next_place['lat'], next_place['lon'])
+                # Simple estimate: 30km/h average in city traffic
+                travel_time = round((dist / 30) * 60) 
+                
+                next_place['distance_from_prev_km'] = round(dist, 2)
+                next_place['travel_time_mins'] = travel_time if sequenced_activities else 0 # First activity of day has 0 travel time
+
                 sequenced_activities.append(next_place)
                 day_places.remove(next_place)
                 current_lat = next_place['lat']

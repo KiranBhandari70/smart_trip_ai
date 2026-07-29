@@ -8,14 +8,16 @@ class ChatProvider extends ChangeNotifier {
   final List<MessageModel> _messages = [];
   bool _isLoading = false;
   Map<String, dynamic>? _currentItinerary;
+  String? _activeConversationId;
+  List<dynamic> _chatSessions = [];
 
   List<MessageModel> get messages => _messages;
   bool get isLoading => _isLoading;
   Map<String, dynamic>? get currentItinerary => _currentItinerary;
+  List<dynamic> get chatSessions => _chatSessions;
+  String? get activeConversationId => _activeConversationId;
 
   Future<void> sendMessage(String text, String token) async {
-    debugPrint("ChatProvider: Sending message: $text");
-
     _messages.add(MessageModel(
       text: text,
       sender: MessageSender.user,
@@ -33,12 +35,11 @@ class ChatProvider extends ChangeNotifier {
           "Content-Type": "application/json",
           "Authorization": "Bearer $token"
         },
-        body: jsonEncode({"message": text}),
+        body: jsonEncode({
+          "message": text,
+          "conversationId": _activeConversationId
+        }),
       ).timeout(const Duration(seconds: 120));
-
-      if (response.body.isEmpty) {
-        throw Exception("Server returned an empty body");
-      }
 
       final dynamic data = jsonDecode(response.body);
 
@@ -57,58 +58,59 @@ class ChatProvider extends ChangeNotifier {
             timestamp: DateTime.now(),
           ));
         }
-      } else {
-        String errorMsg = "API Error";
-        if (data is Map && data['message'] != null) {
-          errorMsg = data['message'].toString();
-        }
-        _messages.add(MessageModel(
-          text: "AI Error: $errorMsg",
-          sender: MessageSender.ai,
-          timestamp: DateTime.now(),
-        ));
       }
-
     } catch (e) {
       debugPrint("ChatProvider Error: $e");
-      _messages.add(MessageModel(
-        text: "Connection Issue: $e",
-        sender: MessageSender.ai,
-        timestamp: DateTime.now(),
-      ));
     } finally {
       _isLoading = false;
       notifyListeners();
     }
   }
 
-  Future<void> loadHistory(String token) async {
+  Future<void> fetchAllSessions(String token) async {
     _isLoading = true;
+    notifyListeners();
+    try {
+      final response = await http.get(
+        Uri.parse("${ApiConstants.baseUrl}/chat/sessions"),
+        headers: {"Authorization": "Bearer $token"},
+      );
+      final data = jsonDecode(response.body);
+      if (data['success'] == true) {
+        _chatSessions = data['data'];
+      }
+    } catch (e) {
+      debugPrint("Fetch Sessions Error: $e");
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> loadSpecificSession(String sessionId, String token) async {
+    _isLoading = true;
+    _messages.clear();
+    _currentItinerary = null;
+    _activeConversationId = sessionId;
     notifyListeners();
 
     try {
       final response = await http.get(
-        Uri.parse("${ApiConstants.baseUrl}${ApiConstants.chatHistory}"),
+        Uri.parse("${ApiConstants.baseUrl}/chat/history/$sessionId"),
         headers: {"Authorization": "Bearer $token"},
-      ).timeout(const Duration(seconds: 15));
+      );
 
-      final dynamic data = jsonDecode(response.body);
-      if (data is Map && data['success'] == true) {
-        _messages.clear();
+      final data = jsonDecode(response.body);
+      if (data['success'] == true) {
         if (data['messages'] is List) {
           for (var m in data['messages']) {
             _messages.add(MessageModel.fromJson(m));
           }
         }
-
-        if (data['itinerary'] != null) {
-          _currentItinerary = data['itinerary'];
-        } else {
-          _currentItinerary = null;
-        }
+        _currentItinerary = data['itinerary'];
       }
     } catch (e) {
-      debugPrint("Load History Error: $e");
+      debugPrint("Load Specific Session Error: $e");
     } finally {
       _isLoading = false;
       notifyListeners();
@@ -120,14 +122,15 @@ class ChatProvider extends ChangeNotifier {
     notifyListeners();
     try {
       final response = await http.post(
-        Uri.parse("${ApiConstants.baseUrl}${ApiConstants.resetChat}"),
+        Uri.parse("${ApiConstants.baseUrl}/chat/reset"),
         headers: {"Authorization": "Bearer $token"},
-      ).timeout(const Duration(seconds: 10));
+      );
 
-      final dynamic data = jsonDecode(response.body);
-      if (data is Map && data['success'] == true) {
+      final data = jsonDecode(response.body);
+      if (data['success'] == true) {
         _messages.clear();
         _currentItinerary = null;
+        _activeConversationId = data['conversationId'];
         if (data['messages'] is List) {
           for (var m in data['messages']) {
             _messages.add(MessageModel.fromJson(m));
@@ -142,9 +145,32 @@ class ChatProvider extends ChangeNotifier {
     }
   }
 
-  void newChat() {
-    _messages.clear();
-    _currentItinerary = null;
+  Future<void> fetchLatestActiveSession(String token) async {
+    _isLoading = true;
     notifyListeners();
+    try {
+      final response = await http.get(
+        Uri.parse("${ApiConstants.baseUrl}/chat/sessions"),
+        headers: {"Authorization": "Bearer $token"},
+      );
+      final data = jsonDecode(response.body);
+      if (data['success'] == true && data['data'] != null && (data['data'] as List).isNotEmpty) {
+        final sessions = data['data'] as List;
+        // Try to find the latest collecting session, otherwise just the latest one
+        final active = sessions.firstWhere(
+          (s) => s['status'] == 'collecting', 
+          orElse: () => sessions[0]
+        );
+        await loadSpecificSession(active['_id'], token);
+      } else {
+        // If no sessions exist, reset/start a new one
+        await resetChat(token);
+      }
+    } catch (e) {
+      debugPrint("Fetch Latest Active Session Error: $e");
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
   }
 }

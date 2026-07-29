@@ -11,7 +11,7 @@ import '../../../shared/widgets/app_background.dart';
 import 'terms_and_conditions.dart';
 import 'register_otp_screen.dart';
 import '../providers/auth_provider.dart';
-import '../../home/presentation/home_dashboard.dart';
+import '../../home/home_dashboard.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});

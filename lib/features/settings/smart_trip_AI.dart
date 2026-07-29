@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:smart_trip_ai/shared/widgets/card.dart';
-import '../../../shared/widgets/app_background.dart';
+import '../../shared/widgets/app_background.dart';
 
 class AppInfo extends StatefulWidget {
   const AppInfo({super.key});

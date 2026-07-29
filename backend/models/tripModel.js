@@ -5,7 +5,8 @@ const activitySchema = new mongoose.Schema({
   title: String,
   description: String,
   estimatedCost: Number,
-  location: String
+  location: String,
+  travelInfo: String
 });
 
 const daySchema = new mongoose.Schema({
@@ -26,6 +27,12 @@ const tripSchema = new mongoose.Schema({
   destination: String,
   summary: String,
   estimatedBudget: Number,
+  budgetBreakdown: {
+    accommodation: String,
+    food: String,
+    transport: String,
+    activities: String
+  },
   totalDays: Number,
   preferences: mongoose.Schema.Types.Mixed,
   days: [daySchema],

@@ -11,6 +11,10 @@ const conversationSchema = new mongoose.Schema({
     enum: ['collecting', 'generating', 'completed'],
     default: 'collecting'
   },
+  title: {
+    type: String,
+    default: 'New Chat'
+  },
 preferences: {
   destination: {
     type: String,

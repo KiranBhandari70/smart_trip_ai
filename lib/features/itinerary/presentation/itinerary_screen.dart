@@ -115,6 +115,10 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
                       _buildInfoRow(Icons.calendar_today, "Duration", "${_currentItinerary['totalDays'] ?? _currentItinerary['duration']?['value'] ?? '?'} Days"),
                       const SizedBox(height: 10),
                       _buildInfoRow(Icons.account_balance_wallet, "Budget", "NPR ${_currentItinerary['estimatedBudget']}"),
+                      if (_currentItinerary['budgetBreakdown'] != null) ...[
+                        const Divider(height: 20),
+                        _buildDetailedBudget(_currentItinerary['budgetBreakdown']),
+                      ],
                     ],
                   ),
                 ),
@@ -141,6 +145,30 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
         Text("$label: ", style: const TextStyle(fontWeight: FontWeight.w600)),
         Text(value),
       ],
+    );
+  }
+
+  Widget _buildDetailedBudget(Map<String, dynamic> breakdown) {
+    return Column(
+      children: [
+        _budgetDetailRow("🏨 Accommodation", breakdown['accommodation']),
+        _budgetDetailRow("🍝 Food & Dining", breakdown['food']),
+        _budgetDetailRow("🚕 Local Transport", breakdown['transport']),
+        _budgetDetailRow("🎟️ Activities", breakdown['activities']),
+      ],
+    );
+  }
+
+  Widget _budgetDetailRow(String label, dynamic value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(label, style: const TextStyle(fontSize: 13, color: Colors.indigo)),
+          Text(value?.toString() ?? "-", style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+        ],
+      ),
     );
   }
 
@@ -215,7 +243,17 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
                       Text(act['location'], style: const TextStyle(fontSize: 11, color: Colors.black45)),
                     ],
                   ),
-                ]
+                ],
+                if (act['travelInfo'] != null) ...[
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      const Icon(Icons.directions_car, size: 12, color: Colors.teal),
+                      const SizedBox(width: 4),
+                      Text(act['travelInfo'], style: const TextStyle(fontSize: 11, fontStyle: FontStyle.italic, color: Colors.teal)),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),

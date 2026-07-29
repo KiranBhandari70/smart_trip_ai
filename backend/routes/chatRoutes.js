@@ -1,12 +1,19 @@
 import express from 'express';
-import { handleChatMessage, getHistory, resetChat } from '../controllers/chatController.js';
+import {
+    handleChatMessage,
+    getAllConversations,
+    getConversationHistory,
+    resetChat
+} from '../controllers/chatController.js';
 import { protect } from '../middlewares/authMiddleware.js';
 
 const router = express.Router();
 
-router.post('/', protect, handleChatMessage);
-router.get('/history', protect, getHistory);
-router.post('/reset', protect, resetChat);
+router.use(protect);
+
+router.post('/', handleChatMessage);
+router.get('/sessions', getAllConversations);
+router.get('/history/:id', getConversationHistory);
+router.post('/reset', resetChat);
 
 export default router;
-

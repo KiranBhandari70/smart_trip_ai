@@ -61,8 +61,12 @@ class ItineraryCard extends StatelessWidget {
             data['summary']?.toString() ?? "",
             style: const TextStyle(fontSize: 13, color: Colors.black54),
           ),
-
+          if (data['budgetBreakdown'] != null) ...[
+            const SizedBox(height: 12),
+            _buildBudgetSummary(data['budgetBreakdown']),
+          ],
           const SizedBox(height: 16),
+
           for (var day in days) _buildDaySection(day),
           const Divider(height: 24),
           Row(
@@ -81,6 +85,36 @@ class ItineraryCard extends StatelessWidget {
         ],
       ),
     ));
+  }
+
+  Widget _buildBudgetSummary(Map<String, dynamic> breakdown) {
+    return Container(
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: Colors.indigo.shade50,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        children: [
+          _budgetRow("🏨 Hotel", breakdown['accommodation']),
+          _budgetRow("🍕 Food", breakdown['food']),
+          _budgetRow("🚗 Transport", breakdown['transport']),
+        ],
+      ),
+    );
+  }
+
+  Widget _budgetRow(String label, dynamic value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(label, style: const TextStyle(fontSize: 11, color: Colors.indigo)),
+          Text(value?.toString() ?? "-", style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+        ],
+      ),
+    );
   }
 
   Widget _buildDaySection(Map<String, dynamic> dayData) {
@@ -121,6 +155,15 @@ class ItineraryCard extends StatelessWidget {
                   style: const TextStyle(fontSize: 12, color: Colors.black54),
                 ),
               ),
+              if (act['travelInfo'] != null)
+                Padding(
+                  padding: const EdgeInsets.only(left: 16, top: 4),
+                  child: Text(
+                    "🚕 ${act['travelInfo']}",
+                    style: const TextStyle(fontSize: 10, fontStyle: FontStyle.italic, color: Colors.teal),
+                  ),
+                ),
+
 
             ],
           ),

@@ -10,7 +10,7 @@ import '../../../shared/widgets/app_logo.dart';
 import './register_screen.dart';
 import '../../../core/services/biometric_service.dart';
 import '../providers/auth_provider.dart';
-import '../../../features/home/presentation/home_dashboard.dart';
+import '../../home/home_dashboard.dart';
 import '../../../core/services/google_auth_service.dart';
 
 

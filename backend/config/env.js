@@ -17,4 +17,5 @@ export const config = {
 
   openWeatherApiKey: process.env.OPENWEATHER_API_KEY,
   geminiApiKey: process.env.GEMINI_API_KEY,
+  groqApiKey: process.env.GROQ_API_KEY,
 };

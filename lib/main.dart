@@ -6,7 +6,7 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'features/authentication/providers/auth_provider.dart';
 import 'features/chat/providers/chat_provider.dart';
 import 'features/itinerary/providers/trip_provider.dart';
-import 'features/home/presentation/home_dashboard.dart';
+import 'features/home/home_dashboard.dart';
 
 void main() async {
   WidgetsBinding widgetsBinding = WidgetsFlutterBinding.ensureInitialized();

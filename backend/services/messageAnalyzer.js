@@ -1,11 +1,13 @@
 import { GoogleGenAI } from "@google/genai";
+import axios from "axios";
 import { config } from "../config/env.js";
 
 const client = new GoogleGenAI({ apiKey: config.geminiApiKey });
 
 /**
- * AI-Agent Module: Message Analyzer
- * Extract travel parameters from the user message without making assumptions.
+ * AI-Agent Module: Message Analyzer with Groq Fallback
+ * Primary: Gemini 2.0 Flash
+ * Secondary: Groq (Llama 3.3 70B)
  */
 export const analyzeMessage = async (userInput, currentPreferences) => {
   const prompt = `
@@ -37,33 +39,71 @@ export const analyzeMessage = async (userInput, currentPreferences) => {
     }
   `;
 
+  // 1. Try Gemini (Primary)
   try {
     const result = await client.models.generateContent({
-      model: "gemini-3-flash-preview",
+      model: "gemini-2.0-flash",
       contents: [{ role: 'user', parts: [{ text: prompt }] }]
     });
 
     const text = result.text || "";
-    const start = text.indexOf('{');
-    const end = text.lastIndexOf('}');
-
-    if (start === -1 || end === -1) {
-      throw new Error("AI returned invalid JSON structure");
-    }
-
-    return JSON.parse(text.substring(start, end + 1));
+    return extractJson(text);
 
   } catch (error) {
-    if (error.message && error.message.includes('429')) {
-      console.warn("⚠️ Gemini Rate Limit reached.");
+    console.warn(`⚠️ Gemini NLU Failed: ${error.message}. Attempting Groq Fallback...`);
+
+    // 2. Try Groq (Secondary)
+    if (config.groqApiKey) {
+      try {
+        console.log("🔄 Calling Groq for NLU Analysis...");
+        const groqResponse = await axios.post(
+          "https://api.groq.com/openai/v1/chat/completions",
+          {
+            model: "llama-3.3-70b-versatile",
+            messages: [
+              { role: "system", content: "You are a travel data extractor that returns ONLY valid JSON. No conversation." },
+              { role: "user", content: prompt }
+            ],
+            response_format: { type: "json_object" },
+            temperature: 0
+          },
+          {
+            headers: {
+              "Authorization": `Bearer ${config.groqApiKey}`,
+              "Content-Type": "application/json"
+            }
+          }
+        );
+
+        const text = groqResponse.data.choices[0].message.content;
+        console.log("✅ Groq Fallback NLU Successful");
+        return extractJson(text);
+      } catch (groqError) {
+        console.error("❌ Groq Fallback NLU failed:", groqError.response?.data || groqError.message);
+      }
     } else {
-      console.error("NLU Error:", error.message);
+      console.error("❌ Groq Fallback skipped: GROQ_API_KEY is not defined in backend config");
     }
 
+    // Fallback to current memory if both fail
     return {
       preferences: currentPreferences,
       isGeneralQuestion: false,
       userIntent: "unknown"
     };
+  }
+};
+
+/**
+ * Helper to clean and parse JSON from LLM output
+ */
+const extractJson = (text) => {
+  try {
+    const start = text.indexOf('{');
+    const end = text.lastIndexOf('}');
+    if (start === -1 || end === -1) throw new Error("No JSON found");
+    return JSON.parse(text.substring(start, end + 1));
+  } catch (e) {
+    throw new Error("Invalid JSON structure: " + e.message);
   }
 };

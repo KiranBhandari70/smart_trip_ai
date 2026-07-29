@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import '../../../shared/components/app_drawer.dart';
-import '../../authentication/providers/auth_provider.dart';
-import '../../chat/models/message_model.dart';
-import '../../chat/providers/chat_provider.dart';
-import '../../itinerary/widgets/itinerary_card.dart';
+import '../../shared/components/app_drawer.dart';
+import '../authentication/providers/auth_provider.dart';
+import '../chat/models/message_model.dart';
+import '../chat/providers/chat_provider.dart';
+import '../itinerary/widgets/itinerary_card.dart';
 
 class HomeDashboard extends StatefulWidget {
   const HomeDashboard({super.key});
@@ -30,7 +30,7 @@ class _HomeDashboardState extends State<HomeDashboard> with TickerProviderStateM
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final auth = Provider.of<AuthProvider>(context, listen: false);
       if (auth.token != null) {
-        Provider.of<ChatProvider>(context, listen: false).loadHistory(auth.token!);
+        Provider.of<ChatProvider>(context, listen: false).fetchLatestActiveSession(auth.token!);
       }
     });
   }

@@ -7,16 +7,23 @@ import { getCoordinates } from "./APIServices/geocodingService.js";
 /**
  * Orchestrates the AI-Agent Conversation Flow
  */
-export const getOrCreateConversation = async (userId) => {
-  let conversation = await Conversation.findOne({
-    userId,
-    status: "collecting",
-  });
+export const getOrCreateConversation = async (userId, conversationId = null) => {
+  let conversation;
+
+  if (conversationId) {
+    conversation = await Conversation.findOne({ _id: conversationId, userId });
+  } else {
+    conversation = await Conversation.findOne({
+      userId,
+      status: "collecting",
+    });
+  }
 
   if (!conversation) {
     conversation = await Conversation.create({
       userId,
       status: "collecting",
+      title: "New Trip Planning",
       messages: [
         {
           sender: "ai",
@@ -31,9 +38,9 @@ export const getOrCreateConversation = async (userId) => {
 /**
  * Main AI Agent Logic
  */
-export const processAgentMessage = async (userId, userMessage) => {
+export const processAgentMessage = async (userId, userMessage, conversationId = null) => {
   // 1. Memory Manager: Load state
-  const conv = await getOrCreateConversation(userId);
+  const conv = await getOrCreateConversation(userId, conversationId);
 
   // 2. Message Analyzer: NLU parsing with Gemini
   const nluResult = await analyzeMessage(userMessage, conv.preferences);
@@ -47,6 +54,9 @@ export const processAgentMessage = async (userId, userMessage) => {
       nluResult.preferences.lon = coords.longitude;
       // Optionally update name to the official one from geocoding
       nluResult.preferences.destination = coords.name;
+
+      // Update Chat Title
+      conv.title = `Trip to ${coords.name}`;
     }
   }
 

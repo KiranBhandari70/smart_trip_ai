@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:provider/provider.dart';
-import 'package:smart_trip_ai/features/home/presentation/home_dashboard.dart';
+import 'package:smart_trip_ai/features/home/home_dashboard.dart';
 import '../../features/authentication/providers/auth_provider.dart';
 
 class Biometric extends StatefulWidget {

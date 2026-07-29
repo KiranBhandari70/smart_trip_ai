@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:local_auth/local_auth.dart';
-import 'package:smart_trip_ai/features/settings/presentation/smart_trip_AI.dart';
-import '../../authentication/providers/auth_provider.dart';
-import '../../../features/authentication/presentation/terms_and_conditions.dart';
+import 'package:smart_trip_ai/features/settings/smart_trip_AI.dart';
+import '../authentication/providers/auth_provider.dart';
+import '../authentication/presentation/terms_and_conditions.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});

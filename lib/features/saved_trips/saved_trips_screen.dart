@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import '../../authentication/providers/auth_provider.dart';
-import '../../itinerary/providers/trip_provider.dart';
-import '../../itinerary/widgets/itinerary_card.dart';
+import '../authentication/providers/auth_provider.dart';
+import '../itinerary/providers/trip_provider.dart';
+import '../itinerary/widgets/itinerary_card.dart';
 
 class SavedTripsScreen extends StatefulWidget {
   const SavedTripsScreen({super.key});

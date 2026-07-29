@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:local_auth/local_auth.dart';
+import 'package:smart_trip_ai/features/settings/presentation/smart_trip_AI.dart';
 import '../../authentication/providers/auth_provider.dart';
+import '../../../features/authentication/presentation/terms_and_conditions.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -87,6 +89,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             },
           ),
           const Divider(height: 30),
+
           const Text(
             "About App",
             style: TextStyle(
@@ -96,13 +99,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ),
           const SizedBox(height: 10),
+
           const ListTile(
             title: Text("Version"),
             trailing: Text("1.0.0"),
           ),
-          const ListTile(
-            title: Text("Terms of Service"),
-            trailing: Icon(Icons.arrow_forward_ios, size: 16),
+
+          ListTile(
+            title: const Text("Terms of Service"),
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (context) => const TermsAndConditions()),
+              );
+            },
+            trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+          ),
+
+          ListTile(
+            title: const Text("What we Serve ❤️‍🩹"),
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (context) => const AppInfo()),
+              );
+            },
+            trailing: const Icon(Icons.arrow_forward_ios, size: 16),
           ),
         ],
       ),

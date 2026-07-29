@@ -27,28 +27,6 @@ class StatisticsGrid extends StatelessWidget {
             ),
           ],
         ),
-
-        SizedBox(height: 15),
-
-        Row(
-          children: [
-            Expanded(
-              child: StatisticCard(
-                icon: Icons.public,
-                title: "Countries",
-                value: "4",
-              ),
-            ),
-            SizedBox(width: 15),
-            Expanded(
-              child: StatisticCard(
-                icon: Icons.auto_awesome,
-                title: "AI Plans",
-                value: "18",
-              ),
-            ),
-          ],
-        ),
       ],
     );
   }

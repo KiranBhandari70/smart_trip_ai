@@ -6,7 +6,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 # We prefer MONGO_URI (consistent with Node.js MONGODB_URI)
-MONGO_URI = os.getenv("MONGODB_URI") or os.getenv("MONGO_URI")
+MONGO_URI = os.getenv("MONGODB_URI")
 DB_NAME = os.getenv("DB_NAME", "test")
 
 class MongoDB:

@@ -1,13 +1,37 @@
 import 'package:flutter/material.dart';
 
 class ProfileHeader extends StatelessWidget {
-  const ProfileHeader({super.key});
+  final Map<String, dynamic> user;
+
+  const ProfileHeader({
+    super.key,
+    required this.user,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final DateTime joinedDate = DateTime.tryParse(
+      user["createdAt"] ?? "",
+    ) ??
+        DateTime.now();
+
+    final months = [
+      "January",
+      "February",
+      "March",
+      "April",
+      "May",
+      "June",
+      "July",
+      "August",
+      "September",
+      "October",
+      "November",
+      "December",
+    ];
+
     return Column(
       children: [
-        // Profile Photo
         const CircleAvatar(
           radius: 55,
           backgroundColor: Color(0xFFE9EEF6),
@@ -20,10 +44,9 @@ class ProfileHeader extends StatelessWidget {
 
         const SizedBox(height: 18),
 
-        // Name
-        const Text(
-          "Kiran Bhandari",
-          style: TextStyle(
+        Text(
+          user["name"] ?? "Unknown User",
+          style: const TextStyle(
             fontSize: 24,
             fontWeight: FontWeight.bold,
           ),
@@ -31,9 +54,8 @@ class ProfileHeader extends StatelessWidget {
 
         const SizedBox(height: 6),
 
-        // Email
         Text(
-          "kiran@email.com",
+          user["email"] ?? "",
           style: TextStyle(
             fontSize: 15,
             color: Colors.grey.shade600,
@@ -42,7 +64,6 @@ class ProfileHeader extends StatelessWidget {
 
         const SizedBox(height: 8),
 
-        // Joined Date
         Container(
           padding: const EdgeInsets.symmetric(
             horizontal: 14,
@@ -52,9 +73,9 @@ class ProfileHeader extends StatelessWidget {
             color: Colors.blue.shade50,
             borderRadius: BorderRadius.circular(20),
           ),
-          child: const Text(
-            "Joined January 2026",
-            style: TextStyle(
+          child: Text(
+            "Joined ${months[joinedDate.month - 1]} ${joinedDate.year}",
+            style: const TextStyle(
               color: Colors.blue,
               fontWeight: FontWeight.w600,
             ),
@@ -63,7 +84,6 @@ class ProfileHeader extends StatelessWidget {
 
         const SizedBox(height: 25),
 
-        // Travel Preferences
         Row(
           children: [
             Expanded(
@@ -73,9 +93,7 @@ class ProfileHeader extends StatelessWidget {
                 "Adventure",
               ),
             ),
-
             const SizedBox(width: 15),
-
             Expanded(
               child: _preferenceCard(
                 Icons.account_balance_wallet,
@@ -102,27 +120,16 @@ class ProfileHeader extends StatelessWidget {
       ),
       child: Column(
         children: [
-          Icon(
-            icon,
-            color: Colors.blue,
-          ),
-
+          Icon(icon, color: Colors.blue),
           const SizedBox(height: 10),
-
           Text(
             title,
-            style: TextStyle(
-              color: Colors.grey.shade600,
-            ),
+            style: TextStyle(color: Colors.grey.shade600),
           ),
-
           const SizedBox(height: 6),
-
           Text(
             value,
-            style: const TextStyle(
-              fontWeight: FontWeight.bold,
-            ),
+            style: const TextStyle(fontWeight: FontWeight.bold),
           ),
         ],
       ),

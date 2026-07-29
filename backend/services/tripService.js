@@ -175,6 +175,8 @@ export const generateTrip = async (tripData) => {
       restaurants
     }
   });
+
+
 };
 
 

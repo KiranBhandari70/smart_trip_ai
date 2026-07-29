@@ -62,8 +62,13 @@ class ChatProvider extends ChangeNotifier {
         if (data is Map && data['message'] != null) {
           errorMsg = data['message'].toString();
         }
-        throw Exception(errorMsg);
+        _messages.add(MessageModel(
+          text: "AI Error: $errorMsg",
+          sender: MessageSender.ai,
+          timestamp: DateTime.now(),
+        ));
       }
+
     } catch (e) {
       debugPrint("ChatProvider Error: $e");
       _messages.add(MessageModel(

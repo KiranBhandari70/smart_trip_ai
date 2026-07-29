@@ -1,74 +1,88 @@
 import Trip from "../models/tripModel.js";
-import { generateTrip } from "../services/tripService.js";
 
-// Generate AI trip and save it
-export const generateAndSaveTrip = async (req, res) => {
+/**
+ * Save a newly generated or existing trip
+ */
+export const saveTrip = async (req, res, next) => {
   try {
-    const {
-      destination,
-      budget,
-      days,
-      travelType,
-      interests,
-    } = req.body;
-
-    // Generate itinerary
-    const itinerary = await generateTrip(req.body);
-
-    // Save trip
-    const savedTrip = await Trip.create({
-      user: req.user.id,
-      destination,
-      budget,
-      duration: days,
-      travelType,
-      interests,
-      itinerary,
-      isSaved: true,
-    });
-
+    const tripData = {
+      ...req.body,
+      userId: req.user.id
+    };
+    const trip = await Trip.create(tripData);
     res.status(201).json({
       success: true,
-      message: "Trip generated successfully",
-      data: savedTrip,
+      data: trip
     });
-
   } catch (error) {
-    console.error(error);
-
-    res.status(500).json({
-      success: false,
-      message: error.message,
-    });
+    next(error);
   }
 };
 
-// Get profile statistics
-export const getTripStatistics = async (req, res) => {
+/**
+ * Get all trips for the authenticated user
+ */
+export const getUserTrips = async (req, res, next) => {
   try {
-    const tripsPlanned = await Trip.countDocuments({
-      user: req.user.id,
-    });
-
-    const savedTrips = await Trip.countDocuments({
-      user: req.user.id,
-      isSaved: true,
-    });
-
-    res.json({
+    const trips = await Trip.find({ userId: req.user.id }).sort('-createdAt');
+    res.status(200).json({
       success: true,
-      data: {
-        tripsPlanned,
-        savedTrips,
-      },
+      data: trips
     });
-
   } catch (error) {
-    console.error(error);
+    next(error);
+  }
+};
 
-    res.status(500).json({
-      success: false,
-      message: error.message,
+/**
+ * Update an existing trip (Editing)
+ */
+export const updateTrip = async (req, res, next) => {
+  try {
+    const trip = await Trip.findOneAndUpdate(
+      { _id: req.params.id, userId: req.user.id },
+      req.body,
+      { new: true, runValidators: true }
+    );
+
+    if (!trip) {
+      return res.status(404).json({
+        success: false,
+        message: 'Trip not found'
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      data: trip
     });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Delete a trip
+ */
+export const deleteTrip = async (req, res, next) => {
+  try {
+    const trip = await Trip.findOneAndDelete({
+      _id: req.params.id,
+      userId: req.user.id
+    });
+
+    if (!trip) {
+      return res.status(404).json({
+        success: false,
+        message: 'Trip not found'
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      message: 'Trip deleted successfully'
+    });
+  } catch (error) {
+    next(error);
   }
 };

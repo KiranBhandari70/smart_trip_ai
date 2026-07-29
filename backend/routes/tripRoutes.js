@@ -1,13 +1,11 @@
 import express from "express";
 import {
-  generateAndSaveTrip,
-  getTripStatistics,
+  saveTrip,
 } from "../controllers/tripController.js";
 import { protect } from "../middlewares/authMiddleware.js";
 
 const router = express.Router();
 
-router.post("/generate", protect, generateAndSaveTrip);
-router.get("/statistics", protect, getTripStatistics);
+router.post("/generate", protect, saveTrip);
 
 export default router;

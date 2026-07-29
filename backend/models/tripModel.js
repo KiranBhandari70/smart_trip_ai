@@ -1,40 +1,40 @@
-import mongoose from "mongoose";
+import mongoose from 'mongoose';
 
-const tripSchema = new mongoose.Schema(
-  {
-    user: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "User",
-      required: true,
-    },
+const activitySchema = new mongoose.Schema({
+  startTime: String,
+  title: String,
+  description: String,
+  estimatedCost: Number,
+  location: String
+});
 
-    destination: {
-      type: String,
-      required: true,
-    },
+const daySchema = new mongoose.Schema({
+  day: Number,
+  activities: [activitySchema]
+});
 
-    budget: Number,
-
-    duration: Number,
-
-    travelType: String,
-
-    interests: [String],
-
-    // Store the complete AI response
-    itinerary: {
-      type: mongoose.Schema.Types.Mixed,
-      required: true,
-    },
-
-    isSaved: {
-      type: Boolean,
-      default: true,
-    },
+const tripSchema = new mongoose.Schema({
+  userId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    required: true
   },
-  {
-    timestamps: true,
+  title: {
+    type: String,
+    required: true
+  },
+  destination: String,
+  summary: String,
+  estimatedBudget: Number,
+  totalDays: Number,
+  preferences: mongoose.Schema.Types.Mixed,
+  days: [daySchema],
+  status: {
+    type: String,
+    enum: ['draft', 'saved', 'completed'],
+    default: 'saved'
   }
-);
+}, { timestamps: true });
 
-export default mongoose.model("Trip", tripSchema);
+const Trip = mongoose.model('Trip', tripSchema);
+export default Trip;

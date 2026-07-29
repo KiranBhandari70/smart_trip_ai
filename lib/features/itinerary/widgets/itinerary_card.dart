@@ -37,22 +37,25 @@ class ItineraryCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              const Text("✨", style: TextStyle(fontSize: 22)),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  data['title']?.toString() ?? "Your Trip Itinerary",
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.indigo.shade800,
+              Row(
+                children: [
+                  const Text("✨", style: TextStyle(fontSize: 22)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      data['title']?.toString() ?? "Your Trip Itinerary",
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.indigo.shade800,
+                      ),
+                    ),
                   ),
-                ),
+                  if (data.containsKey('_id'))
+                    const Icon(Icons.check_circle, color: Colors.teal, size: 18),
+                ],
               ),
-            ],
-          ),
+
           const Divider(height: 20),
           Text(
             data['summary']?.toString() ?? "",

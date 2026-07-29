@@ -5,6 +5,7 @@ import 'features/authentication/presentation/login_screen.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'features/authentication/providers/auth_provider.dart';
 import 'features/chat/providers/chat_provider.dart';
+import 'features/itinerary/providers/trip_provider.dart';
 import 'features/home/presentation/home_dashboard.dart';
 
 void main() async {
@@ -22,6 +23,7 @@ void main() async {
       providers: [
         ChangeNotifierProvider(create: (_) => AuthProvider()),
         ChangeNotifierProvider(create: (_) => ChatProvider()),
+        ChangeNotifierProvider(create: (_) => TripProvider()),
       ],
       child: const SmartTripAI(),
     ),

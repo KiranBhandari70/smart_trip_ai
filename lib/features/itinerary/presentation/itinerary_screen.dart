@@ -1,21 +1,89 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../../../shared/widgets/app_background.dart';
+import '../../authentication/providers/auth_provider.dart';
+import '../providers/trip_provider.dart';
+import 'edit_itinerary_screen.dart';
 
-class ItineraryDetailScreen extends StatelessWidget {
+class ItineraryDetailScreen extends StatefulWidget {
   final Map<String, dynamic> itinerary;
 
   const ItineraryDetailScreen({super.key, required this.itinerary});
 
   @override
+  State<ItineraryDetailScreen> createState() => _ItineraryDetailScreenState();
+}
+
+class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
+  late Map<String, dynamic> _currentItinerary;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentItinerary = Map<String, dynamic>.from(widget.itinerary);
+  }
+
+  Future<void> _handleSave() async {
+    final auth = Provider.of<AuthProvider>(context, listen: false);
+    final tripProvider = Provider.of<TripProvider>(context, listen: false);
+
+    if (auth.token == null) return;
+
+    final result = await tripProvider.saveGeneratedTrip(_currentItinerary, auth.token!);
+
+    if (mounted) {
+      if (result['success'] == true) {
+        setState(() {
+          _currentItinerary = result['data'];
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Trip saved to your profile! ✅")),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text("Failed to save: ${result['message']}")),
+        );
+      }
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final days = itinerary['days'] as List<dynamic>? ?? [];
+    final days = _currentItinerary['days'] as List<dynamic>? ?? [];
+    final bool isSaved = _currentItinerary.containsKey('_id');
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(itinerary['title'] ?? "Trip Itinerary"),
+        title: Text(_currentItinerary['title'] ?? "Trip Itinerary"),
         backgroundColor: Colors.transparent,
         elevation: 0,
         foregroundColor: Colors.indigo,
+        actions: [
+          if (isSaved)
+            IconButton(
+              icon: const Icon(Icons.edit),
+              onPressed: () async {
+                final updated = await Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => EditItineraryScreen(itinerary: _currentItinerary),
+                  ),
+                );
+                if (updated != null && mounted) {
+                  setState(() {
+                    _currentItinerary = updated;
+                  });
+                }
+              },
+            )
+          else
+            TextButton.icon(
+              onPressed: _handleSave,
+              icon: const Icon(Icons.save, color: Colors.indigo),
+              label: const Text("Save", style: TextStyle(color: Colors.indigo, fontWeight: FontWeight.bold)),
+            ),
+          const SizedBox(width: 10),
+        ],
       ),
       extendBodyBehindAppBar: true,
       body: AppBackground(
@@ -40,13 +108,13 @@ class ItineraryDetailScreen extends StatelessWidget {
                       ),
                       const SizedBox(height: 10),
                       Text(
-                        itinerary['summary']?.toString() ?? "",
+                        _currentItinerary['summary']?.toString() ?? "",
                         style: const TextStyle(fontSize: 14, color: Colors.black87),
                       ),
                       const Divider(height: 30),
-                      _buildInfoRow(Icons.calendar_today, "Duration", "${itinerary['totalDays']} Days"),
+                      _buildInfoRow(Icons.calendar_today, "Duration", "${_currentItinerary['totalDays'] ?? _currentItinerary['duration']?['value'] ?? '?'} Days"),
                       const SizedBox(height: 10),
-                      _buildInfoRow(Icons.account_balance_wallet, "Budget", "NPR ${itinerary['estimatedBudget']}"),
+                      _buildInfoRow(Icons.account_balance_wallet, "Budget", "NPR ${_currentItinerary['estimatedBudget']}"),
                     ],
                   ),
                 ),

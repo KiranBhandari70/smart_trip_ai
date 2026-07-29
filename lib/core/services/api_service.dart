@@ -142,13 +142,13 @@ class ApiService {
           "Content-Type": "application/json",
           if (token != null) "Authorization": "Bearer $token",
         },
-      );
+      ).timeout(const Duration(seconds: 120));
 
       return jsonDecode(response.body);
     } catch (e) {
       return {
         "success": false,
-        "message": "Connection failed: $e",
+        "message": "Connection failed or timed out: $e",
       };
     }
   }
@@ -167,14 +167,40 @@ class ApiService {
           if (token != null) "Authorization": "Bearer $token",
         },
         body: jsonEncode(body),
-      );
+      ).timeout(const Duration(seconds: 30));
 
       return jsonDecode(response.body);
     } catch (e) {
       return {
         "success": false,
-        "message": "Connection failed: $e",
+        "message": "Connection failed or timed out: $e",
       };
     }
+  }
+
+
+  // Trip APIs
+  static Future<Map<String, dynamic>> saveTrip(Map<String, dynamic> tripData, String token) async {
+    return await post(endpoint: "/trips", body: tripData, token: token);
+  }
+
+  static Future<Map<String, dynamic>> updateTrip(String tripId, Map<String, dynamic> tripData, String token) async {
+    try {
+      final response = await http.put(
+        Uri.parse("${ApiConstants.baseUrl}/trips/$tripId"),
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": "Bearer $token",
+        },
+        body: jsonEncode(tripData),
+      );
+      return jsonDecode(response.body);
+    } catch (e) {
+      return {"success": false, "message": "Update failed: $e"};
+    }
+  }
+
+  static Future<Map<String, dynamic>> getTrips(String token) async {
+    return await get(endpoint: "/trips", token: token);
   }
 }

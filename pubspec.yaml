@@ -26,7 +26,7 @@ dependencies:
   permission_handler: ^12.0.1
   file_saver: ^0.3.1
   flutter_file_dialog: ^3.0.2
-
+  intl: ^0.20.2
 
 dev_dependencies:
   flutter_test:
@@ -37,4 +37,8 @@ flutter:
   uses-material-design: true
 
   assets:
+
+
     - assets/
+    - assets/fonts/Poppins-Bold.ttf
+    - assets/fonts/Poppins-Regular.ttf

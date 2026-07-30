@@ -1,11 +1,21 @@
 import 'package:flutter/material.dart';
 import '../presentation/itinerary_screen.dart';
+import '../services/pdf_service.dart';
+import 'package:printing/printing.dart';
 
 class ItineraryCard extends StatelessWidget {
   final Map<String, dynamic> data;
 
   const ItineraryCard({super.key, required this.data});
 
+  Future<void> _downloadPdf() async {
+    final file = await PdfService.generateTripPdf(data);
+
+    await Printing.sharePdf(
+      bytes: await file.readAsBytes(),
+      filename: "Trip_Itinerary.pdf",
+    );
+  }
   @override
   Widget build(BuildContext context) {
     final days = data['days'] as List<dynamic>? ?? [];
@@ -51,8 +61,13 @@ class ItineraryCard extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (data.containsKey('_id'))
-                    const Icon(Icons.check_circle, color: Colors.teal, size: 18),
+                  ElevatedButton.icon(
+                    onPressed: () async {
+                      await _downloadPdf();
+                    },
+                    icon: const Icon(Icons.download),
+                    label: const Text("PDF"),
+                  ),
                 ],
               ),
 

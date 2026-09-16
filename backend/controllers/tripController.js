@@ -1,0 +1,88 @@
+import Trip from "../models/tripModel.js";
+
+/**
+ * Save a newly generated or existing trip
+ */
+export const saveTrip = async (req, res, next) => {
+  try {
+    const tripData = {
+      ...req.body,
+      userId: req.user.id
+    };
+    const trip = await Trip.create(tripData);
+    res.status(201).json({
+      success: true,
+      data: trip
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Get all trips for the authenticated user
+ */
+export const getUserTrips = async (req, res, next) => {
+  try {
+    const trips = await Trip.find({ userId: req.user.id }).sort('-createdAt');
+    res.status(200).json({
+      success: true,
+      data: trips
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Update an existing trip (Editing)
+ */
+export const updateTrip = async (req, res, next) => {
+  try {
+    const trip = await Trip.findOneAndUpdate(
+      { _id: req.params.id, userId: req.user.id },
+      req.body,
+      { new: true, runValidators: true }
+    );
+
+    if (!trip) {
+      return res.status(404).json({
+        success: false,
+        message: 'Trip not found'
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      data: trip
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Delete a trip
+ */
+export const deleteTrip = async (req, res, next) => {
+  try {
+    const trip = await Trip.findOneAndDelete({
+      _id: req.params.id,
+      userId: req.user.id
+    });
+
+    if (!trip) {
+      return res.status(404).json({
+        success: false,
+        message: 'Trip not found'
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      message: 'Trip deleted successfully'
+    });
+  } catch (error) {
+    next(error);
+  }
+};

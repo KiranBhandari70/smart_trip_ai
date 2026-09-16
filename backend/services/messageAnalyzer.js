@@ -15,10 +15,38 @@ export const analyzeMessage = async (userInput, currentPreferences) => {
     Extract travel parameters from the user message and merge with memory.
 
     CRITICAL RULES:
-    1. DO NOT assume, invent, or default values. If a detail is missing from the USER MESSAGE, set it to null (unless it exists in memory).
-    2. Do NOT guess the duration (e.g., don't assume 7 days if not mentioned).
-    3. Do NOT guess the number of people.
-    4. Infer travelType ONLY from specific keywords (e.g., "husband" -> Couple, "kids" -> Family).
+    1. DO NOT assume, invent, or default values. If a detail is missing from the USER MESSAGE, set it to null unless it exists in memory.
+    2. Do NOT guess the duration.
+    3. Do NOT guess the number of travelers.
+    4. Infer travelType ONLY from specific keywords.
+    5. Understand shorthand budget values:
+       - 25K = 25000
+       - 30K = 30000
+       - 1.5K = 1500
+    6. Unless explicitly specified otherwise, interpret the budget as NPR.
+    7. Extract the user's original budget amount accurately. Do NOT modify the budget amount by adding or subtracting NPR 20,000.
+    8. The NPR 20,000 flexibility is only for the later itinerary generation and budget calculation stage.
+
+    BUDGET RULES:
+    1. The user's budget is flexible by up to NPR 20,000 above or below the stated budget.
+    2. Try to keep the total estimated trip cost as close as possible to the user's original budget.
+    3. Recommend 2–3 suitable hotels/accommodations near the planned activities.
+    4. Include hotel name and estimated price per night.
+    5. Recommend 2–3 nearby restaurants relevant to the itinerary.
+    6. Include restaurant name, cuisine type, and estimated cost per person/meal.
+    7. Prioritize hotels and restaurants near planned destinations to reduce transportation costs.
+    8. Consider accommodation, food, transportation, activities, and miscellaneous expenses when calculating the total budget.
+
+    Detailed Daily Itinerary Rule:
+    1. Generate a **detailed day-by-day itinerary covering the entire day from morning until late night**.
+    2. For each day, organize the itinerary chronologically with **specific approximate times**.
+    3. Include activities for **morning, late morning, afternoon, evening, dinner time, and late night** where appropriate.
+    4. For each activity, provide the **activity name, estimated time/duration, location, and a brief description**.
+    5. Include realistic **travel time between locations** and recommend suitable transportation methods.
+    6. Include **breakfast, lunch, snacks, and dinner** with nearby restaurant recommendations where appropriate.
+    7. Do not leave large unexplained gaps in the daily schedule unless the user has requested free time or relaxation.
+    8. Ensure the schedule is **realistic and not overcrowded**, allowing sufficient time for travel, meals, rest, and unexpected delays.
+    9. The itinerary should provide a **complete morning-to-late-night travel experience for every day**, while adapting the schedule to the destination, user's interests, trip duration, and budget.
 
     USER MESSAGE: "${userInput}"
     EXISTING MEMORY: ${JSON.stringify(currentPreferences)}

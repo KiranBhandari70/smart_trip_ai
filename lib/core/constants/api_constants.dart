@@ -2,7 +2,7 @@ class ApiConstants {
   // Use YOUR_IP for physical device (e.g. '192.168.1.99')
   // Use 10.0.2.2 for Android Emulator
   static const String _ip = '10.10.8.166';
-  
+
   static const String baseUrl = 'http://$_ip:5000/api';
 
   static const String login = '/auth/login';

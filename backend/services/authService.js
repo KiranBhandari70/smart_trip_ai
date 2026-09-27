@@ -1,4 +1,4 @@
-import User from '../models/userModel.js';
+import User from '../models/usermodel.js';
 import OTP from '../models/otpModel.js';
 import generateToken from '../utils/generateToken.js';
 import sendEmail from '../utils/sendEmail.js';

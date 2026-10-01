@@ -1,0 +1,226 @@
+﻿experience_id,destination_id,experience_name,experience_type,description,interaction_level,estimated_cost_npr,duration,min_cost_npr,max_cost_npr,avg_cost_npr,duration_hours
+EXP001,DEST001,Nepali Cultural Dance Dinner Show,Culture / Music,Evening dinner shows in Lakeside featuring Newari and Gurung folk dances (Maruni Sorathi Ghatu) and live traditional instruments (madal sarangi),High,800-1500,2-2.5 hrs,800.0,1500.0,1150.0,2.25
+EXP002,DEST001,Newari Cuisine Tasting,Food,"Sample Newari specialties such as choila, bara and samay baji at Lakeside/old-bazaar restaurants influenced by Pokhara's Newar community",Medium,500-1200,1-2 hrs,500.0,1200.0,850.0,1.5
+EXP003,DEST001,Thakali Thali Meal,Food,Traditional Thakali set meal (dal bhat with meat/vegetable curries gundruk pickles) widely served across Pokhara restaurants,Low-Medium,400-900,1 hr,400.0,900.0,650.0,1.0
+EXP004,DEST001,Bindhyabasini Temple Morning Ritual,Culture / Spiritual,Observe or join morning puja at this hilltop Hindu temple in the old bazaar; a functioning local place of worship rather than a tourist site,Medium,Free (donations optional),30-60 mins,,,,0.75
+EXP005,DEST001,Gurkha Memorial Museum Visit,Culture / History,Exhibits on the history and traditions of Gurkha soldiers many of Gurung and Magar heritage from the Pokhara/Kaski region,Low,100-300,1 hr,100.0,300.0,200.0,1.0
+EXP006,DEST001,Fewa New Year Food & Culture Festival (seasonal),Food / Culture,Annual Hotel Association Pokhara event showcasing Newari Gurung and Thakali cuisine alongside cultural performances,High,Free-varies,Half-day (Seasonal around Nepali New Year),,,,
+EXP007,DEST002,Sunrise Over the Annapurnas,Nature,Iconic pre-dawn viewpoint experience watching sunrise light the Annapurna and Machhapuchhre (Fishtail) range,Low,Free-200 (viewpoint entry),1-2 hrs,200.0,200.0,200.0,1.5
+EXP008,DEST002,Gurung Hill-Village Life,Culture,Sarangkot itself is a former Kaski hill fort and Gurung settlement; short walks pass traditional stone-and-slate houses and terraced fields,Medium,Free,1-3 hrs,,,,2.0
+EXP009,DEST002,Local Tea-House Breakfast with a View,Food,Simple Nepali breakfast (chiya roti eggs) at family-run lodges overlooking the Annapurna range,Low,300-700,30-60 mins,300.0,700.0,500.0,0.75
+EXP010,DEST003,Fresh Lake-Fish Meal,Food,Piple and Majhikuna villages around Begnas Lake are known locally for fish restaurants serving fish caught and farmed in the lake itself,Medium,400-1200,1-1.5 hrs,400.0,1200.0,800.0,1.25
+EXP011,DEST003,Fish-Farming Village Visit (Piple),Culture / Nature,Piple village households rely on commercial fish farming in Begnas Lake; visitors can see cage-culture fisheries and talk with local Jalari fishing-community members,Medium-High,Free-500 (guide optional),1-2 hrs,500.0,500.0,500.0,1.5
+EXP012,DEST003,Majhikuna Viewpoint & Lakeside Walk,Nature,A newer lakeside spot on the eastern bank where visitors view the lake and sample the fish it produces,Low,Free,1 hr,,,,1.0
+EXP013,DEST004,Rupa Lake Fish Cooperative Visit,Culture / Nature,Rupa Lake Rehabilitation and Fisheries Cooperative runs community-based cage-culture fish farming; its fish is noted locally as sweeter due to the lake's colder water,Medium,Free-500 (guide optional),1-2 hrs,500.0,500.0,500.0,1.5
+EXP014,DEST004,Wetland Bird Watching,Nature,Rupa Lake's wetland habitat supports resident and migratory waterbirds of interest to birders visiting the Pokhara valley lakes,Low,Free-500 (guide optional),1-3 hrs,500.0,500.0,500.0,2.0
+EXP015,DEST004,Sundari Danda Twin-Lake Viewpoint,Nature,Hilltop viewpoint between Rupa and Begnas lakes locally known as the spot to see both lakes at once,Low,Free,1-2 hrs,,,,1.5
+EXP016,DEST005,Kaski Durbar Ruins Visit,Culture / History,Ruins of the old palace of the historic Kaski Kingdom (one of the 24 pre-unification principalities of western Nepal) sit in Kaskikot ward,Low,Free,30-60 mins,,,,0.75
+EXP017,DEST005,Durga Bhawani Worship at Nava Durga/Dashain,Culture / Spiritual,Local Guthi organizations hold worship of goddess Durga Bhawani during Nava Durga and Dashain festivals; a living community ritual not staged for tourists,Medium,Free (seasonal - Sep/Oct),1-2 hrs,,,,1.5
+EXP018,DEST005,Hillside Village Walk,Nature / Culture,Quiet walk through Kaskikot's terraced farmland with views over Phewa Lake and Pokhara valley,Low,Free,1-2 hrs,,,,1.5
+EXP019,DEST006,Kaskikot-Naudanda Ridge Walk,Nature / Hiking,Classic soft hike (about 3 hrs from Sarangkot) through green hills and old ruins with views of Phewa Lake Pokhara Valley and the mountains,Low,Free,2-3 hrs,,,,2.5
+EXP020,DEST006,Roadside Nepali Tea Stop,Food,Naudanda sits on the old Pokhara-Baglung highway walking route; simple tea houses serve chiya and light snacks to trekkers,Low,100-300,20-30 mins,100.0,300.0,200.0,0.4166666666666667
+EXP021,DEST007,Old Gurung Settlement Walk,Culture / History,A roughly 5-hour walk north of Pokhara to one of the region's oldest Gurung settlements known for its traditional village character,Medium,Free,4-6 hrs (round trip from Pokhara),,,,5.0
+EXP022,DEST007,Traditional Gurung Home Meal,Food,Home-style Gurung food such as dhindo (millet/maize porridge) gundruk (fermented leafy greens) and sukuti (dried meat) often shared with homemade raksi,Medium-High,300-800,1 hr,300.0,800.0,550.0,1.0
+EXP023,DEST008,Community Homestay Rotation Program,Culture,Nepal's first model homestay village (est. 1997); the Tourism Management Committee assigns guests to host families on a rotation basis rather than guests choosing,High,2000-3000/night (full board),1+ nights,2000.0,3000.0,2500.0,1.0
+EXP024,DEST008,Welcome Ceremony with Panchai Baja,Culture / Music,Arriving guests are greeted at the village entrance with flowers and panchai baja (traditional five-instrument ensemble),High,Included in homestay package,15-30 mins,,,,0.375
+EXP025,DEST008,Evening Gurung Cultural Program,Culture / Music,Evening performances of Gurung dances such as Ghatu and Sorathi at the community hall or gompa courtyard,High,Included in homestay package,1-1.5 hrs,,,,1.25
+EXP026,DEST008,Thumro Juro Sunrise Viewpoint,Nature,Short morning hike to a 2023m viewpoint above the village with panoramic Annapurna Dhaulagiri and Machhapuchhre views,Low,Free,1-2 hrs,,,,1.5
+EXP027,DEST009,Rhododendron Forest Walk,Nature,Dense rhododendron oak and pine forest across the Panchase ridge; most vivid during bloom season (March-April),Low,Free (conservation area fee may apply),2-4 hrs,,,,3.0
+EXP028,DEST009,Panchase Bhanjyang Bird Watching,Nature,A forest settlement below Panchase summit noted locally as a bird-watching spot part of a wider habitat recorded with rich montane bird diversity,Low-Medium,Free-500 (guide optional),2-3 hrs,500.0,500.0,500.0,2.5
+EXP029,DEST009,Siddha Baba and Baraha Temple Pilgrimage,Culture / Spiritual,Hindu-Buddhist pilgrim site at the Panchase summit (2517m) with Siddha Baba and Mahadev temples drawing pilgrims especially during full-moon festivals,Medium,Free (donations optional),Half-day,,,,
+EXP030,DEST009,Mixed Ethnic Village Encounters,Culture,Trail passes villages of Brahmin Magar and Gurung communities on the way to Panchase offering a mixed-hills-ethnicity encounter uncommon on more touristed routes,Medium,Free,Varies (part of trek),,,,
+EXP031,DEST010,Kumari Darshan,Religious / Cultural,Brief appearance of the Living Goddess at her window in Kumari Ghar; visitors gather in the courtyard to receive her glance/blessing.,Low (observation),Free (with entry),5–10 min,,,,0.125
+EXP032,DEST010,Newari Feast (Bhoj) at a heritage restaurant,Culinary,"Traditional multi-course Newari platter served on a brass thali, often with a cultural dance performance.",High (participatory),"1,500–3,000",1.5–2 hours,0.0,500.0,250.0,1.75
+EXP033,DEST010,Evening heritage storytelling walk,Cultural,Local guide shares oral history and folklore of the square's courtyards after the day-tour crowds thin out.,Medium,"1,500–2,500",1.5 hours,1.0,500.0,250.5,1.5
+EXP034,DEST011,Prayer wheel spinning & monk chanting,Religious / Cultural,Join pilgrims spinning brass prayer wheels while monks perform evening chanting near the stupa base.,Medium,Free (with entry),30 min,,,,0.5
+EXP035,DEST011,Thangka painting workshop,Craft,Hands-on session with a local thangka artist learning traditional Buddhist iconographic painting techniques.,High,"2,000–4,000",2–3 hours,0.0,4.0,2.0,2.5
+EXP036,DEST012,"Cremation ghat observation (guided, respectful)",Cultural / Religious,"Observing open-air Hindu cremation rites along the Bagmati River from the opposite bank, with context from a guide.",Low (observation),Free (with entry),30–45 min,,,,0.625
+EXP037,DEST012,Sadhu blessing & conversation,Cultural,"Informal interaction with resident holy men (sadhus) at the temple grounds, often including a tikka blessing.",Medium,200–500 (donation),15–20 min,200.0,500.0,350.0,0.2916666666666667
+EXP038,DEST013,Momo-making class in a Tibetan family kitchen,Culinary,Learn to fold and steam traditional Tibetan momos in a local Boudha household or small cooking school.,High,"1,500–2,500",2 hours,1.0,500.0,250.5,2.0
+EXP039,DEST013,Kora walk with Tibetan pilgrims,Religious / Cultural,"Join elderly Tibetan refugees and monks on their daily clockwise circuit around the stupa, spinning wheels and reciting mantras.",Medium,Free (with entry),30–45 min,,,,0.625
+EXP040,DEST013,Butter lamp offering ritual,Religious,"Light a butter lamp at one of the stupa's shrine niches as an act of devotion, guided by a monastery attendant.",Medium,100–200,15 min,100.0,200.0,150.0,0.25
+EXP041,DEST014,Live Nepali folk music evening,Cultural,"Traditional sarangi and madal performances at a local restaurant, often paired with a set dinner menu.",Low–Medium,"500–1,000",1.5–2 hours,0.0,500.0,250.0,1.75
+EXP042,DEST014,Trekking porter/guide meet-and-greet,Cultural,Informal conversation with local trekking crews at gear shops — useful for authentic trip planning and cultural exchange.,Medium,Free,30 min,,,,0.5
+EXP043,DEST015,Guided historical storytelling in the garden,Cultural,"A guide recounts the Rana-era history of the garden and its restoration, seated among the pavilions.",Medium,"500–1,000",45 min,0.0,500.0,250.0,0.75
+EXP044,DEST016,Royal-history guided tour,Cultural / Historical,"Tour led by a guide trained by former palace staff, covering the 2001 royal massacre and monarchy's final years.",Medium,"1,000–1,500",1 hour,0.0,500.0,250.0,1.0
+EXP045,DEST017,Home-cooked Newari meal with a local family,Culinary / Homestay,"Shared meal (often including local rice beer, aila or thwon) in a Kirtipur Newar household.",High (immersive),"1,000–2,000",1.5–2 hours,0.0,2.0,1.0,1.75
+EXP046,DEST017,Traditional handloom weaving demonstration,Craft,Kirtipur is historically known for handloom textiles; watch or try backstrap-loom weaving with a local weaver.,Medium–High,"500–1,000",30–45 min,0.0,500.0,250.0,0.625
+EXP047,DEST018,Hillside farm-to-table lunch,Culinary,"Simple Nepali thali made from produce grown on terraced farms near Chandragiri, served at a family-run teahouse.",Medium,"800–1,500",1 hour,1.0,800.0,400.5,1.0
+EXP048,DEST019,Guided birdwatching with a local naturalist,Nature / Cultural,Early-morning walk through Shivapuri's forest with a community-trained bird guide (park hosts 300+ species).,Medium,"1,500–2,500",3–4 hours,1.0,500.0,250.5,3.5
+EXP049,DEST019,Short stay/retreat near Nagi Gompa nunnery,Religious / Immersive,Limited day-retreat access to observe nuns' meditation and prayer routine (advance arrangement usually needed).,High,Donation-based,Half-day to overnight,,,,
+EXP050,DEST020,Priest-guided ritual explanation,Religious,A temple priest explains the significance of the reclining Vishnu statue and associated Hindu rituals.,Medium,200–500,20–30 min,200.0,500.0,350.0,0.4166666666666667
+EXP051,DEST021,Newari courtyard life walk,Cultural,Quiet walk through the residential bahals around Chabahil observing everyday Newar community and craft life.,Low,Free,30 min,,,,0.5
+EXP052,DEST022,Witnessing ritual animal sacrifice (Tue/Sat),Religious / Cultural,"A centuries-old Shakta Hindu practice at Dakshinkali; devotees offer sacrifices to the goddess Kali — a real but intense sight, not for all travelers.",Low (observation),Free,30–45 min,,,,0.625
+EXP053,DEST022,Meditation session with a resident monk (Pharping),Religious / Immersive,"Guided sitting meditation at one of Pharping's monasteries, sometimes followed by informal Q&A with a monk.",High,"1,000–2,000",1–2 hours,0.0,2.0,1.0,1.5
+EXP054,DEST023,1970s hippie-trail café storytelling,Cultural,Sit at a legacy Freak Street café and hear the neighborhood's counterculture history from long-time owners.,Low–Medium,300–600,1 hour,300.0,600.0,450.0,1.0
+EXP055,DEST024,Spice market tour & tasting,Culinary / Cultural,"Local vendor walks you through Asan's spice, grain, and dye stalls with tastings along the way.",Medium,"500–1,000",1 hour,0.0,500.0,250.0,1.0
+EXP056,DEST024,Traditional Newari sweet-making demo,Culinary,Hands-on demo of making sweets like yomari or lakhamari with a local confectioner near Asan.,High,"500–1,000",45 min,0.0,500.0,250.0,0.75
+EXP057,DEST025,Tharu Stick Dance and Peacock Dance Evening,Cultural,"Traditional Tharu performance with the stick dance, fire dance and famous peacock dance held nightly in Sauraha.",High,300,1-1.5 hours,300.0,300.0,300.0,1.25
+EXP058,DEST025,Sunset by the Rapti River,Natural,Watch the sun set over the Rapti with the national park across the water; rhinos are sometimes seen crossing.,Low,0,1 hour,0.0,0.0,0.0,1.0
+EXP059,DEST025,Tharu Culture House Visit,Cultural,"Learn about Tharu customs, dress and daily life through displays and live shows.",Medium,200,1 hour,200.0,200.0,200.0,1.0
+EXP060,DEST025,Tonga Ride Through Sauraha Lanes,Heritage/Local,Traditional horse-drawn cart still used to carry visitors from Tandi to Sauraha.,Medium,500,30-45 minutes,500.0,500.0,500.0,0.625
+EXP061,DEST026,Watching Gharial at the Breeding Centre,Natural/Conservation,"See gharial, marsh mugger and turtles raised in a programme running since 1978.",Low,0,45 minutes,0.0,0.0,0.0,0.75
+EXP062,DEST026,Bikram Baba Shrine Visit,Religious/Heritage,Visit a Hindu shrine of archival value set inside the national park forest.,Medium,0,30 minutes,0.0,0.0,0.0,0.5
+EXP063,DEST027,Migratory Bird Season at Beeshazar,Natural,"Winter sees migratory birds, some from Siberia, arrive on the Ramsar lake system.",Low,1760,2-3 hours,1760.0,1760.0,1760.0,2.5
+EXP064,DEST028,Maghe Sankranti Holy Dip,Religious/Cultural,"Join thousands of pilgrims bathing at the Triveni confluence and eating ghee, laddoo, sweet potato and chaku.",High,0,Half-day,0.0,0.0,0.0,
+EXP065,DEST028,Evening Rituals at the Confluence,Religious,"Observe the rituals, worship and cremation rites practised at the Kali Gandaki-Trishuli confluence.",Low,0,1-2 hours,0.0,0.0,0.0,1.5
+EXP066,DEST028,Saligram Stone Search,Religious/Heritage,The Kali Gandaki confluence is known for the sacred saligram stone worshipped as Vishnu.,Medium,0,1 hour,0.0,0.0,0.0,1.0
+EXP067,DEST029,Tharu Homestay Village Life,Cultural,Stay in a preserved Tharu settlement with a welcome programme and a farewell with a token of love.,High,3500,1 night,3500.0,3500.0,3500.0,1.0
+EXP068,DEST029,Golaghat Confluence Sunset,Natural,River trip ends at the Narayani-Rapti confluence with sunset and distant Himalaya views.,Low,5000,3-4 hours,5000.0,5000.0,5000.0,3.5
+EXP069,DEST030,Boat and Tharu Lunch in Barauli,Cultural,Three-hour Narayani boat trip to a community homestay lunch among rice paddies and mud houses.,High,22000,Half-day,22000.0,22000.0,22000.0,
+EXP070,DEST030,Tharu-Bote Riverside Livelihoods Walk,Cultural,See how Tharu and Bote fishing communities live along the Narayani.,Medium,1500,1.5 hours,1500.0,1500.0,1500.0,1.5
+EXP071,DEST030,Learn Tharu Cooking at Homestay,Cultural/Food,Cook traditional Tharu dishes with host families.,High,3650,2 hours,3650.0,3650.0,3650.0,2.0
+EXP072,DEST031,Narayangarh Street Food Evening,Food/Local,"Sample taas, sekuwa, patushni and other local street foods in the busy market area.",Medium,800,2 hours,800.0,800.0,800.0,2.0
+EXP073,DEST031,Ranipokhari Evening Visit,Local/Hangout,"Pond-side evening with boating and small shrines, a local hangout spot.",Low,300,1 hour,300.0,300.0,300.0,1.0
+EXP074,DEST032,Sunrise Above the Terai from Siraichuli,Natural,Hike to the highest point in Chitwan for sunrise and Himalayan views.,Low,1500,Half-day,1500.0,1500.0,1500.0,
+EXP075,DEST032,Makar Sankranti Fair at Chakreshwar,Religious/Cultural,Large annual fair at the hilltop temple on the first day of Magh.,High,0,Half-day,0.0,0.0,0.0,
+EXP076,DEST032,Jalbire Waterfall Plunge Pool Swim,Adventure/Natural,Swim beneath a 102 m waterfall in the Chure hills during warm months.,Medium,0,2 hours,0.0,0.0,0.0,2.0
+EXP077,DEST033,Wildlife Corridor Walk,Natural,Walk through the forest strip animals use to move between the park and the hills.,Low,1500,2 hours,1500.0,1500.0,1500.0,2.0
+EXP78,DEST034,Sunrise and morning rituals at Patan Durbar Square,Cultural,Watch locals worship and the square wake up before crowds arrive.,Low,0,1 hour,0.0,0.0,0.0,1.0
+EXP79,DEST034,Yomari making and tasting,Food / Cultural,Try the steamed rice-flour dumpling filled with chaku; peak around Yomari Punhi in autumn/winter.,High,300,1 hour,300.0,300.0,300.0,1.0
+EXP80,DEST034,Chatamari and bara at a local Newari eatery,Food,Rice-flour crepe and lentil pancake eaten in Patan's old quarters.,Medium,400,1 hour,400.0,400.0,400.0,1.0
+EXP81,DEST034,Bronze and metalware crafts of Patan,Handicraft,Patan is known for metalware and stone carving; visit workshops.,Medium,0,1-2 hours,0.0,0.0,0.0,1.5
+EXP82,DEST034,Thangka painting demonstration,Handicraft,Traditional Tibetan-Buddhist thangka painting shops in Patan.,Medium,0,45 minutes,0.0,0.0,0.0,0.75
+EXP83,DEST034,Rooftop cafe at Durbar Square,Gen-Z Spot,Cafes such as Cafe du Temple and Dhokaima Cafe offer views and Newari snacks.,Low,700,1-2 hours,700.0,700.0,700.0,1.5
+EXP84,DEST034,Rato Machhindranath Jatra,Festival,Chariot procession of the rain deity between Patan and Bungamati.,Low,0,Half day,0.0,0.0,0.0,
+EXP85,DEST034,Samyak/Dipankara procession at Nagbahal,Festival,"Buddhist festival displaying large Dipankara images, with offerings to monks.",Low,0,2 hours,0.0,0.0,0.0,2.0
+EXP86,DEST034,Gathering at bonfire crossroads (Ghantakarna/winter rituals),Cultural,Local kids and neighbours gather at crossroads for bonfire rituals.,Low,0,1 hour,0.0,0.0,0.0,1.0
+EXP87,DEST034,Mahashivaratri at Kumbeshwar,Festival,All-night vigil and bonfires around Shiva temples.,Low,0,Night,0.0,0.0,0.0,
+EXP88,DEST034,Traditional bahal courtyard walk,Historic,Walk through Buddhist bahals where Patan is said to have some 200.,Low,0,2 hours,0.0,0.0,0.0,2.0
+EXP89,DEST034,Patan Museum interpretation of Nepali art,Historic,"Learn about bronze casting, iconography and palace history.",Medium,1000,1.5 hours,1000.0,1000.0,1000.0,1.5
+EXP90,DEST034,Yala Maya Kendra community space,Gen-Z Spot,Cultural community centre for exhibits and gatherings.,Medium,0,1 hour,0.0,0.0,0.0,1.0
+EXP91,DEST035,Jhamsikhel cafe evening,Gen-Z Spot,Independent cafes and Newari restaurants.,Medium,900,2 hours,900.0,900.0,900.0,2.0
+EXP92,DEST035,Tibetan carpet weaving at Jawalakhel,Handicraft,See the weaving tradition of the refugee community.,Medium,0,1 hour,0.0,0.0,0.0,1.0
+EXP93,DEST035,Meet the animals at the zoo,Nature,Family-oriented visit around the old lake.,Medium,150,2-3 hours,150.0,150.0,150.0,2.5
+EXP94,DEST035,"Newari khaja at Paalcha, Jawalakhel",Food,"Newari restaurant serving bara, choila and baji.",Medium,900,1 hour,900.0,900.0,900.0,1.0
+EXP95,DEST036,Watch woodcarvers of Bungamati,Handicraft,Chisel windows and statues by hand.,High,0,1 hour,0.0,0.0,0.0,1.0
+EXP96,DEST036,Rato Machhindranath Jatra in Bungamati,Festival,"Deity returns to Bungamati, winter home, after the Patan procession.",Low,0,Half day,0.0,0.0,0.0,
+EXP97,DEST036,Village life walk with a local guide,Cultural,"Traditional houses, flagstones and local occupations.",High,1000,2 hours,1000.0,1000.0,1000.0,2.0
+EXP98,DEST036,Karya Binayak forest setting,Natural,Temple surrounded by trees and bamboo at the base of hills.,Low,0,1 hour,0.0,0.0,0.0,1.0
+EXP99,DEST036,Newar tea house stop in Bungamati,Food,Small neighbourhood restaurants and teahouses serve traditional Newari food.,Medium,300,45 minutes,300.0,300.0,300.0,0.75
+EXP100,DEST036,Pottery and traditional crafts of Bungamati,Handicraft,"Artisans specialising in woodcarving, pottery and crafts.",Medium,0,1 hour,0.0,0.0,0.0,1.0
+EXP101,DEST037,Mustard oil pressing demonstration,Cultural / Industrial,Wooden-beam press crushing seeds; buy oil directly.,High,400,1 hour,400.0,400.0,400.0,1.0
+EXP102,DEST037,Sikali Jatra,Festival,Nine-day festival held in place of Dashain.,Low,0,Full day,0.0,0.0,0.0,
+EXP103,DEST037,Shikali Mai temple visit,Cultural,Three-storey temple of the village goddess.,Low,0,30 minutes,0.0,0.0,0.0,0.5
+EXP104,DEST037,Mustard fields in bloom,Natural,Mustard fields stretch beyond the village in winter.,Low,0,1 hour,0.0,0.0,0.0,1.0
+EXP105,DEST037,Village drainage and settlement layout tour,Historic,Medieval planned layout with drainage system.,Medium,0,1 hour,0.0,0.0,0.0,1.0
+EXP106,DEST037,Kartik Jatra and Gaijatra in Khokana,Festival,Festive-season celebrations.,Low,0,Half day,0.0,0.0,0.0,
+EXP107,DEST038,Botanical Garden picnic,Natural,Open grounds and 30 themed gardens.,Medium,300,Half day,300.0,300.0,300.0,
+EXP108,DEST038,Trout meal at a Godawari fish farm,Food,Godawari has trout farms; The Village Trout Mini Resort serves trout.,Medium,900,1.5 hours,900.0,900.0,900.0,1.5
+EXP109,DEST038,Phulchoki hike,Natural,Day hike to the valley's highest rim point.,Medium,0,Full day,0.0,0.0,0.0,
+EXP110,DEST038,Godawari Kunda pilgrimage,Cultural,Sacred spring visited on auspicious days.,Low,0,30 minutes,0.0,0.0,0.0,0.5
+EXP111,DEST038,Naudhara summer escape,Historic,Rana-era water taps built as a retreat from summer heat.,Low,0,1 hour,0.0,0.0,0.0,1.0
+EXP112,DEST038,Birdwatching in Phulchoki forest,Natural,Rich wildlife and forest.,Medium,0,Half day,0.0,0.0,0.0,
+EXP113,DEST038,Botanical garden photo walk,Gen-Z Spot,"Japanese-style garden, rock garden and fern garden.",Low,100,2 hours,100.0,100.0,100.0,2.0
+EXP114,DEST038,Bishankhu Narayan visit,Cultural,Temple among Godawari holy sites.,Low,0,1 hour,0.0,0.0,0.0,1.0
+EXP115,DEST039,Bajra Barahi temple queue,Cultural,Devotees queue on weekends and festivals.,Medium,0,1 hour,0.0,0.0,0.0,1.0
+EXP116,DEST039,Cycling and birdwatching through countryside,Natural,Popular among local cyclists and birdwatchers.,Medium,0,Half day,0.0,0.0,0.0,
+EXP117,DEST039,Local Newar food in Chapagaun,Food,Countryside food stops.,Medium,400,1 hour,400.0,400.0,400.0,1.0
+EXP118,DEST040,Navadurga dance at Vijaya Dashami,Festival,Legendary dance of Nawadurga Bhawani.,Low,0,Half day,0.0,0.0,0.0,
+EXP119,DEST040,Brahmayani temple festival,Festival,Most prominent Newari festivals are observed in Thecho.,Low,0,Half day,0.0,0.0,0.0,
+EXP120,DEST040,Mustard oil press visit,Cultural,Mustard oil is the main product now.,Medium,0,45 minutes,0.0,0.0,0.0,0.75
+EXP121,DEST040,Navadurga Jatra (every 12 years),Festival,Masked dancers; the main feast is Deyh Bhavay.,Low,0,Multi-day,0.0,0.0,0.0,
+EXP122,DEST041,Chaitra Purnima Jatra,Festival,Jatra started by the ancestor who founded the settlement.,Low,0,Full day,0.0,0.0,0.0,
+EXP123,DEST041,Navadurga ritual at Balkumari,Festival,Tantric ritual on Fulpati of Dashain.,Low,0,Night,0.0,0.0,0.0,
+EXP124,DEST041,Sunakothi village walk,Cultural,Newar village life.,Medium,0,1 hour,0.0,0.0,0.0,1.0
+EXP125,DEST042,Lakhey performance in Harisiddhi,Festival,Special way of celebrating with Lakhey.,Low,0,2 hours,0.0,0.0,0.0,2.0
+EXP126,DEST042,Newari feast at Harisiddhi Newa Suhlee,Food,One of the oldest Newari restaurants in the valley.,Medium,900,1.5 hours,900.0,900.0,900.0,1.5
+EXP127,DEST042,Harisiddhi village walk,Cultural,Historic village on the road to Godawari.,Medium,0,1 hour,0.0,0.0,0.0,1.0
+EXP128,DEST043,Mahalaxmi Jatra procession,Festival,With Newar music and dances by local cultural groups.,Low,0,Half day,0.0,0.0,0.0,
+EXP129,DEST043,Dafa music by local khalas,Cultural,Local groups such as Lubhoo Dafa Manka Khala perform.,Medium,0,1 hour,0.0,0.0,0.0,1.0
+EXP130,DEST043,Garment workshops of Lubhu,Handicraft,Major textile-production area.,Medium,0,1 hour,0.0,0.0,0.0,1.0
+EXP131,DEST043,Golden Plate legend of Lubhu,Historic,Folklore explains the name.,Low,0,30 minutes,0.0,0.0,0.0,0.5
+EXP132,DEST044,Walk the square at first light,Historic,Arrive before the ticket booth crowds to see brick facades and carved windows in early light.,Low,0,1-2 hours,0.0,0.0,0.0,1.5
+EXP133,DEST044,Taleju Temple opening during Dashain,Cultural / Festival,"The temple opens to the public once a year during Dashain, a rare chance to enter.",Medium,0,1-2 hours,0.0,0.0,0.0,1.5
+EXP134,DEST044,National Art Gallery visit,Cultural,"See Hindu and Buddhist paintings, sculptures and medieval manuscripts.",Low,150,45-60 min,150.0,150.0,150.0,0.875
+EXP135,DEST044,Bisket Jatra in the city,Festival,"Bhaktapur's biggest festival, with chariots, tug of war and the raising of the Lingo.",High,0,Multi-day (Apr),0.0,0.0,0.0,
+EXP136,DEST044,Old-town overnight stay,Cultural,Sleep inside the old city to see the square at sunrise.,Medium,2500,Overnight,2500.0,2500.0,2500.0,
+EXP137,DEST044,Siddha Pokhari pond sit-down,Historic / Slow travel,Sit by a historic pond that shows Bhaktapur's water management heritage.,Low,0,20-30 min,0.0,0.0,0.0,0.4166666666666667
+EXP138,DEST044,Juju dhau in clay cups in the square area,Culinary,Sweet 'king of yogurt' served in small clay cups near Durbar Square.,Medium,75,15 min,75.0,75.0,75.0,0.25
+EXP139,DEST045,Nyatapola climb,Historic,Climb the steep steps flanked by stone guardians for views over Taumadhi.,Medium,0,30 min,0.0,0.0,0.0,0.5
+EXP140,DEST045,Chatamari and wo stalls near Nyatapola,Culinary,Watch and eat rice-flour crepes and lentil pancakes from local stalls.,High,120,30 min,120.0,120.0,120.0,0.5
+EXP141,DEST045,Samay baji lunch with a square view,Culinary,Traditional Newari platter with a view of Nyatapola.,Medium,450,1 hour,450.0,450.0,450.0,1.0
+EXP142,DEST045,Last day of Bisket Jatra at Taumadhi,Festival,The Bhairav chariot's finale; arrive early at Taumadhi Square.,High,0,Half day,0.0,0.0,0.0,
+EXP143,DEST045,Bara at a local bara pasal near the square,Culinary,Lentil pancake tasted at a local shop near Durbar Square.,Medium,80,20 min,80.0,80.0,80.0,0.3333333333333333
+EXP144,DEST045,Modern Newari dining,Culinary / Gen-Z,Newari dishes from a heritage-style outlet in Bhaktapur offering contemporary takes.,Medium,700,1-1.5 hours,700.0,700.0,700.0,1.25
+EXP145,DEST046,Peacock Window photo stop,Gen-Z / Photography,One of Bhaktapur's most photographed carved windows.,Low,0,20 min,0.0,0.0,0.0,0.3333333333333333
+EXP146,DEST046,Woodcarving museum visit,Cultural,Understand the Newar woodcarving legacy of Bhaktapur.,Low,0,45 min,0.0,0.0,0.0,0.75
+EXP147,DEST046,Brass and bronze craft viewing,Craft,Metalwork displays behind Dattatreya Temple.,Low,0,45 min,0.0,0.0,0.0,0.75
+EXP148,DEST046,Tachapal Tole lane walk,Cultural,"Wander lanes of the oldest square, with stone spouts and small temples.",Medium,0,1 hour,0.0,0.0,0.0,1.0
+EXP149,DEST046,Nrityanath Temple visit,Historic,A listed temple in the Nasamana area.,Low,0,20 min,0.0,0.0,0.0,0.3333333333333333
+EXP150,DEST047,Watch clay turn into pots,Craft,"See families work together to shape yoghurt bowls, lamps and jars.",Medium,0,30-45 min,0.0,0.0,0.0,0.625
+EXP151,DEST047,Pottery-making class,Craft,Learn to throw a pot at a training centre in the square.,High,800,1-2 hours,800.0,800.0,800.0,1.5
+EXP152,DEST047,Thanka painting school visit,Art / Craft,See traditional painting taught at a school in the square.,Medium,0,30-45 min,0.0,0.0,0.0,0.625
+EXP153,DEST047,Harvest-season drying rice and pots,Cultural,"In October, rice dries in every free space beside the pots.",Low,0,30 min,0.0,0.0,0.0,0.5
+EXP154,DEST047,Lyo Sin Dyo raising in Pottery Square during Biska Jatra,Festival,A part of Biska Jatra rituals held in Pottery Square.,High,0,Half day,0.0,0.0,0.0,
+EXP155,DEST047,Buy handmade clay souvenirs,Shopping / Craft,"Buy oil lamps, curd bowls and small clay items directly from potters.",Medium,300,30 min,300.0,300.0,300.0,0.5
+EXP156,DEST048,Changu Narayan temple courtyard,Historic / Spiritual,Sculptures and inscriptions dating back to the Licchavi era.,Medium,0,1-2 hours,0.0,0.0,0.0,1.5
+EXP157,DEST048,Nagarkot to Changu Narayan downhill hike,Natural / Hiking,3-4 hour hike through Tamang villages and terraces that ends at the temple.,High,0,3-4 hours,0.0,0.0,0.0,3.5
+EXP158,DEST048,Forest trail from Changu to Bhaktapur,Natural,Walk through woodland and villages from Changu to Bhaktapur.,Medium,0,1-2 hours,0.0,0.0,0.0,1.5
+EXP159,DEST048,Ekadashi devotions at the temple,Spiritual,Devotees gather on Harishayani and Haribodhini Ekadashi.,High,0,Half day,0.0,0.0,0.0,
+EXP160,DEST048,Changu village craft walk,Cultural,"Village known for wood, stone and metal crafts.",Medium,0,1 hour,0.0,0.0,0.0,1.0
+EXP161,DEST049,Sunrise at the View Tower,Natural,Watch the Himalayas light up at dawn.,Medium,0,1-2 hours,0.0,0.0,0.0,1.5
+EXP162,DEST049,Sunset viewing,Natural,Late afternoon light on the ranges.,Low,0,1 hour,0.0,0.0,0.0,1.0
+EXP163,DEST049,Tamang Village Walk,Cultural / Natural,Walk through villages of thatched homes and terraces.,High,0,2-3 hours,0.0,0.0,0.0,2.5
+EXP164,DEST049,Nagarkot Nature Trail,Natural,Six-km leisure circuit.,Medium,0,2-3 hours,0.0,0.0,0.0,2.5
+EXP165,DEST049,Buddha Peace Park hike,Natural / Spiritual,8 km trail via pine forests and villages.,Medium,0,3-4 hours,0.0,0.0,0.0,3.5
+EXP166,DEST049,Hotel-room sunrise view,Gen-Z / Slow travel,A stay in a hillside hotel lets you view the ranges from the room.,Low,4000,Overnight,4000.0,4000.0,4000.0,
+EXP167,DEST049,Yoga and meditation retreat,Wellness,Retreat stays are offered around Nagarkot.,High,3000,Half day,3000.0,3000.0,3000.0,
+EXP168,DEST050,Tuesday and Saturday darshan,Spiritual,Temple busiest with devotees on these days.,High,0,1-2 hours,0.0,0.0,0.0,1.5
+EXP169,DEST050,Forest walk to the temple,Natural,20-minute walk through forest from the bus stop.,Medium,0,30 min,0.0,0.0,0.0,0.5
+EXP170,DEST050,Doleshwar Mahadev visit,Spiritual,Shiva temple in the district.,Low,0,45 min,0.0,0.0,0.0,0.75
+EXP171,DEST051,Sindoor Jatra,Festival,"Vermilion powder festival held Baishakh 1-2, with khat chariots and Dhimay music.",High,0,1-2 days,0.0,0.0,0.0,1.5
+EXP172,DEST051,Balkumari Temple and the peacock column,Spiritual / Historic,A guardian temple of Thimi with peacock decorations.,Medium,0,30-45 min,0.0,0.0,0.0,0.625
+EXP173,DEST051,Digu Tole pottery lanes,Craft,Explore Thimi's pottery square.,Medium,0,1 hour,0.0,0.0,0.0,1.0
+EXP174,DEST051,Nigoo Pukhu and Aakhi Jhyaal windows,Gen-Z / Photography,Calm ponds and carved windows popular with young visitors.,Low,0,1 hour,0.0,0.0,0.0,1.0
+EXP175,DEST051,Thimi Layaku walk,Cultural,Thimi's palace and cultural centre.,Low,0,30 min,0.0,0.0,0.0,0.5
+EXP176,DEST051,One-day walking loop through Thimi,Cultural,"A walk through Balkumari, Mahalaxmi, Digu Tole and Layaku.",Medium,0,Full day,0.0,0.0,0.0,
+EXP177,DEST052,Tongue-piercing festival,Festival,Held on the second day of Nepali New Year; only locals of the community take part.,High,0,Half day,0.0,0.0,0.0,
+EXP178,DEST052,Bode Mahalaxmi Temple,Spiritual,Two-storey temple at the centre of Bode.,Medium,0,30 min,0.0,0.0,0.0,0.5
+EXP179,DEST052,Nil Barahi forest visit,Natural / Spiritual,"Temple set in forest, visited by hikers.",Medium,0,1-2 hours,0.0,0.0,0.0,1.5
+EXP180,DEST052,Picnic spot,Natural,A green area in Bode suitable for picnics.,Low,0,1-2 hours,0.0,0.0,0.0,1.5
+EXP181,DEST052,Dharmachakra Stupa visit,Spiritual,Buddhist stupa and gompa in Bode.,Low,0,30 min,0.0,0.0,0.0,0.5
+EXP182,DEST044,Gai Jatra in Bhaktapur,Festival,"A week-long celebration of processions, dances and satire remembering the departed.",High,0,Week (Aug-Sep),0.0,0.0,0.0,
+EXP183,DEST044,Indra Jatra as Pulu Kisi Jatra,Festival,Bhaktapur's own version of Indra Jatra.,High,0,Multi-day (Sep),0.0,0.0,0.0,
+EXP184,DEST045,Yomari Punhi tasting,Culinary / Festival,Steamed rice dumplings at their peak during the November festival.,High,100,Half day,100.0,100.0,100.0,
+EXP185,DEST062,Tiji Festival,Festival / cultural,"Three-day Buddhist ritual in the walled city, staged in the monastery courtyard beneath the palace; 2026 began 14 May, 2027 planned 1-3 June.",High,0,3 days,0.0,0.0,0.0,3.0
+EXP186,DEST054,Yartung Festival,Festival / cultural,"Three-day post-monsoon celebration with horse racing, music and communal feasts (dates not given in sources).",High,0,3 days,0.0,0.0,0.0,3.0
+EXP187,DEST054,Dhekep masked dance at Marpha Monastery,Ritual / cultural,Masked dance by monks that visitors may encounter in October/November.,Low,0,Half day,0.0,0.0,0.0,
+EXP188,DEST054,Traditional-costume photo evenings,Gen Z / photography,"Tourists can wear Thakali, Gurung and Tibetan costumes for evening photos and videos in the lit village.",High,0,2-3 hours,0.0,0.0,0.0,2.5
+EXP189,DEST054,Marpha brandy distillery tasting,Food & drink / cultural,See traditional copper-still distilling of apple and apricot spirits and buy sealed bottles.,Medium,100,2 hours,100.0,100.0,100.0,2.0
+EXP190,DEST054,Apple harvest season stay,Agricultural / cultural,September apple harvest in the orchards of Marpha.,Medium,0,half day,0.0,0.0,0.0,
+EXP191,DEST054,Tibetan refugee camp craft shopping,Cultural / shopping,Souvenir shops in Marpha are largely run by refugee-camp residents; goods follow Tibetan designs.,Medium,Depends on item ,1 day,,,,1.0
+EXP192,DEST054,Marpha Monastery frescoes and butter-lamp chants,Spiritual,Frescoes and Buddha figures inside the monastery temple; monk-led tours reported.,Medium,200,1 day,200.0,200.0,200.0,1.0
+EXP193,DEST054,Ekai Kawaguchi house visit,Historic,House where the Japanese monk stayed in 1900.,Low,0,half day,0.0,0.0,0.0,
+EXP194,DEST054,Thakali set meal at a village guesthouse,Food / cultural,"Platter of rice, lentils, spiced vegetables and buckwheat bread.",Medium,500,2 hours,500.0,500.0,500.0,2.0
+EXP195,DEST057,Ancestral rites at the river confluence,Religious / cultural,Hindu pilgrims remember ancestors at the Kali Gandaki-Jhong junction.,Low,0,1-2 hours,0.0,0.0,0.0,1.5
+EXP196,DEST057,Overnight stay in Kagbeni,Cultural / heritage,Stay in the 500-year-old village and explore the medieval lanes; a lodge nicknamed 'Yak Donalds' is a known stay.,Medium,1000,2 days,1000.0,1000.0,1000.0,2.0
+EXP197,DEST057,Gen Z cinematic village shots,Gen Z / photography,Kagbeni is often called the most cinematic village in Mustang.,Low,0,2-3 hours,0.0,0.0,0.0,2.5
+EXP198,DEST059,Ritual bath at Muktidhara,Religious,Pilgrims bathe under all 108 spouts for purification.,High,0,2-3 hours,0.0,0.0,0.0,2.5
+EXP199,DEST059,Jwala Mai flame visit,Religious,Natural-gas flames revered by Hindus and Buddhists.,Low,,2-3 hours,,,,2.5
+EXP200,DEST059,Muktinath mountain sunrise,Natural,"Sunrise and sunset views of Dhaulagiri, Nilgiri and Tukuche Peak.",Low,0,2-3 hours,0.0,0.0,0.0,2.5
+EXP201,DEST058,Jharkot Tibetan medical centre visit,Cultural / wellness,Jharkot is known for its healing centre.,Medium,0,2-3 hours,0.0,0.0,0.0,2.5
+EXP202,DEST060,Circumambulating the Ghami mani wall,Religious / cultural,"Walk it clockwise, keeping the wall on your right.",Medium,0,2-3 hours,0.0,0.0,0.0,2.5
+EXP203,DEST060,Dhakmar red-cliff legend walk,Natural / mythological,Cliffs tied to Guru Rinpoche's legend; best at golden hour.,Low,0,2-3 hours,0.0,0.0,0.0,2.5
+EXP204,DEST061,Tsarang weaving culture,Craft / cultural,Traditional weaving noted in Tsarang.,Medium,0,2-3 hours,0.0,0.0,0.0,2.5
+EXP205,DEST061,Ghar Gompa pilgrimage,Spiritual / historic,Visit one of the oldest monasteries in Nepal; legend links its site to Guru Rinpoche.,Medium,0,2-3 hours,0.0,0.0,0.0,2.5
+EXP206,DEST062,Royal palace and medieval walled-city walk,Historic,Walk inside the ramparts of the 15th-century capital.,Low,0,2-3 hours,0.0,0.0,0.0,2.5
+EXP207,DEST062,Monastery murals of Thubchen and Jampa,Art / historic,15th-century murals and large Buddha statues.,Low,1500,Valid 3 days (combined ticket),1500.0,1500.0,1500.0,3.0
+EXP208,DEST062,Chhoser sky-cave exploration,Historic / natural,Cave complexes carved in ochre cliffs.,Medium,1000,1 day,1000.0,1000.0,1000.0,1.0
+EXP209,DEST062,Horseback ride in the Upper Mustang plateau,Adventure,Slow tourist-friendly horse rides.,High,1500-2500,3-4 hours,1500.0,2500.0,2000.0,3.5
+EXP210,DEST067,Stay at Shree Antu Community Homestay,Homestay / Cultural,Stay with local hosts at the village where homestay tourism is said to have started; Lepcha community homestays available.,High,3000,1 night,3000.0,3000.0,3000.0,1.0
+EXP211,DEST067,Sunrise at Shree Antu view tower,Natural,Watch the sun rise over Kanchenjunga and the Darjeeling hills.,Low,0,1-2 hours,0.0,0.0,0.0,1.5
+EXP212,DEST067,Lepcha culture at Shree Antu,Cultural,Learn about Lepcha culture through the village and homestays.,High,0,2 hours,0.0,0.0,0.0,2.0
+EXP213,DEST063,Tea factory tour: harvest to packing,Cultural / Agricultural,"Follow tea through harvest, drying, fermentation, sorting and packing at a visitor-friendly factory, then taste local varieties.",Medium,500,1-2 hours,500.0,500.0,500.0,1.5
+EXP214,DEST064,Homestay with cultural programme at Mai Pokhari,Homestay / Cultural,Homestays at Mai Pokhari also show cultural programmes.,High,3000,1 night,3000.0,3000.0,3000.0,1.0
+EXP215,DEST064,Mai Pokhari annual fair,Religious / Festival,Annual fair at the pond for Goddess Bhagawati around Ekadashi in Oct-Nov (sources differ on which Ekadashi).,High,0,1 day,0.0,0.0,0.0,1.0
+EXP216,DEST064,Bird watching at Mai Pokhari,Natural,Over 300 bird species recorded at the wetland.,Low,1500,3 hours,1500.0,1500.0,1500.0,3.0
+EXP217,DEST064,Pilgrimage at Mai Pokhari's nine corners,Religious,"Pond considered sacred by Hindus, Buddhists and Kirat community, with nine corners linked to nine deities.",Medium,0,2 hours,0.0,0.0,0.0,2.0
+EXP218,DEST065,Horse riding in Kanyam tea gardens,Adventure,"Local visitors go horse riding, hiking and picnicking at Kanyam tea estate.",Low,500,1 hour,500.0,500.0,500.0,1.0
+EXP219,DEST065,"Climb 1,040 steps to Sano Pathibhara",Religious / Adventure,"Steep stair climb to the temple, part of some Kanyam itineraries.",Medium,0,2 hours,0.0,0.0,0.0,2.0
+EXP220,DEST066,Thursday haat at Fikkal,Cultural / Market,Farmers and vendors trade produce at the weekly market.,High,300,1-2 hours,300.0,300.0,300.0,1.5
+EXP221,DEST069,Farmstay at Chintapu Homestay,Farmstay / Natural,"Farm at about 2,222 m with organic food produced on site, forest exploration and medicinal plants; winter frost or snow possible.",High,4200,1 night,4200.0,4200.0,4200.0,1.0
+EXP222,DEST069,Kiwi farm visit near Chhintapu,Agricultural,Kiwi farms are listed among the sights near the Chintapu farmstay.,Medium,0,1 hour,0.0,0.0,0.0,1.0
+EXP223,DEST070,Kartik Purnima worship at Gajurmukhi,Religious / Festival,Special worship on the full-moon day of Kartik; a large fair is held annually.,High,0,1 day,0.0,0.0,0.0,1.0
+EXP224,DEST070,Visit a preserved Limbu village,Cultural,Village near Gajurmukhi where Limbu culture is preserved.,High,0,2 hours,0.0,0.0,0.0,2.0
+EXP225,DEST068,Teahouse tongba after a trek,Food / Cultural,Tongba is often offered in teahouses as a warming drink after a trekking day.,Medium,300,1 hour,300.0,300.0,300.0,1.0

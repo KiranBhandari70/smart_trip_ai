@@ -1,0 +1,183 @@
+﻿food_id,destination_id,destination_name,food_name,food_type,description,average_cost_npr,meal_type,experience_type
+FOOD001,DEST001,Pokhara,Sekuwa,Grilled Meat,"Marinated chicken/mutton/buff skewers grilled over charcoal or wood fire; a signature Pokhara evening street food, especially around Lakeside",,Dinner / Snack,Street Food
+FOOD002,DEST001,Pokhara,Momo,Dumplings,"Steamed or fried dumplings filled with buff, chicken, or vegetables; Nepal's most popular dish and ubiquitous in Pokhara",,Lunch / Dinner / Snack,Street Food / Restaurant
+FOOD003,DEST001,Pokhara,Thakali Khana Set,Set Meal,"A full Thakali thali - dal bhat with meat/veg curries, gundruk, pickles, and greens; considered by many the most authentic Pokhara meal",,Lunch / Dinner,Restaurant
+FOOD004,DEST001,Pokhara,Fewa Lake Fish (Mathi community dish),Fish,Fried or curried fish dish tied to the local Mathi (fishing community) tradition of the Phewa Lake area,,Lunch / Dinner,Restaurant / Lakeside
+FOOD005,DEST001,Pokhara,Newari Chatamari,Rice Pancake,"Thin rice-flour pancake topped with minced meat, egg, or vegetables; a Newari dish found around Pokhara's older Newar-influenced neighborhoods",,Snack,Street Food / Restaurant
+FOOD006,DEST001,Pokhara,Newari Bara,Lentil Cake,"Fried black lentil patty, a traditional Newari festive/street food also served as puja prasad",,Snack,Street Food
+FOOD007,DEST001,Pokhara,Thukpa,Noodle Soup,"Tibetan-style warm noodle soup with vegetables and meat, popular on cool Pokhara evenings due to Tibetan community influence",,Dinner,Restaurant
+FOOD008,DEST001,Pokhara,Juju Dhau,Dairy Dessert,Sweet set yogurt made from buffalo milk; not originally a Pokhara specialty (it originates in Bhaktapur) but widely sold and popular in Pokhara,,Dessert,Street Food / Restaurant
+FOOD009,DEST002,Sarangkot,Tea-House Chiya & Roti,Breakfast,"Simple milk tea with roti/eggs served at family-run lodges along the Sarangkot hike, a standard hill-trail breakfast rather than a distinct dish",,Breakfast,Tea House
+FOOD010,DEST002,Sarangkot,Roasted Corn (Makai),Snack,"Fire-roasted corn on the cob sold by hillside vendors at the viewpoint, common across Kaski hill viewpoints",,Snack,Street Food
+FOOD011,DEST003,Begnas Lake,Begnas Lake Fried Fish,Fish,"Freshly caught/farmed lake fish, fried and served whole with spices; the signature dish of Piple and Majhikuna's lakeside eateries",,Lunch / Dinner,Restaurant / Lakeside
+FOOD012,DEST003,Begnas Lake,Fish Curry (Machha ko Jhol),Fish,"Fish cooked in a spiced curry, served with rice; a staple at the fish restaurants clustered around Begnas Lake and Damside",,Lunch / Dinner,Restaurant
+FOOD013,DEST004,Rupa Lake,Rupa Lake Fish,Fish,Fish from Rupa Lake is locally noted as sweeter-tasting than other Pokhara valley lakes due to the lake's colder water,,Lunch / Dinner,Restaurant / Community Cooperative
+FOOD014,DEST005,Kaskikot,Dhindo with Gundruk,Traditional Meal,Thick millet or maize porridge (dhindo) served with fermented leafy-green soup (gundruk) - a traditional Kaski hill-village staple meal,,Lunch / Dinner,Homestay / Local Home
+FOOD015,DEST005,Kaskikot,Sukuti,Dried Meat,"Sun-dried and spiced strips of buff or mutton, often eaten as a snack with raksi (local spirit); a common hill-community preparation",,Snack,Homestay / Local Home
+FOOD016,DEST006,Naudanda,Simple Dal Bhat,Set Meal,Standard rice-lentil-vegetable set meal served at trail-side lodges along the Sarangkot-Naudanda-Kaskikot ridge route,,Lunch,Tea House
+FOOD017,DEST007,Ghalchowk,Dhindo with Gundruk,Traditional Meal,"Same hill-staple millet porridge with fermented greens, prepared in traditional Gurung homes in this old settlement",,Lunch / Dinner,Homestay / Local Home
+FOOD018,DEST007,Ghalchowk,Raksi,Local Spirit,Home-distilled millet or rice spirit traditionally offered to guests in Gurung households,,Beverage,Homestay / Local Home
+FOOD019,DEST008,Sirubari,Full-Board Homestay Gurung Meal,Set Meal,"Home-cooked dal bhat with seasonal vegetables, meat curry, and pickles, included in the Sirubari homestay package and prepared by the host family",,Breakfast / Lunch / Dinner,Homestay
+FOOD020,DEST008,Sirubari,"Dhindo, Gundruk & Sukuti",Traditional Meal,"The classic Gurung hill trio - millet porridge, fermented greens, and dried meat - commonly served during the Sirubari cultural evening",,Dinner,Homestay
+FOOD021,DEST009,Panchase,Trail-Side Dal Bhat,Set Meal,"Basic rice-lentil-vegetable meal at the few teahouses along the Panchase/Bhadaure trekking route, standard fuel for trekkers",,Lunch / Dinner,Tea House
+FOOD022,DEST009,Panchase,Wild Herbal Tea,Beverage,"Tea made from locally foraged herbs; the Panchase forest is noted for its medicinal plant diversity, and herbal infusions are a village tradition in the area",,Beverage,Homestay / Local Home
+FOOD023,DEST010,Kathmandu Durbar Square,Sel Roti,Sweet / Snack,"Ring-shaped deep-fried rice-flour bread, crispy outside and soft inside; a festive Nepali staple sold by street vendors.",,Snack,Street food
+FOOD024,DEST010,Kathmandu Durbar Square,Newari Khaja Set (Samay Baji),Traditional Platter,"Beaten rice (chiura), black soybeans, spiced potatoes, buffalo choila, and boiled egg — the classic Newari ceremonial platter.",,Lunch,Traditional / sit-down
+FOOD025,DEST010,Kathmandu Durbar Square,Sweet Lassi (Indra Chowk),Beverage,"Thick yogurt drink from a century-old Indra Chowk shop, a well-known local ritual after touring the square.",,Snack,Street food (iconic vendor)
+FOOD026,DEST011,Swayambhunath,Momo (steamed/fried),Snack / Main,"Nepali-Tibetan dumplings filled with buffalo, chicken, or vegetables, served with spicy tomato achar.",,Lunch/Dinner,Casual eatery
+FOOD027,DEST011,Swayambhunath,Thukpa,Soup / Main,"Hearty Tibetan noodle soup with vegetables and meat, popular with monks and pilgrims on the hill.",,Lunch/Dinner,Casual eatery
+FOOD028,DEST012,Pashupatinath,Prasad (Temple Offering Sweets),Religious Food,Blessed sweets (often laddu or batasha) distributed to devotees after temple rituals.,,Snack,Religious / ritual
+FOOD029,DEST012,Pashupatinath,Aloo Tama,Curry,"Sour bamboo-shoot and potato curry with black-eyed beans, a traditional Nepali home-style dish sold near the ghats.",,Lunch,Local eatery
+FOOD030,DEST013,Boudhanath,Tibetan Momo,Snack / Main,The stupa area is Kathmandu's Tibetan-food epicenter; expect authentic yak or buffalo momo from monastery-run kitchens.,,Lunch/Dinner,Casual / rooftop café
+FOOD031,DEST013,Boudhanath,Tsampa (Roasted Barley Porridge),Traditional,"Tibetan staple of roasted barley flour mixed with butter tea, found in Tibetan-run tea houses.",,Breakfast,Traditional
+FOOD032,DEST013,Boudhanath,Butter Tea (Po Cha),Beverage,"Salty, buttery Tibetan tea, traditionally sipped during monastery visits and cold mornings.",,Any,Traditional
+FOOD033,DEST014,Thamel,Dal Bhat Tarkari,Main / Staple,"Nepal's everyday meal — lentil soup, rice, vegetable curry, pickle, often with unlimited refills.",,Lunch/Dinner,Sit-down restaurant
+FOOD034,DEST014,Thamel,Wood-fired Pizza / Fusion Fare,International,Thamel's dense café scene serves Nepali-Western fusion — a reflection of the neighborhood's traveler culture.,,Dinner,Casual restaurant
+FOOD035,DEST014,Thamel,Craft Coffee / Bakery Pastries,Café,"Kathmandu's specialty coffee scene is centered in Thamel, with locally roasted beans and fresh bakes.",,Breakfast/Snack,Café
+FOOD036,DEST015,Garden of Dreams,Kaiser Café Set Menu,Continental / Nepali Fusion,"Sit-down café inside the garden itself, serving a mix of continental breakfast items and light Nepali fare.",,Brunch,Garden café (sit-down)
+FOOD037,DEST016,Narayanhiti Palace Museum,Durbar Marg Fine Dining,Multi-cuisine,"The surrounding Durbar Marg strip has some of Kathmandu's most upscale restaurants — Nepali, Indian, and international.",,Dinner,Fine dining
+FOOD038,DEST017,Kirtipur,Kwati (Nine-Bean Soup),Soup,"Sprouted nine-bean soup traditionally eaten during Gunla Festival, a Newari specialty often found in Kirtipur homes.",,Lunch,Traditional / seasonal
+FOOD039,DEST017,Kirtipur,Chhoila,Meat Dish,"Spiced, grilled/smoked buffalo meat marinated with mustard oil and Nepali spices — a Newari delicacy.",,Lunch/Dinner,Local eatery
+FOOD040,DEST017,Kirtipur,Local Aila (Rice Spirit),Beverage (Alcoholic),"Traditional Newari distilled rice liquor, often served at community gatherings; try in moderation with a local host.",,Evening,Traditional / homestay
+FOOD041,DEST018,Chandragiri Hills,Sekuwa (Grilled Skewers),Grilled Meat,"Marinated and charcoal-grilled meat skewers, popular at hillside teahouses with valley views.",,Dinner,Hillside restaurant
+FOOD042,DEST018,Chandragiri Hills,Chiya (Milk Tea) with Hilltop View,Beverage,"Classic spiced Nepali milk tea, best enjoyed at a viewpoint teahouse near the cable car top station.",,Any,Teahouse
+FOOD043,DEST019,Shivapuri Nagarjun National Park,"Packed Trail Snacks (Chiura, Peanuts, Dry Fruits)",Trekking Food,"Simple portable snacks locals and trekkers carry on Shivapuri trails — beaten rice, roasted soybeans, peanuts.",,Snack,Trail food
+FOOD044,DEST019,Shivapuri Nagarjun National Park,Community Teahouse Dal Bhat,Main / Staple,"Basic but filling dal bhat served at small teahouses near park entry points, popular with hikers.",,Lunch,Teahouse
+FOOD045,DEST020,Budhanilkantha,Prasad & Temple Snacks,Religious Food,Simple blessed food items and fruit offerings distributed near the temple.,,Snack,Religious / ritual
+FOOD046,DEST021,Chabahil,Bara (Lentil Patty),Snack,"Fried black lentil pancake, sometimes topped with a fried egg — a beloved Newari street snack.",,Snack,Street food
+FOOD047,DEST022,Dakshinkali,Local Nepali Thali (roadside),Main / Staple,"Simple roadside thali sets near the temple, popular with pilgrims making the trip from the city.",,Lunch,Roadside eatery
+FOOD048,DEST022,Dakshinkali,Fresh Goat Meat Curry (post-ritual),Meat Dish,Meat from temple offerings is often cooked and shared/sold nearby — a direct link to the site's ritual practice.,,Lunch,Local / ritual-linked
+FOOD049,DEST023,Freak Street,Legacy Café Breakfast (est. 1970s),International / Nepali,"Freak Street's old hippie-trail cafés still serve their original banana pancakes, muesli, and Nepali breakfast staples.",,Breakfast,Legacy café
+FOOD050,DEST024,Asan Bazaar,Chatamari,Snack,"""Nepali pizza"" — rice-flour crepe topped with minced meat, egg, or vegetables, a beloved Newari street food.",,Snack,Street food
+FOOD051,DEST024,Asan Bazaar,Juju Dhau (King Curd),Dessert,"Rich, creamy set yogurt in clay pots, technically a Bhaktapur specialty but widely sold fresh at Asan's dairy stalls.",,Dessert,Street food
+FOOD052,DEST024,Asan Bazaar,Yomari,Sweet,"Steamed rice-flour dumpling filled with molasses (chaku) and sesame, traditionally made for Yomari Punhi festival.",,Snack/Dessert,Traditional / festival food
+FOOD053,DEST025,Sauraha,Dhikri,Tharu Staple,"Steamed rice-flour dough shaped into rolls, eaten with spicy lentil soup or chutney; central to Maghi festival.",250.0,Lunch/Snack,Cultural
+FOOD054,DEST025,Sauraha,Ghonghi (Snail Curry),Tharu Delicacy,Freshwater snails cooked in a spiced curry; the meat is sucked out of the shell.,300.0,Lunch/Dinner,Cultural
+FOOD055,DEST025,Sauraha,Bagiya,Tharu Snack,"Steamed rice-flour dumplings often filled with lentils, served with chutney.",200.0,Snack,Cultural
+FOOD056,DEST025,Sauraha,Sidhara,Tharu Preserved Food,"Sun-dried cakes of taro root, fish and spices, later cooked into curries.",300.0,Lunch/Dinner,Cultural
+FOOD057,DEST025,Sauraha,Tharu Khaja Set,Tharu Platter,"Platter combining ghonghi, dhikri, sticky rice, small fried fish and grilled meat.",450.0,Lunch/Dinner,Cultural
+FOOD058,DEST029,Meghauli,Chichar (Anadi Sticky Rice),Tharu Festival Food,"Steamed sticky rice from anadi variety grown in western Nepal, eaten at festivals.",200.0,Lunch/Festival,Cultural
+FOOD059,DEST029,Meghauli,Machha Curry (Freshwater Fish),Riverine Dish,"Freshwater fish cooked with turmeric, garlic and mustard oil.",350.0,Lunch/Dinner,Cultural
+FOOD060,DEST029,Meghauli,"Tharu Homestay Thali (Bhaat, Dal, Local Hen, Fish)",Homestay Meal,"Home-cooked Tharu meal with rice, lentils, local hen and fish served at community homestays.",500.0,Lunch/Dinner,Homestay
+FOOD061,DEST030,Amaltari-Barauli,Jhinga Machha (Freshwater Shrimp),Riverine Dish,Freshwater shrimp cooked with local spices.,300.0,Lunch/Dinner,Cultural
+FOOD062,DEST030,Amaltari-Barauli,Sipi (Steamed Mussels),Riverine Dish,Freshwater mussels steamed and served with local spices.,250.0,Snack/Dinner,Cultural
+FOOD063,DEST030,Amaltari-Barauli,Tharu Lunch at Barauli Homestay,Homestay Meal,Home-cooked lunch served in the village during the Narayani boat-trip visit.,500.0,Lunch,Homestay
+FOOD064,DEST031,Bharatpur,Taas (Fried Mutton),Street Food,"Marinated goat meat fried crisp, served with beaten rice, pickles and papad; an Narayanghat favourite.",250.0,Snack/Dinner,Street Food
+FOOD065,DEST031,Bharatpur,Sekuwa,Street Food,"Marinated meat grilled over an open flame; chicken, pork or buffalo.",300.0,Dinner,Street Food
+FOOD066,DEST031,Bharatpur,Patushni,Street Food,Steamed-fried Tharu-origin dumplings sold as a street snack.,100.0,Snack,Street Food
+FOOD067,DEST031,Bharatpur,Ghonghi (Street-Style Snail Curry),Street Food,Spicy snail curry sold at Chitwan food stalls.,200.0,Snack,Street Food
+FOOD068,DEST028,Devghat Dham,"Maghe Sankranti Sweets (Laddoo, Chaku, Sweet Potato)",Festival Food,"Ghee, sesame laddoo, molasses chaku and sweet potato eaten during Maghe Sankranti at Devghat.",150.0,Snack/Festival,Festival
+FOOD069,DEST025,Sauraha,Pakuwa (Pork or Wild Boar Sekuwa),Tharu Grill,"Pork or wild-boar barbecue marinated with native herbs, a Tharu take on sekuwa.",400.0,Dinner,Cultural
+FOOD070,DEST029,Meghauli,Bhakka,Tharu Snack,"Light, airy steamed rice cake eaten with achar or chutney.",150.0,Snack,Cultural
+FOOD071,DEST030,Amaltari-Barauli,Andik Roti (Sticky Rice Pancake),Tharu Staple,"Sticky-rice pancake made from a rice mix, a Tharu staple.",100.0,Breakfast/Snack,Cultural
+FOOD072,DEST025,Sauraha,Tharu Deruwan Machha (Small Fried Fish),Tharu Side,Small anchovy-like fish fried with coriander.,200.0,Snack/Side,Cultural
+FOOD073,DEST034,Patan Old City (Patan Durbar Square Area),Yomari,Sweet / Festival,Steamed rice-flour dumpling with chaku/sesame filling; associated with Yomari Punhi.,120.0,Dessert,Cultural
+FOOD074,DEST034,Patan Old City (Patan Durbar Square Area),Chatamari,Street Snack,"Rice-flour crepe, 'Newari pizza', plain or with egg/minced meat.",250.0,Snack,Local Street Food
+FOOD075,DEST034,Patan Old City (Patan Durbar Square Area),Bara,Street Snack,"Fried lentil cake, plain, egg or mixed.",120.0,Snack,Local Street Food
+FOOD076,DEST034,Patan Old City (Patan Durbar Square Area),Samay Baji Set,Newari Set,"Beaten rice with choila, black soybeans, achar and other side dishes.",500.0,Lunch,Traditional Set Meal
+FOOD077,DEST034,Patan Old City (Patan Durbar Square Area),Choila,Meat Dish,Marinated spicy grilled buffalo meat.,300.0,Side,Traditional
+FOOD078,DEST034,Patan Old City (Patan Durbar Square Area),Juju Dhau,Dessert,"King curd, sweet yogurt traditionally from Bhaktapur, available at Patan shops.",150.0,Dessert,Traditional
+FOOD079,DEST034,Patan Old City (Patan Durbar Square Area),Sapu Mhicha,Newari Dish,Stuffed intestine and bone marrow.,350.0,Side,Traditional
+FOOD080,DEST034,Patan Old City (Patan Durbar Square Area),Lakhamari,Sweet,Sweet rice-flour pastry given at festivals.,100.0,Snack,Festive
+FOOD081,DEST034,Patan Old City (Patan Durbar Square Area),Aloo Tama,Curry,Potato and bamboo shoot curry.,250.0,Lunch,Traditional
+FOOD082,DEST034,Patan Old City (Patan Durbar Square Area),Momocha,Dumpling,Newar dumplings filled with minced buffalo or chicken.,200.0,Snack,Local Street Food
+FOOD083,DEST034,Patan Old City (Patan Durbar Square Area),Kwati,Soup,Sprouted mixed-bean soup.,200.0,Lunch,Festival Food
+FOOD084,DEST034,Patan Old City (Patan Durbar Square Area),Takha,Winter Dish,Jellied buffalo meat dish served in winter.,300.0,Side,Seasonal
+FOOD085,DEST034,Patan Old City (Patan Durbar Square Area),Chyang,Local Drink,Newar rice beer.,150.0,Beverage,Cultural
+FOOD086,DEST034,Patan Old City (Patan Durbar Square Area),Aila (Raksi),Local Drink,Homemade local spirit served at Newari restaurants.,200.0,Beverage,Cultural
+FOOD087,DEST034,Patan Old City (Patan Durbar Square Area),Woh,Newari Dish,Lentil pancake.,120.0,Snack,Local Street Food
+FOOD088,DEST034,Patan Old City (Patan Durbar Square Area),Dyakula,Newari Dish,Spicy fried meat dish.,300.0,Side,Traditional
+FOOD089,DEST034,Patan Old City (Patan Durbar Square Area),Haku Choyela,Newari Dish,Grilled buffalo meat salad with black soybeans.,300.0,Side,Traditional
+FOOD090,DEST034,Patan Old City (Patan Durbar Square Area),Sukuti,Meat Dish,Dry meat fry.,250.0,Side,Traditional
+FOOD091,DEST035,Jawalakhel-Pulchowk,Baji Set at Paalcha (Jawalakhel),Newari Set,Baji with choila and side dishes.,600.0,Lunch,Restaurant
+FOOD092,DEST035,Jawalakhel-Pulchowk,Fokso Fry,Newari Dish,Fried buffalo lung dish.,300.0,Side,Restaurant
+FOOD093,DEST035,Jawalakhel-Pulchowk,Sukuti Chiura,Newari Dish,Beaten rice with dried meat.,300.0,Snack,Restaurant
+FOOD094,DEST035,Jawalakhel-Pulchowk,Juju Dhau (Jhamsikhel),Dessert,King curd.,150.0,Dessert,Restaurant
+FOOD095,DEST036,Bungamati,Newari khaja set (village teahouse),Newari Set,Newari dishes at neighbourhood restaurants and teahouses.,400.0,Lunch,Village Food
+FOOD096,DEST036,Bungamati,Masala chiya,Beverage,Spiced tea.,40.0,Beverage,Tea House
+FOOD097,DEST037,Khokana,Mustard oil (tori ko tel) from Khokana mill,Local Product,"Cold-pressed oil, not a dish; used for cooking.",400.0,Ingredient,Local Product
+FOOD098,DEST037,Khokana,Newari khaja set (Khokana),Newari Set,Newari dishes at village eateries.,400.0,Lunch,Village Food
+FOOD099,DEST038,Godawari,Trout fry,Fish,Pan-fried trout from Godawari's trout farms.,800.0,Lunch,Restaurant
+FOOD100,DEST038,Godawari,Dal bhat tarkari,Staple Meal,"Rice, lentil soup and vegetables.",350.0,Lunch,Local
+FOOD101,DEST038,Godawari,Masala chiya (Godawari),Beverage,Tea for hikers.,50.0,Beverage,Tea House
+FOOD102,DEST038,Godawari,Sel roti,Snack,Ring-shaped rice bread.,60.0,Breakfast,Festive
+FOOD103,DEST039,Chapagaun,Newari khaja set (Chapagaun),Newari Set,Newar dishes at village stops.,400.0,Lunch,Village Food
+FOOD104,DEST040,Thecho,Khuwa (milk curd sweet),Sweet,Thecho was once popular for khuwa.,200.0,Dessert,Heritage
+FOOD105,DEST040,Thecho,Mustard oil (Thecho),Local Product,Main product of Thecho today.,400.0,Ingredient,Local Product
+FOOD106,DEST041,Sunakothi,Festival feast (Chaitra Purnima Jatra),Feast,Jatra feast with Newari dishes.,0.0,Dinner,Festival
+FOOD107,DEST042,Harisiddhi,Newari set at Harisiddhi Newa Suhlee,Newari Set,Restaurant serving Newari dishes.,800.0,Lunch,Restaurant
+FOOD108,DEST043,Lubhu,Newar festival food (Mahalaxmi Jatra),Feast,Newar snacks and feast.,0.0,Dinner,Festival
+FOOD109,DEST044,Bhaktapur Durbar Square,Juju Dhau,Dessert,"King of yogurt from Bhaktapur: thick, creamy and lightly sweet, served in clay pots.",75.0,Dessert,Culinary heritage
+FOOD110,DEST044,Bhaktapur Durbar Square,Dhau with Baji,Snack,"Yogurt mixed with beaten rice, a popular snack and ceremonial food.",100.0,Snack,Ceremonial
+FOOD111,DEST044,Bhaktapur Durbar Square,Bara (Wo),Snack,Fried black-gram lentil pancake.,60.0,Snack,Street food
+FOOD112,DEST044,Bhaktapur Durbar Square,Egg Bara,Snack,Lentil pancake topped with egg.,90.0,Snack,Street food
+FOOD113,DEST044,Bhaktapur Durbar Square,Minced-Meat Bara,Snack,Lentil pancake topped with minced meat.,100.0,Snack,Street food
+FOOD114,DEST044,Bhaktapur Durbar Square,Samay Baji,Main dish,"Ceremonial platter of beaten rice, black soybeans, lentil pancake, meat, egg and pickles.",450.0,Lunch,Ceremonial feast
+FOOD115,DEST044,Bhaktapur Durbar Square,Baji (Chiura),Staple,"Beaten rice, the base of many Newari platters.",50.0,Any,Traditional
+FOOD116,DEST044,Bhaktapur Durbar Square,Bhatmas Sadeko,Side,Fried black soybeans with spices.,80.0,Snack,Traditional
+FOOD117,DEST044,Bhaktapur Durbar Square,Choila,Main dish,"Spiced grilled buffalo meat, very hot.",250.0,Lunch,Traditional
+FOOD118,DEST044,Bhaktapur Durbar Square,Aloo Achar,Side,Spicy potato salad.,80.0,Side,Traditional
+FOOD119,DEST044,Bhaktapur Durbar Square,Bodi ko Achar,Side,Pickled boiled beans.,80.0,Side,Traditional
+FOOD120,DEST044,Bhaktapur Durbar Square,Ayla,Beverage,Traditional Newar spirit.,150.0,Dinner,Ritual drink
+FOOD121,DEST045,Taumadhi Square,Chatamari,Snack,"Thin rice-flour crepe, called Newari pizza.",150.0,Snack,Street food
+FOOD122,DEST045,Taumadhi Square,Egg Chatamari,Snack,Rice-flour crepe with egg topping.,180.0,Snack,Street food
+FOOD123,DEST045,Taumadhi Square,Minced-Meat Chatamari,Snack,Rice-flour crepe with minced meat.,200.0,Snack,Street food
+FOOD124,DEST045,Taumadhi Square,Vegetable Chatamari,Snack,Vegetarian crepe with paneer or vegetables.,170.0,Snack,Vegetarian
+FOOD125,DEST045,Taumadhi Square,Yomari,Dessert,Steamed rice dumpling stuffed with chaku or khuwa.,70.0,Dessert,Festival food
+FOOD126,DEST045,Taumadhi Square,Kachila,Main dish,Raw minced buffalo meat with spices; not for sensitive stomachs.,250.0,Lunch,Traditional
+FOOD127,DEST045,Taumadhi Square,Kwati,Main dish,Nutritious soup of mixed sprouted beans.,150.0,Lunch,Traditional
+FOOD128,DEST045,Taumadhi Square,Gwaramari,Snack,Deep-fried rice-flour bread.,40.0,Snack,Traditional
+FOOD129,DEST045,Taumadhi Square,Sapu Mhicha,Main dish,"Stuffed buffalo tripe, a Newar delicacy.",250.0,Lunch,Traditional
+FOOD130,DEST045,Taumadhi Square,Momocha,Main dish,Dumplings filled with minced buffalo or chicken.,180.0,Lunch,Newar version
+FOOD131,DEST045,Taumadhi Square,Juju Dhau,Dessert,King of yogurt available across Bhaktapur streets.,75.0,Dessert,Culinary heritage
+FOOD132,DEST046,Dattatreya Square,Newari Khaja Set,Meal set,Snack platter served at Bhaktapur khaja houses.,350.0,Snack,Traditional
+FOOD133,DEST046,Dattatreya Square,Bara (Wo),Snack,Lentil pancake at khaja houses.,60.0,Snack,Street food
+FOOD134,DEST046,Dattatreya Square,Kachila,Main dish,Local bhattis serve kachila as a local specialty.,250.0,Lunch,Traditional
+FOOD135,DEST046,Dattatreya Square,Juju Dhau,Dessert,King of yogurt served near the square.,75.0,Dessert,Culinary heritage
+FOOD136,DEST046,Dattatreya Square,Aloo Tama,Main dish,"Potato and bamboo shoot curry, a Newari vegetarian dish.",150.0,Lunch,Vegetarian
+FOOD137,DEST047,Pottery Square (Talako Tole),Juju Dhau in Clay Pot,Dessert,Curd sold in locally made clay pots near the pottery square.,90.0,Dessert,Craft-linked
+FOOD138,DEST047,Pottery Square (Talako Tole),Bara (Wo),Snack,Pancakes from small shops around the square.,60.0,Snack,Street food
+FOOD139,DEST047,Pottery Square (Talako Tole),Chatamari,Snack,Rice-flour crepe around the square.,150.0,Snack,Street food
+FOOD140,DEST048,Changu Narayan,Samay Baji,Main dish,"Platter of beaten rice, meat, egg and pickles around Changu Narayan.",350.0,Lunch,Traditional
+FOOD141,DEST048,Changu Narayan,Bara (Wo),Snack,Lentil pancake available at village eateries.,60.0,Snack,Village food
+FOOD142,DEST048,Changu Narayan,Juju Dhau,Dessert,Curd from Bhaktapur.,75.0,Dessert,Culinary heritage
+FOOD143,DEST051,Madhyapur Thimi,Juju Dhau,Dessert,Bhaktapur-district specialty also found in Thimi.,75.0,Dessert,Culinary heritage
+FOOD144,DEST051,Madhyapur Thimi,Bara (Wo),Snack,Lentil pancake.,60.0,Snack,Street food
+FOOD145,DEST051,Madhyapur Thimi,Chatamari,Snack,Rice-flour crepe.,150.0,Snack,Street food
+FOOD146,DEST052,Bode,Bara (Wo),Snack,Lentil pancake at local eateries.,60.0,Snack,Local food
+FOOD147,DEST052,Bode,Samay Baji,Main dish,Traditional platter.,350.0,Lunch,Traditional
+FOOD148,DEST054,Marpha,Marpha brandy,Alcoholic drink,"Clear fruit brandy made from apples, apricots and pears; about 42% ABV.",,Evening drink,Local specialty
+FOOD149,DEST054,Marpha,Marpha apple pie,Dessert / bakery,Sold in village shops alongside dried fruit.,300.0,Snack / dessert,Local specialty
+FOOD150,DEST054,Marpha,Dried apple and apricot,Snack,Village fruit packaged for travellers.,,Snack,Local specialty
+FOOD151,DEST054,Marpha,Apple juice from community plant,Beverage,Preservative-free juice heated to 90 C.,,Drink,Local specialty
+FOOD152,DEST054,Marpha,Thakali set meal,Main meal,"Rice, lentils, spiced vegetables and buckwheat bread.",,Lunch / dinner,Thakali cuisine
+FOOD153,DEST054,Marpha,Buckwheat bread,Bread,Staple bread in Thakali meals.,,Any meal,Thakali cuisine
+FOOD154,DEST054,Marpha,Jimbu-tempered dal,Main dish,"Lentils tempered with jimbu, described as Thakali cuisine's defining dish.",,Lunch / dinner,Thakali cuisine
+FOOD155,DEST053,Jomsom,Faro soup,Soup,Served in Thakali-run lodges in Jomsom.,,Lunch / dinner,Thakali cuisine
+FOOD156,DEST053,Jomsom,Raksi,Alcoholic drink,Traditionally distilled spirit sold in local shops.,,Evening drink,Traditional
+FOOD157,DEST062,Lo Manthang,Suja (butter tea),Beverage,"Salted tea churned with yak butter; suits the cold, dry wind.",,Morning / any,Tibetan influence
+FOOD158,DEST062,Lo Manthang,Tsampa,Staple,Roasted barley flour mixed with tea or water.,,Breakfast / snack,Tibetan influence
+FOOD159,DEST062,Lo Manthang,Thon,Alcoholic drink,Milky home-brewed beer from fermented barley or rice.,,Evening drink,Traditional
+FOOD160,DEST062,Lo Manthang,Tibetan bread,Bread,"Flat bread of tsampa, water and baking powder.",,Breakfast,Tibetan influence
+FOOD161,DEST062,Lo Manthang,Khapse,Biscuit,Tibetan biscuit traditionally made for Losar.,,Snack,Tibetan influence
+FOOD162,DEST062,Lo Manthang,Thukpa,Soup,Hot noodle soup.,,Lunch / dinner,Tibetan influence
+FOOD163,DEST062,Lo Manthang,Momo,Dumpling,Filled dumplings served across teahouses.,,Lunch / dinner,Tibetan influence
+FOOD164,DEST062,Lo Manthang,Dhido,Staple,"Pudding of buckwheat, maize or millet eaten in high regions.",,Lunch / dinner,Highland tradition
+FOOD165,DEST062,Lo Manthang,Yak and chauri meat with local cheese,Meat / dairy,Regional mountain protein; cheese from yak milk.,,Lunch / dinner,Highland tradition
+FOOD166,DEST062,Lo Manthang,Mohi (buttermilk),Beverage,Yogurt-water drink left after butter separation.,,Any,Highland tradition
+FOOD167,DEST063,Ilam Bazaar,Tongba,Beverage,Fermented millet served warm in a wooden vessel with a bamboo straw; signature drink of Limbu and eastern-hill communities.,300.0,Drink,Community drink
+FOOD168,DEST063,Ilam Bazaar,Sargemba,Meat / Sausage,"Limbu blood sausage of pork blood, yangben, rice and spices in pig intestine; made on festivals.",400.0,Lunch/Dinner,Festival dish
+FOOD169,DEST063,Ilam Bazaar,Yangben,Wild lichen / Vegetable,"Edible wild lichen from eastern forests; boiled, dried and cooked with pork; bitter, earthy taste.",300.0,Lunch/Dinner,Foraged dish
+FOOD170,DEST063,Ilam Bazaar,Kinema,Fermented soybean,"Fermented soybeans used in curry, soup and pickle by Limbu and Rai communities; strong smell.",250.0,Lunch/Dinner,Everyday dish
+FOOD171,DEST063,Ilam Bazaar,Kinema ko jhol,Soup / Curry,"Kinema cooked as a soup, a Limbu and Rai ethnic dish.",250.0,Lunch/Dinner,Everyday dish
+FOOD172,DEST063,Ilam Bazaar,Sisnu (nettle) daal,Vegetable / Lentil,"Stinging nettle boiled with rice and cornflour, tempered with garlic, timmur and chilli.",200.0,Lunch/Dinner,Everyday dish
+FOOD173,DEST063,Ilam Bazaar,Phillinge ko achar,Pickle,"Pickle from niger seeds, dried chilli, garlic and ginger, sharpened with lemon concentrate.",100.0,Side,Condiment
+FOOD174,DEST063,Ilam Bazaar,Chhop achar,Pickle,Dry ground pickle made from oily seeds with spices and lime; keeps for weeks.,100.0,Side,Condiment
+FOOD175,DEST063,Ilam Bazaar,Gundruk,Fermented vegetable,"Fermented, dried leafy greens made into achar or soup; everyday food.",150.0,Lunch/Dinner,Everyday dish
+FOOD176,DEST063,Ilam Bazaar,Sinki,Fermented vegetable,Radish fermented and sun-dried for long storage; used by Limbu households.,150.0,Lunch/Dinner,Everyday dish
+FOOD177,DEST063,Ilam Bazaar,Dhido,Staple,"Millet or buckwheat flour cooked in boiling water, eaten with curry, daal or gundruk.",200.0,Lunch/Dinner,Staple
+FOOD178,DEST063,Ilam Bazaar,Sel roti,Snack / Festival bread,Ring-shaped fried rice-flour bread popular on festive occasions.,50.0,Snack/Breakfast,Festival food
+FOOD179,DEST063,Ilam Bazaar,Raksi,Beverage,Distilled millet spirit served in small shots.,200.0,Drink,Community drink
+FOOD180,DEST063,Ilam Bazaar,Jaad,Beverage,"Homemade millet or rice beer, mildly alcoholic and slightly sour.",200.0,Drink,Community drink
+FOOD181,DEST063,Ilam Bazaar,Wachipa,Meat / Rice,Rai dish of rice and minced chicken.,300.0,Lunch/Dinner,Community dish
+FOOD182,DEST063,Ilam Bazaar,Pork sekuwa,Grilled meat,Smoky grilled pork served in eastern Nepali local eateries alongside tongba.,450.0,Dinner,Local eatery

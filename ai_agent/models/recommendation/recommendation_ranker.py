@@ -9,6 +9,7 @@ import pandas as pd
 # ---------------------------------------------------------
 
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
+
 AI_AGENT_DIR = os.path.abspath(
     os.path.join(CURRENT_DIR, "..", "..")
 )
@@ -27,6 +28,11 @@ DATA_DIR = os.path.join(
     AI_AGENT_DIR,
     "data",
     "processed",
+)
+
+DISTRICTS_FILE = os.path.join(
+    DATA_DIR,
+    "districts.csv",
 )
 
 DESTINATIONS_FILE = os.path.join(
@@ -59,18 +65,33 @@ WEIGHTS = {
 
 def normalize_text(value):
     """
-    Normalize text for matching.
+    Normalize text for reliable matching.
+
+    Examples:
+
+        " Lalitpur "
+            -> "lalitpur"
+
+        "AUTUMN"
+            -> "autumn"
     """
 
     if value is None:
         return ""
 
-    if pd.isna(value):
-        return ""
+    try:
+        if pd.isna(value):
+            return ""
+    except (TypeError, ValueError):
+        pass
 
     value = str(value).strip().lower()
 
-    value = re.sub(r"\s+", " ", value)
+    value = re.sub(
+        r"\s+",
+        " ",
+        value,
+    )
 
     return value
 
@@ -88,30 +109,30 @@ def normalize_season(season):
         Autumn
         Autumn (Sep-Nov)
         Autumn (Oct-Nov)
-
             -> autumn
 
         Spring
         Spring (Mar-May)
-
             -> spring
 
         Winter
         Winter (Dec-Feb)
-
             -> winter
 
-        Summer / Monsoon
+        Summer
+        Monsoon
         Monsoon/Summer
-
             -> monsoon
     """
 
     if season is None:
         return ""
 
-    if pd.isna(season):
-        return ""
+    try:
+        if pd.isna(season):
+            return ""
+    except (TypeError, ValueError):
+        pass
 
     value = normalize_text(season)
 
@@ -131,6 +152,37 @@ def normalize_season(season):
 
 
 # =========================================================
+# SAFE FLOAT
+# =========================================================
+
+def safe_float(value):
+    """
+    Safely convert a value to float.
+
+    Returns:
+        float
+        None if conversion fails.
+    """
+
+    if value is None:
+        return None
+
+    try:
+        if pd.isna(value):
+            return None
+    except (TypeError, ValueError):
+        pass
+
+    try:
+        return float(value)
+    except (
+        TypeError,
+        ValueError,
+    ):
+        return None
+
+
+# =========================================================
 # HAVERSINE DISTANCE
 # =========================================================
 
@@ -144,12 +196,17 @@ def haversine_distance_km(
     Calculate great-circle distance between two coordinates.
 
     Returns:
-        Distance in kilometers
-        None if any coordinate is missing.
+        Distance in kilometers.
+        None if coordinates are unavailable.
     """
 
+    lat1 = safe_float(lat1)
+    lon1 = safe_float(lon1)
+    lat2 = safe_float(lat2)
+    lon2 = safe_float(lon2)
+
     if any(
-        value is None or pd.isna(value)
+        value is None
         for value in [
             lat1,
             lon1,
@@ -157,14 +214,6 @@ def haversine_distance_km(
             lon2,
         ]
     ):
-        return None
-
-    try:
-        lat1 = float(lat1)
-        lon1 = float(lon1)
-        lat2 = float(lat2)
-        lon2 = float(lon2)
-    except (TypeError, ValueError):
         return None
 
     earth_radius_km = 6371.0
@@ -184,8 +233,10 @@ def haversine_distance_km(
         math.sin(delta_lat / 2) ** 2
         +
         math.cos(lat1_rad)
-        * math.cos(lat2_rad)
-        * math.sin(delta_lon / 2) ** 2
+        *
+        math.cos(lat2_rad)
+        *
+        math.sin(delta_lon / 2) ** 2
     )
 
     # Numerical safety.
@@ -210,9 +261,13 @@ class RecommendationRanker:
 
     def __init__(self):
 
-        # -------------------------------------------------
-        # Load data
-        # -------------------------------------------------
+        # =================================================
+        # LOAD DATA
+        # =================================================
+
+        self.districts = pd.read_csv(
+            DISTRICTS_FILE
+        )
 
         self.destinations = pd.read_csv(
             DESTINATIONS_FILE
@@ -222,24 +277,49 @@ class RecommendationRanker:
             SEASONALITY_FILE
         )
 
-        # -------------------------------------------------
-        # Normalize column names
-        # -------------------------------------------------
+        # =================================================
+        # NORMALIZE DISTRICT DATA
+        # =================================================
+
+        self.districts.columns = [
+            normalize_text(column)
+            for column in self.districts.columns
+        ]
+
+        if "district_id" not in self.districts.columns:
+            raise ValueError(
+                "districts.csv must contain "
+                "'district_id'."
+            )
+
+        if "district_name" not in self.districts.columns:
+            raise ValueError(
+                "districts.csv must contain "
+                "'district_name'."
+            )
+
+        self.districts["district_id"] = (
+            self.districts["district_id"]
+            .astype(str)
+            .apply(normalize_text)
+        )
+
+        self.districts["district_name_normalized"] = (
+            self.districts["district_name"]
+            .astype(str)
+            .apply(normalize_text)
+        )
+
+        # =================================================
+        # NORMALIZE DESTINATION DATA
+        # =================================================
 
         self.destinations.columns = [
-            str(column).strip().lower()
+            normalize_text(column)
             for column in self.destinations.columns
         ]
 
-        self.seasonality.columns = [
-            str(column).strip().lower()
-            for column in self.seasonality.columns
-        ]
-
-        # -------------------------------------------------
-        # Fix old longitude typo
-        # -------------------------------------------------
-
+        # Dataset originally contains "lomgitude".
         if "lomgitude" in self.destinations.columns:
 
             self.destinations.rename(
@@ -249,48 +329,75 @@ class RecommendationRanker:
                 inplace=True,
             )
 
-        # -------------------------------------------------
-        # Normalize destination names
-        # -------------------------------------------------
+        required_destination_columns = [
+            "destination_id",
+            "destination_name",
+            "district_id",
+        ]
 
-        self.destinations[
-            "destination_name_normalized"
-        ] = (
-            self.destinations[
-                "destination_name"
-            ]
+        for column in required_destination_columns:
+
+            if column not in self.destinations.columns:
+
+                raise ValueError(
+                    "destinations.csv must contain "
+                    f"'{column}'."
+                )
+
+        self.destinations["destination_id"] = (
+            self.destinations["destination_id"]
+            .astype(str)
             .apply(normalize_text)
         )
 
-        # -------------------------------------------------
-        # Normalize district IDs
-        # -------------------------------------------------
-
-        self.destinations[
-            "district_id_normalized"
-        ] = (
-            self.destinations[
-                "district_id"
-            ]
+        self.destinations["destination_name_normalized"] = (
+            self.destinations["destination_name"]
+            .astype(str)
             .apply(normalize_text)
         )
 
-        # -------------------------------------------------
-        # Normalize seasonality seasons
-        # -------------------------------------------------
+        self.destinations["district_id"] = (
+            self.destinations["district_id"]
+            .astype(str)
+            .apply(normalize_text)
+        )
 
-        self.seasonality[
-            "season_normalized"
-        ] = (
-            self.seasonality[
-                "season"
-            ]
+        # =================================================
+        # NORMALIZE SEASONALITY DATA
+        # =================================================
+
+        self.seasonality.columns = [
+            normalize_text(column)
+            for column in self.seasonality.columns
+        ]
+
+        if "destination_id" not in self.seasonality.columns:
+            raise ValueError(
+                "seasonality.csv must contain "
+                "'destination_id'."
+            )
+
+        if "season" not in self.seasonality.columns:
+            raise ValueError(
+                "seasonality.csv must contain "
+                "'season'."
+            )
+
+        self.seasonality["destination_id"] = (
+            self.seasonality["destination_id"]
+            .astype(str)
+            .apply(normalize_text)
+        )
+
+        self.seasonality["season_normalized"] = (
+            self.seasonality["season"]
+            .astype(str)
             .apply(normalize_season)
         )
 
-        # -------------------------------------------------
-        # KNN recommender
-        # -------------------------------------------------
+        # =================================================
+        # KNN MODEL
+        # =================================================
 
         self.knn = AttractionKNN()
 
@@ -303,18 +410,40 @@ class RecommendationRanker:
         destination_name,
     ):
         """
-        Find the requested destination.
+        Resolve a user destination request.
+
+        Supports:
+
+            Specific destination
+                e.g. Pokhara
+                e.g. Sarangkot
+                e.g. Godawari
+
+            District
+                e.g. Lalitpur
+                e.g. Kaski
+                e.g. Chitwan
 
         Returns:
-            One pandas Series representing the destination.
-            None if no destination is found.
+
+            {
+                "type": "destination" | "district",
+                "destination": pandas Series | None,
+                "district_id": str | None,
+                "name": str
+            }
+
+        Returns None if no match exists.
         """
 
         if destination_name is None:
             return None
 
-        if pd.isna(destination_name):
-            return None
+        try:
+            if pd.isna(destination_name):
+                return None
+        except (TypeError, ValueError):
+            pass
 
         destination_name = normalize_text(
             destination_name
@@ -323,32 +452,50 @@ class RecommendationRanker:
         if not destination_name:
             return None
 
-        # -------------------------------------------------
-        # Exact destination match
-        # -------------------------------------------------
+        # =================================================
+        # 1. EXACT DESTINATION MATCH
+        # =================================================
 
-        exact = self.destinations[
+        exact_destination = self.destinations[
             self.destinations[
-                "destination_name"
+                "destination_name_normalized"
             ]
-            .astype(str)
-            .apply(normalize_text)
-            == destination_name
+            ==
+            destination_name
         ]
 
-        if not exact.empty:
-            return exact.iloc[0]
+        if not exact_destination.empty:
 
-        # -------------------------------------------------
-        # Partial destination match
-        # -------------------------------------------------
+            destination = (
+                exact_destination.iloc[0]
+            )
 
-        partial = self.destinations[
+            return {
+                "type": "destination",
+
+                "destination": destination,
+
+                "district_id": normalize_text(
+                    destination.get(
+                        "district_id",
+                        "",
+                    )
+                ),
+
+                "name": destination.get(
+                    "destination_name",
+                    destination_name,
+                ),
+            }
+
+        # =================================================
+        # 2. PARTIAL DESTINATION MATCH
+        # =================================================
+
+        partial_destination = self.destinations[
             self.destinations[
-                "destination_name"
+                "destination_name_normalized"
             ]
-            .astype(str)
-            .apply(normalize_text)
             .str.contains(
                 destination_name,
                 na=False,
@@ -356,8 +503,104 @@ class RecommendationRanker:
             )
         ]
 
-        if not partial.empty:
-            return partial.iloc[0]
+        if not partial_destination.empty:
+
+            destination = (
+                partial_destination.iloc[0]
+            )
+
+            return {
+                "type": "destination",
+
+                "destination": destination,
+
+                "district_id": normalize_text(
+                    destination.get(
+                        "district_id",
+                        "",
+                    )
+                ),
+
+                "name": destination.get(
+                    "destination_name",
+                    destination_name,
+                ),
+            }
+
+        # =================================================
+        # 3. EXACT DISTRICT MATCH
+        # =================================================
+
+        exact_district = self.districts[
+            self.districts[
+                "district_name_normalized"
+            ]
+            ==
+            destination_name
+        ]
+
+        if not exact_district.empty:
+
+            district = (
+                exact_district.iloc[0]
+            )
+
+            return {
+                "type": "district",
+
+                "destination": None,
+
+                "district_id": normalize_text(
+                    district.get(
+                        "district_id",
+                        "",
+                    )
+                ),
+
+                "name": district.get(
+                    "district_name",
+                    destination_name,
+                ),
+            }
+
+        # =================================================
+        # 4. PARTIAL DISTRICT MATCH
+        # =================================================
+
+        partial_district = self.districts[
+            self.districts[
+                "district_name_normalized"
+            ]
+            .str.contains(
+                destination_name,
+                na=False,
+                regex=False,
+            )
+        ]
+
+        if not partial_district.empty:
+
+            district = (
+                partial_district.iloc[0]
+            )
+
+            return {
+                "type": "district",
+
+                "destination": None,
+
+                "district_id": normalize_text(
+                    district.get(
+                        "district_id",
+                        "",
+                    )
+                ),
+
+                "name": district.get(
+                    "district_name",
+                    destination_name,
+                ),
+            }
 
         return None
 
@@ -373,191 +616,270 @@ class RecommendationRanker:
         """
         Calculate destination relevance.
 
-        Priority:
+        Specific destination:
 
-            Exact destination
-                ↓
-            Same district + nearby
-                ↓
-            Different district + nearby
-                ↓
-            Different travel area
+            Exact destination       -> 1.00
+            Same district <= 10 km  -> 0.85
+            Same district <= 25 km  -> 0.75
+            Same district <= 50 km  -> 0.65
+            Same district > 50 km   -> 0.60
 
-        Scores:
+            Different district <=10 -> 0.65
+            Different district <=25 -> 0.55
+            Different district <=50 -> 0.40
+            Otherwise               -> 0.00
 
-            Exact destination              = 1.00
+        District request:
 
-            Same district:
-                <= 10 km                    = 0.85
-                <= 25 km                    = 0.75
-                <= 50 km                    = 0.65
-                > 50 km / no distance      = 0.60
-
-            Different district:
-                <= 10 km                    = 0.65
-                <= 25 km                    = 0.55
-                <= 50 km                    = 0.40
-                > 50 km                     = 0.00
+            Same district            -> 1.00
+            Different district       -> 0.00
         """
 
+        # =================================================
+        # NO DESTINATION PREFERENCE
+        # =================================================
+
         if requested_destination is None:
+
             return (
                 0.50,
                 "No destination preference",
             )
 
-        # -------------------------------------------------
-        # Candidate destination
-        # -------------------------------------------------
-
-        attraction_destination_id = (
-            row.get("destination_id")
+        request_type = requested_destination.get(
+            "type"
         )
 
-        requested_destination_id = (
+        requested_destination_row = (
             requested_destination.get(
-                "destination_id"
+                "destination"
             )
         )
 
-        # -------------------------------------------------
-        # Exact destination
-        # -------------------------------------------------
+        requested_district_id = normalize_text(
+            requested_destination.get(
+                "district_id",
+                "",
+            )
+        )
 
-        if (
-            pd.notna(attraction_destination_id)
-            and pd.notna(requested_destination_id)
-            and
-            str(attraction_destination_id).strip()
-            ==
-            str(requested_destination_id).strip()
-        ):
+        # =================================================
+        # DISTRICT REQUEST
+        # =================================================
+
+        if request_type == "district":
+
+            candidate_district_id = normalize_text(
+                row.get(
+                    "district_id",
+                    "",
+                )
+            )
+
+            if (
+                candidate_district_id
+                and requested_district_id
+                and candidate_district_id
+                ==
+                requested_district_id
+            ):
+
+                return (
+                    1.00,
+                    "Requested district match: "
+                    f"{requested_destination.get('name')}",
+                )
+
             return (
-                1.00,
-                "Exact destination match",
+                0.00,
+                "Outside requested district: "
+                f"{requested_destination.get('name')}",
             )
 
-        # -------------------------------------------------
-        # District comparison
-        # -------------------------------------------------
+        # =================================================
+        # SPECIFIC DESTINATION REQUEST
+        # =================================================
 
-        attraction_district_id = (
-            row.get("district_id")
-        )
+        if request_type == "destination":
 
-        requested_district_id = (
-            requested_destination.get(
-                "district_id"
+            attraction_destination_id = normalize_text(
+                row.get(
+                    "destination_id",
+                    "",
+                )
             )
-        )
 
-        same_district = (
-            pd.notna(attraction_district_id)
-            and
-            pd.notna(requested_district_id)
-            and
-            normalize_text(
+            requested_destination_id = ""
+
+            if requested_destination_row is not None:
+
+                requested_destination_id = (
+                    normalize_text(
+                        requested_destination_row.get(
+                            "destination_id",
+                            "",
+                        )
+                    )
+                )
+
+            # -------------------------------------------------
+            # Exact destination
+            # -------------------------------------------------
+
+            if (
+                attraction_destination_id
+                and
+                requested_destination_id
+                and
+                attraction_destination_id
+                ==
+                requested_destination_id
+            ):
+
+                return (
+                    1.00,
+                    "Exact destination match",
+                )
+
+            # -------------------------------------------------
+            # District comparison
+            # -------------------------------------------------
+
+            attraction_district_id = normalize_text(
+                row.get(
+                    "district_id",
+                    "",
+                )
+            )
+
+            same_district = (
+                bool(attraction_district_id)
+                and
+                bool(requested_district_id)
+                and
                 attraction_district_id
-            )
-            ==
-            normalize_text(
+                ==
                 requested_district_id
             )
-        )
 
-        # -------------------------------------------------
-        # Candidate destination coordinates
-        #
-        # IMPORTANT:
-        # Use destination coordinates here rather than
-        # attraction coordinates for destination relevance.
-        # -------------------------------------------------
+            # -------------------------------------------------
+            # Destination coordinates
+            # -------------------------------------------------
 
-        candidate_lat = row.get(
-            "destination_latitude"
-        )
-
-        candidate_lon = row.get(
-            "destination_longitude"
-        )
-
-        requested_lat = requested_destination.get(
-            "latitude"
-        )
-
-        requested_lon = requested_destination.get(
-            "longitude"
-        )
-
-        distance_km = haversine_distance_km(
-            requested_lat,
-            requested_lon,
-            candidate_lat,
-            candidate_lon,
-        )
-
-        # -------------------------------------------------
-        # Same district
-        # -------------------------------------------------
-
-        if same_district:
-
-            if distance_km is None:
-                return (
-                    0.60,
-                    "Same district; destination distance unavailable",
-                )
-
-            if distance_km <= 10:
-                return (
-                    0.85,
-                    f"Same district; {distance_km:.1f} km away",
-                )
-
-            if distance_km <= 25:
-                return (
-                    0.75,
-                    f"Same district; {distance_km:.1f} km away",
-                )
-
-            if distance_km <= 50:
-                return (
-                    0.65,
-                    f"Same district; {distance_km:.1f} km away",
-                )
-
-            return (
-                0.60,
-                f"Same district; {distance_km:.1f} km away",
+            candidate_latitude = row.get(
+                "destination_latitude"
             )
 
-        # -------------------------------------------------
-        # Different district but geographically nearby
-        # -------------------------------------------------
+            candidate_longitude = row.get(
+                "destination_longitude"
+            )
 
-        if distance_km is not None:
+            requested_latitude = None
+            requested_longitude = None
 
-            if distance_km <= 10:
-                return (
-                    0.65,
-                    f"Nearby different district; {distance_km:.1f} km away",
+            if requested_destination_row is not None:
+
+                requested_latitude = (
+                    requested_destination_row.get(
+                        "latitude"
+                    )
                 )
 
-            if distance_km <= 25:
-                return (
-                    0.55,
-                    f"Nearby different district; {distance_km:.1f} km away",
+                requested_longitude = (
+                    requested_destination_row.get(
+                        "longitude"
+                    )
                 )
 
-            if distance_km <= 50:
+            distance_km = haversine_distance_km(
+                requested_latitude,
+                requested_longitude,
+                candidate_latitude,
+                candidate_longitude,
+            )
+
+            # -------------------------------------------------
+            # Same district
+            # -------------------------------------------------
+
+            if same_district:
+
+                if distance_km is None:
+
+                    return (
+                        0.60,
+                        "Same district; "
+                        "destination distance unavailable",
+                    )
+
+                if distance_km <= 10:
+
+                    return (
+                        0.85,
+                        "Same district; "
+                        f"{distance_km:.1f} km away",
+                    )
+
+                if distance_km <= 25:
+
+                    return (
+                        0.75,
+                        "Same district; "
+                        f"{distance_km:.1f} km away",
+                    )
+
+                if distance_km <= 50:
+
+                    return (
+                        0.65,
+                        "Same district; "
+                        f"{distance_km:.1f} km away",
+                    )
+
                 return (
-                    0.40,
-                    f"Different district; {distance_km:.1f} km away",
+                    0.60,
+                    "Same district; "
+                    f"{distance_km:.1f} km away",
                 )
+
+            # -------------------------------------------------
+            # Different district
+            # -------------------------------------------------
+
+            if distance_km is not None:
+
+                if distance_km <= 10:
+
+                    return (
+                        0.65,
+                        "Nearby different district; "
+                        f"{distance_km:.1f} km away",
+                    )
+
+                if distance_km <= 25:
+
+                    return (
+                        0.55,
+                        "Nearby different district; "
+                        f"{distance_km:.1f} km away",
+                    )
+
+                if distance_km <= 50:
+
+                    return (
+                        0.40,
+                        "Different district; "
+                        f"{distance_km:.1f} km away",
+                    )
+
+            return (
+                0.00,
+                "Different travel area",
+            )
 
         return (
-            0.00,
-            "Different travel area",
+            0.50,
+            "Unknown destination preference",
         )
 
     # =====================================================
@@ -573,18 +895,6 @@ class RecommendationRanker:
         Get seasonality rows for a destination
         and normalized season.
         """
-
-        if destination_id is None:
-            return pd.DataFrame()
-
-        if season is None:
-            return pd.DataFrame()
-
-        if pd.isna(destination_id):
-            return pd.DataFrame()
-
-        if pd.isna(season):
-            return pd.DataFrame()
 
         destination_id = normalize_text(
             destination_id
@@ -602,9 +912,6 @@ class RecommendationRanker:
                 self.seasonality[
                     "destination_id"
                 ]
-                .astype(str)
-                .str.strip()
-                .str.lower()
                 ==
                 destination_id
             )
@@ -630,34 +937,30 @@ class RecommendationRanker:
         requested_season,
     ):
         """
-        Calculate seasonal suitability using the actual
-        seasonality dataset.
+        Calculate seasonal suitability.
 
-        Tourism level mapping:
+        Base tourism-level scores:
 
-            Very High = 1.00
-            High      = 0.95
-            Peak      = 0.90
-            Moderate  = 0.80
-            Medium    = 0.80
-            Low       = 0.55
-            Missing   = 0.65
+            Peak        -> 0.95
+            Very High   -> 0.90
+            High        -> 0.85
+            Moderate    -> 0.80
+            Medium      -> 0.75
+            Low-Moderate-> 0.65
+            Low         -> 0.55
 
-        Restrictions and weather conditions can reduce
-        the score.
+        Adjustments:
+
+            Severe restriction -> -0.15
+            Moderate condition -> -0.05
         """
-
-        if requested_season is None:
-            return (
-                0.50,
-                "No season preference",
-            )
 
         requested_season = normalize_season(
             requested_season
         )
 
         if not requested_season:
+
             return (
                 0.50,
                 "No season preference",
@@ -669,9 +972,11 @@ class RecommendationRanker:
         )
 
         if rows.empty:
+
             return (
                 0.50,
-                "No seasonality data for requested season",
+                "No seasonality data for "
+                "requested season",
             )
 
         row = rows.iloc[0]
@@ -704,12 +1009,13 @@ class RecommendationRanker:
             )
         )
 
-        # -------------------------------------------------
-        # Tourism-level base score
-        # -------------------------------------------------
+        # =================================================
+        # TOURISM LEVEL
+        # =================================================
 
         tourism_scores = {
-            "peak": 0.90,
+            "peak": 0.95,
+            "very high": 0.90,
             "high": 0.85,
             "moderate": 0.80,
             "medium": 0.75,
@@ -717,16 +1023,22 @@ class RecommendationRanker:
             "low": 0.55,
         }
 
-        tourism_level = str(tourism_level).strip().lower()
-
         score = 0.65
 
         for level, level_score in tourism_scores.items():
+
             if (
                 tourism_level == level
-                or tourism_level.startswith(level + " ")
-                or tourism_level.startswith(level + "(")
+                or
+                tourism_level.startswith(
+                    level + " "
+                )
+                or
+                tourism_level.startswith(
+                    level + "("
+                )
             ):
+
                 score = level_score
                 break
 
@@ -735,13 +1047,14 @@ class RecommendationRanker:
         ]
 
         if tourism_level:
+
             reasons.append(
                 f"tourism level: {tourism_level}"
             )
 
-        # -------------------------------------------------
-        # Restriction keywords
-        # -------------------------------------------------
+        # =================================================
+        # RESTRICTIONS
+        # =================================================
 
         severe_restriction_keywords = [
             "closed",
@@ -785,9 +1098,9 @@ class RecommendationRanker:
             if keyword in combined_text
         ]
 
-        # -------------------------------------------------
-        # Restriction adjustment
-        # -------------------------------------------------
+        # =================================================
+        # RESTRICTION ADJUSTMENT
+        # =================================================
 
         if severe_matches:
 
@@ -805,18 +1118,19 @@ class RecommendationRanker:
                 "weather-condition adjustment"
             )
 
-        # -------------------------------------------------
-        # Operational confirmation
-        # -------------------------------------------------
+        # =================================================
+        # OPERATIONAL INFORMATION
+        # =================================================
 
         if activities:
+
             reasons.append(
                 "activities available"
             )
 
-        # -------------------------------------------------
-        # Keep score within [0, 1]
-        # -------------------------------------------------
+        # =================================================
+        # CLAMP
+        # =================================================
 
         score = max(
             0.0,
@@ -840,25 +1154,42 @@ class RecommendationRanker:
         max_distance_km=50,
     ):
         """
-        Calculate distance between user's location and
-        attraction.
+        Calculate distance between user and attraction.
 
-        Haversine:
+        Score:
 
-            0 km          -> 1.0
-            max distance  -> 0.0
+            0 km            -> 1.0
+            max distance    -> 0.0
         """
+
+        user_latitude = safe_float(
+            user_latitude
+        )
+
+        user_longitude = safe_float(
+            user_longitude
+        )
 
         if (
             user_latitude is None
             or user_longitude is None
-            or pd.isna(user_latitude)
-            or pd.isna(user_longitude)
         ):
+
             return (
                 0.50,
                 None,
             )
+
+        max_distance_km = safe_float(
+            max_distance_km
+        )
+
+        if (
+            max_distance_km is None
+            or max_distance_km <= 0
+        ):
+
+            max_distance_km = 50.0
 
         distance = haversine_distance_km(
             user_latitude,
@@ -872,12 +1203,14 @@ class RecommendationRanker:
         )
 
         if distance is None:
+
             return (
                 0.50,
                 None,
             )
 
         if distance >= max_distance_km:
+
             return (
                 0.00,
                 distance,
@@ -911,13 +1244,17 @@ class RecommendationRanker:
         preferred_duration_hours,
     ):
         """
-        Match attraction visit duration against the user's
-        preferred duration.
+        Match attraction visit duration against
+        user's preferred duration.
 
         Exact match -> 1.0
 
-        Increasing difference -> lower score.
+        Larger difference -> lower score.
         """
+
+        preferred_duration_hours = safe_float(
+            preferred_duration_hours
+        )
 
         if preferred_duration_hours is None:
             return 0.50
@@ -926,38 +1263,26 @@ class RecommendationRanker:
             "estimated_visit_duration"
         )
 
-        # Some feature-engineered datasets may instead
-        # contain visit_duration_hours.
         if (
             duration is None
             or pd.isna(duration)
         ):
+
             duration = attraction_row.get(
                 "visit_duration_hours"
             )
 
-        if (
-            duration is None
-            or pd.isna(duration)
-        ):
-            return 0.50
+        duration = safe_float(
+            duration
+        )
 
-        try:
-            duration = float(duration)
-            preferred = float(
-                preferred_duration_hours
-            )
-
-        except (
-            TypeError,
-            ValueError,
-        ):
+        if duration is None:
             return 0.50
 
         difference = (
             duration
             -
-            preferred
+            preferred_duration_hours
         )
 
         score = math.exp(
@@ -978,15 +1303,14 @@ class RecommendationRanker:
         results,
     ):
         """
-        Add destination-level metadata to attraction
-        recommendations.
+        Add destination-level metadata.
 
-        This allows the ranker to know:
+        Adds:
 
             destination_name
             district_id
-            destination latitude
-            destination longitude
+            destination_latitude
+            destination_longitude
         """
 
         required_columns = [
@@ -1007,10 +1331,29 @@ class RecommendationRanker:
             available_columns
         ].copy()
 
-        # -------------------------------------------------
-        # Rename coordinates so they do not conflict with
-        # attraction coordinates.
-        # -------------------------------------------------
+        # =================================================
+        # NORMALIZE JOIN KEY
+        # =================================================
+
+        if "destination_id" in metadata.columns:
+
+            metadata["destination_id"] = (
+                metadata["destination_id"]
+                .astype(str)
+                .apply(normalize_text)
+            )
+
+        if "destination_id" in results.columns:
+
+            results["destination_id"] = (
+                results["destination_id"]
+                .astype(str)
+                .apply(normalize_text)
+            )
+
+        # =================================================
+        # RENAME DESTINATION COORDINATES
+        # =================================================
 
         metadata.rename(
             columns={
@@ -1023,26 +1366,49 @@ class RecommendationRanker:
             inplace=True,
         )
 
-        # -------------------------------------------------
-        # Avoid duplicate destination_name if KNN already
-        # contains one.
-        # -------------------------------------------------
+        # =================================================
+        # PREVENT DUPLICATE COLUMNS
+        # =================================================
 
-        columns_to_merge = [
-            column
-            for column in metadata.columns
-            if column != "destination_name"
-            or "destination_name"
-            not in results.columns
+        metadata_columns = [
+            "destination_id"
         ]
+
+        if (
+            "destination_name" in metadata.columns
+            and
+            "destination_name" not in results.columns
+        ):
+
+            metadata_columns.append(
+                "destination_name"
+            )
+
+        if "district_id" in metadata.columns:
+
+            metadata_columns.append(
+                "district_id"
+            )
+
+        if "destination_latitude" in metadata.columns:
+
+            metadata_columns.append(
+                "destination_latitude"
+            )
+
+        if "destination_longitude" in metadata.columns:
+
+            metadata_columns.append(
+                "destination_longitude"
+            )
 
         metadata = metadata[
-            columns_to_merge
+            list(dict.fromkeys(metadata_columns))
         ]
 
-        # -------------------------------------------------
-        # Merge
-        # -------------------------------------------------
+        # =================================================
+        # MERGE
+        # =================================================
 
         results = results.merge(
             metadata,
@@ -1054,15 +1420,11 @@ class RecommendationRanker:
             ),
         )
 
-        # -------------------------------------------------
-        # If district_id was already present, prefer the
-        # existing valid value.
-        # -------------------------------------------------
+        # =================================================
+        # DISTRICT ID CLEANUP
+        # =================================================
 
-        if (
-            "district_id_destination"
-            in results.columns
-        ):
+        if "district_id_destination" in results.columns:
 
             if "district_id" not in results.columns:
 
@@ -1076,12 +1438,29 @@ class RecommendationRanker:
 
             else:
 
-                results["district_id"] = (
+                existing = (
                     results["district_id"]
-                    .fillna(
-                        results[
-                            "district_id_destination"
-                        ]
+                    .astype(str)
+                    .replace(
+                        {
+                            "nan": None,
+                            "none": None,
+                            "": None,
+                        }
+                    )
+                )
+
+                destination_district = (
+                    results[
+                        "district_id_destination"
+                    ]
+                )
+
+                results["district_id"] = (
+                    existing
+                    .where(
+                        existing.notna(),
+                        destination_district,
                     )
                 )
 
@@ -1147,12 +1526,12 @@ class RecommendationRanker:
             knn_results is None
             or len(knn_results) == 0
         ):
+
             return []
 
-        # -------------------------------------------------
-        # KNN currently returns a list of dictionaries.
-        # Convert it to DataFrame.
-        # -------------------------------------------------
+        # =================================================
+        # 2. CONVERT TO DATAFRAME
+        # =================================================
 
         if isinstance(
             knn_results,
@@ -1181,7 +1560,7 @@ class RecommendationRanker:
             return []
 
         # =================================================
-        # 2. REQUESTED DESTINATION
+        # 3. REQUESTED DESTINATION
         # =================================================
 
         requested_destination = (
@@ -1193,7 +1572,7 @@ class RecommendationRanker:
         )
 
         # =================================================
-        # 3. ADD DESTINATION METADATA
+        # 4. ADD DESTINATION METADATA
         # =================================================
 
         results = self.add_destination_metadata(
@@ -1201,7 +1580,39 @@ class RecommendationRanker:
         )
 
         # =================================================
-        # 4. CALCULATE RANKING COMPONENTS
+        # 5. FILTER BY REQUESTED DISTRICT
+        # =================================================
+
+        if requested_destination is not None:
+
+            requested_district_id = normalize_text(
+                requested_destination.get(
+                    "district_id",
+                    "",
+                )
+            )
+
+            if (
+                requested_district_id
+                and
+                "district_id" in results.columns
+            ):
+
+                results = results[
+                    results[
+                        "district_id"
+                    ]
+                    .astype(str)
+                    .apply(normalize_text)
+                    ==
+                    requested_district_id
+                ].copy()
+
+            if results.empty:
+                return []
+
+        # =================================================
+        # 6. CALCULATE RANKING COMPONENTS
         # =================================================
 
         ranking_rows = []
@@ -1212,7 +1623,7 @@ class RecommendationRanker:
             # INTEREST SCORE
             # ---------------------------------------------
 
-            interest_score = float(
+            interest_score = safe_float(
                 row.get(
                     "interest_match",
                     row.get(
@@ -1221,6 +1632,9 @@ class RecommendationRanker:
                     ),
                 )
             )
+
+            if interest_score is None:
+                interest_score = 0.0
 
             interest_score = max(
                 0.0,
@@ -1237,11 +1651,9 @@ class RecommendationRanker:
             (
                 destination_score,
                 destination_reason,
-            ) = (
-                self.calculate_destination_score(
-                    row,
-                    requested_destination,
-                )
+            ) = self.calculate_destination_score(
+                row,
+                requested_destination,
             )
 
             # ---------------------------------------------
@@ -1251,13 +1663,11 @@ class RecommendationRanker:
             (
                 season_score,
                 season_reason,
-            ) = (
-                self.calculate_season_score(
-                    row.get(
-                        "destination_id"
-                    ),
-                    season,
-                )
+            ) = self.calculate_season_score(
+                row.get(
+                    "destination_id"
+                ),
+                season,
             )
 
             # ---------------------------------------------
@@ -1267,13 +1677,11 @@ class RecommendationRanker:
             (
                 distance_score,
                 distance_km,
-            ) = (
-                self.calculate_distance_score(
-                    row,
-                    user_latitude,
-                    user_longitude,
-                    max_distance_km,
-                )
+            ) = self.calculate_distance_score(
+                row,
+                user_latitude,
+                user_longitude,
+                max_distance_km,
             )
 
             # ---------------------------------------------
@@ -1292,6 +1700,7 @@ class RecommendationRanker:
             # ---------------------------------------------
 
             final_score = (
+
                 WEIGHTS["interest"]
                 * interest_score
 
@@ -1317,7 +1726,7 @@ class RecommendationRanker:
             )
 
             # ---------------------------------------------
-            # Build final result
+            # BUILD RESULT
             # ---------------------------------------------
 
             result = row.to_dict()
@@ -1374,18 +1783,22 @@ class RecommendationRanker:
             )
 
         # =================================================
-        # 5. SORT BY FINAL SCORE
+        # 7. SORT
         # =================================================
 
         ranking_rows.sort(
-            key=lambda item: item[
-                "final_score"
-            ],
+            key=lambda item: (
+                item["final_score"],
+                item["interest_score"],
+                item["destination_score"],
+                item["season_score"],
+                item["distance_score"],
+            ),
             reverse=True,
         )
 
         # =================================================
-        # 6. RETURN TOP-K
+        # 8. RETURN TOP-K
         # =================================================
 
         return ranking_rows[:top_k]
@@ -1399,24 +1812,33 @@ if __name__ == "__main__":
 
     ranker = RecommendationRanker()
 
+    test_interests = [
+        "food"
+    ]
+
+    test_destination = "lalitpur"
+
+    test_season = "autumn"
+
+    test_latitude = 27.6667
+
+    test_longitude = 85.3333
+
+    test_max_distance = 50
+
+    test_duration = 2.0
+
+    test_top_k = 10
+
     results = ranker.rank(
-        interests=[
-            "nature",
-            "food",
-        ],
-
-        destination="lalitpur",
-
-        season="autumn",
-
-        user_latitude=27.6667,
-        user_longitude=85.3333,
-
-        max_distance_km=50,
-
-        preferred_duration_hours=2.0,
-
-        top_k=10,
+        interests=test_interests,
+        destination=test_destination,
+        season=test_season,
+        user_latitude=test_latitude,
+        user_longitude=test_longitude,
+        max_distance_km=test_max_distance,
+        preferred_duration_hours=test_duration,
+        top_k=test_top_k,
     )
 
     # =====================================================
@@ -1434,48 +1856,34 @@ if __name__ == "__main__":
     )
 
     print(
-        "=" * 80
-    )
-
-    print("\nWeights:")
-
-    for name, weight in WEIGHTS.items():
-
-        print(
-            f"  {name:<15}: "
-            f"{weight:.2f}"
-        )
-
-    print("\nUser Preferences:")
-
-    print(
-        "  Interests       : "
-        "food"
+        f"  Interests       : "
+        f"{', '.join(test_interests)}"
     )
 
     print(
-        "  Destination     : "
-        "Lalitpur"
+        f"  Destination     : "
+        f"{test_destination.title()}"
     )
 
     print(
-        "  Season          : "
-        "autumn"
+        f"  Season          : "
+        f"{test_season}"
     )
 
     print(
-        "  User Location   : "
-        "27.6667, 85.3333"
+        f"  User Location   : "
+        f"{test_latitude}, "
+        f"{test_longitude}"
     )
 
     print(
-        "  Max Distance    : "
-        "50 km"
+        f"  Max Distance    : "
+        f"{test_max_distance} km"
     )
 
     print(
-        "  Duration        : "
-        "2.0 hours"
+        f"  Duration        : "
+        f"{test_duration} hours"
     )
 
     print(

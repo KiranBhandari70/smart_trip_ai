@@ -1,6 +1,3 @@
-import { getCityByName, findNearestCity } from "../services/DataSetServices/cityService.js";
-import { getHotelsByCity } from "../services/DataSetServices/hotelService.js";
-import { getRestaurantsByCity, findNearestRestaurants } from "../services/DataSetServices/restaurantService.js";
 import { getNearbyAttractions } from "./APIServices/osmService.js";
 import { getWeather } from "./APIServices/weatherService.js";
 import { buildTripPrompt } from "./promptService.js";

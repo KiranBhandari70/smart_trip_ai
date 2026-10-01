@@ -1,7 +1,5 @@
-import Conversation from "../models/conversationModel.js";
 import { analyzeMessage } from "./messageAnalyzer.js";
 import { reasonNextStep, generateAiResponse } from "./reasoningEngine.js";
-import { getCityByName } from "./DataSetServices/cityService.js";
 import { getCoordinates } from "./APIServices/geocodingService.js";
 
 /**

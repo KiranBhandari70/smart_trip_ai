@@ -59,7 +59,7 @@ def main():
     if TEST_MODE:
         MAX_PAGES = 1
     else:
-        MAX_PAGES = 32
+        MAX_PAGES = 12
 
     print(
         f"\nMODE: "

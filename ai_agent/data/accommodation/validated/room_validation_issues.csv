@@ -1,0 +1,32 @@
+hotel_id,room_id,room_name,issues
+5984e6a2-c66c-4214-bbb7-bb0c238141df,c2f0cab0-ee84-4a05-9590-fb60e444a242,Cozy Double Bed Room,invalid_price
+a0f756a8-18d9-41f1-8dcc-90e9ddad1dff,8ba945c2-0a51-49f6-a76e-8b830f071745,Superior Twin Room,invalid_price
+a0f756a8-18d9-41f1-8dcc-90e9ddad1dff,b406454d-6bff-4fbd-9976-1f84d1382b9f,Suite Room,invalid_price
+a0f756a8-18d9-41f1-8dcc-90e9ddad1dff,d9003682-4c1c-4c50-9839-61f494d8bf67,Superior Deluxe Room,invalid_price
+cedbe8b5-c7bd-4433-bf32-c8a2b2a4b2a0,521e97ed-f8aa-4aff-acd7-3cc93d649625,Junior Suite Double Bed,invalid_price
+cedbe8b5-c7bd-4433-bf32-c8a2b2a4b2a0,79140e1a-7692-4d7d-b838-7aa56a3c6f41,Deluxe Single / Double,invalid_price
+cedbe8b5-c7bd-4433-bf32-c8a2b2a4b2a0,b03d56a4-6f4d-4f98-9bc5-9c5b816dcfbe,Standard Single Or Double,invalid_price
+cedbe8b5-c7bd-4433-bf32-c8a2b2a4b2a0,a611544e-1e1b-4401-b1b1-0df070240c38,Suite - Double,invalid_price
+2fd35e03-436e-4284-be6c-927fef22fb23,247425aa-425c-4c0a-8f39-cfb593d31dc3,Single,invalid_price
+2f3e5c3c-4b56-4b2d-a377-a62ae7b52993,46ab9164-7f25-4b97-b5d1-ac42093c101f,Deluxe King/Couple Room with Private Bathroom and Private Balcony,invalid_price
+5dbc006c-50fe-47ab-a651-b417c80a47a5,9d6a42a7-dbc4-442d-9f4b-86baa56d82c6,Studio Suite,invalid_price
+5dbc006c-50fe-47ab-a651-b417c80a47a5,3b407a92-0037-4cd1-b1b1-29f70b500956,Deluxe Single,invalid_price
+e34dcdcc-a843-40ed-a9dc-04df3c0ff899,eb8664fb-4e31-4d01-b245-7c350590d8bd,Standard Double,invalid_price
+c30e8f03-c6b9-46e0-ace4-1306c8163a5b,ff52e08a-bbee-409c-9649-9bcb6449427e,Deluxe Double,invalid_price
+c30e8f03-c6b9-46e0-ace4-1306c8163a5b,a60455c7-294d-432c-ab24-a2b6151cfedc,Deluxe Twin,invalid_price
+b34ace22-e6fe-4707-90e8-72d8c18111c7,b97950f9-491f-4f01-b0fe-066c2ea25144,Single,non_npr_currency
+b34ace22-e6fe-4707-90e8-72d8c18111c7,a9f7ea60-a106-48a6-a2fe-28172d68f2cf,Double Standard,non_npr_currency
+b34ace22-e6fe-4707-90e8-72d8c18111c7,79de6dae-7604-406d-985e-f45e52dc91eb,Triple Room,non_npr_currency
+b34ace22-e6fe-4707-90e8-72d8c18111c7,1b6cbdc0-79c5-4a6f-9eda-d20b1f65cf15,4 Sharing Room,non_npr_currency
+a7a84d1d-9ec5-4883-8a3f-a4d618deb07e,03b4c41a-dab0-4134-9ee2-8e4de6673a84,Cottage Room,invalid_price
+a7a84d1d-9ec5-4883-8a3f-a4d618deb07e,59bddd95-8381-4e07-97f2-116523bec9db,Standard Ghaderi Building,invalid_price
+a7a84d1d-9ec5-4883-8a3f-a4d618deb07e,bed37324-eae1-4f63-be57-3c23b950b48d,Deluxe With Mountain View,invalid_price
+a7a84d1d-9ec5-4883-8a3f-a4d618deb07e,ab19fb10-e7f6-4626-82c7-302dea80ab98,Deluxe Family Mt View,invalid_price
+a7a84d1d-9ec5-4883-8a3f-a4d618deb07e,db960eba-1e87-4f8f-81e8-9428bb83c601,Deluxe Tradition Round House,invalid_price
+83b4e5bb-78e4-4110-a76b-9c75fc147f51,f8622200-0be9-4346-a9e0-ac7b521a0ac9,Honeymoon Suite,invalid_price
+83b4e5bb-78e4-4110-a76b-9c75fc147f51,8c9b3153-c61d-474a-b119-9e1aabc6c8d3,Family Suite Room,invalid_price
+83b4e5bb-78e4-4110-a76b-9c75fc147f51,f3613d14-e993-4a71-8ddc-1ebba9929d62,Apartment Suite,invalid_price
+f853af3a-ea51-41c8-87ce-0a9e1b23459c,0d8b0bf6-28e2-4f6a-b7d3-33969aae94d8,Standard Double/Twin Room,invalid_price
+0e4922da-4722-4bc5-a0c8-27549c43f9e0,f7848a42-ac9e-4864-83ca-e91234806a32,Premium Twin,invalid_price
+524b8633-a9d5-4a20-af5e-6b688852eafb,e5dbb25a-b5e4-4221-9ef1-b782d07fb648,Deluxe Room,invalid_price
+524b8633-a9d5-4a20-af5e-6b688852eafb,5cd5c3c1-ace7-4138-b296-a42f9173e025,Cottage Room,invalid_price

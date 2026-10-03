@@ -26,6 +26,11 @@ Its responsibility is to estimate and optimize the allocation of:
     - Miscellaneous
 
 All monetary values are NPR.
+
+Accommodation integration is backward-compatible:
+    - Existing callers can continue using the old cost-per-night model.
+    - When AccommodationService data is supplied, the real selected
+      accommodation cost is used as a fixed cost.
 """
 
 import copy
@@ -185,6 +190,23 @@ class BudgetGA:
 
     The GA finds an allocation that satisfies the user's budget while
     maintaining reasonable spending proportions.
+
+    Accommodation behavior:
+
+        OLD:
+            accommodation_cost_per_night
+            × rooms
+            × nights
+
+        NEW:
+            When accommodation_result is supplied, the actual selected
+            accommodation cost from AccommodationService is treated as
+            a fixed real-world cost.
+
+            The remaining budget is then available to the existing
+            budget optimization logic.
+
+    The original five-category chromosome is intentionally preserved.
     """
 
     CATEGORIES = [
@@ -486,6 +508,201 @@ class BudgetGA:
         return None
 
     # ========================================================================
+    # ACCOMMODATION EXTRACTION
+    # ========================================================================
+
+    def _extract_accommodation_result(
+    self,
+    accommodation_result: Optional[Dict[str, Any]],
+    ) -> Dict[str, Any]:
+        """
+        Normalize accommodation data returned by AccommodationService.
+
+        Supports the exact AccommodationService response fields:
+
+            hotel_name
+            room_name
+            capacity_per_room
+            rooms
+            nights
+            price_per_night_npr
+            nightly_cost_npr
+            total_cost_npr
+            price_source
+
+        Also keeps compatibility with older/alternate field names.
+        """
+
+        if not accommodation_result:
+            return {
+                "hotel_name": None,
+                "room_name": None,
+                "capacity": None,
+                "rooms": 1,
+                "price_per_night": 0.0,
+                "nights": 0,
+                "total_cost": 0.0,
+                "price_source": None,
+            }
+
+        # ------------------------------------------------------------
+        # Rooms
+        # ------------------------------------------------------------
+
+        rooms = max(
+            1,
+            int(
+                safe_float(
+                    accommodation_result.get(
+                        "rooms",
+                        1,
+                    ),
+                    1.0,
+                )
+            ),
+        )
+
+        # ------------------------------------------------------------
+        # Capacity
+        #
+        # AccommodationService uses:
+        #     capacity_per_room
+        #
+        # Keep capacity as the normalized internal field.
+        # ------------------------------------------------------------
+
+        capacity_value = accommodation_result.get(
+            "capacity_per_room",
+            accommodation_result.get(
+                "capacity",
+            ),
+        )
+
+        capacity = None
+
+        if capacity_value is not None:
+
+            parsed_capacity = safe_float(
+                capacity_value,
+                0.0,
+            )
+
+            if parsed_capacity > 0:
+                capacity = int(
+                    parsed_capacity
+                )
+
+        # ------------------------------------------------------------
+        # Price per night
+        #
+        # AccommodationService uses:
+        #     price_per_night_npr
+        #
+        # Fallbacks preserve compatibility.
+        # ------------------------------------------------------------
+
+        price_per_night = safe_float(
+            accommodation_result.get(
+                "price_per_night_npr",
+                accommodation_result.get(
+                    "actual_price_npr",
+                    accommodation_result.get(
+                        "nightly_cost_npr",
+                        accommodation_result.get(
+                            "price_per_night",
+                            accommodation_result.get(
+                                "price_npr",
+                                0.0,
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            0.0,
+        )
+
+        # ------------------------------------------------------------
+        # Nights
+        # ------------------------------------------------------------
+
+        nights = max(
+            0,
+            int(
+                safe_float(
+                    accommodation_result.get(
+                        "nights",
+                        0,
+                    ),
+                    0.0,
+                )
+            ),
+        )
+
+        # ------------------------------------------------------------
+        # Total accommodation cost
+        #
+        # AccommodationService uses:
+        #     total_cost_npr
+        # ------------------------------------------------------------
+
+        total_cost = safe_float(
+            accommodation_result.get(
+                "total_cost_npr",
+                accommodation_result.get(
+                    "total_cost",
+                    accommodation_result.get(
+                        "total",
+                        0.0,
+                    ),
+                ),
+            ),
+            0.0,
+        )
+
+        # ------------------------------------------------------------
+        # Fallback calculation
+        #
+        # If total was not supplied but nightly price, rooms and nights
+        # are available, calculate it.
+        # ------------------------------------------------------------
+
+        if (
+            total_cost <= 0
+            and price_per_night > 0
+            and nights > 0
+        ):
+
+            total_cost = (
+                price_per_night
+                * rooms
+                * nights
+            )
+
+        return {
+            "hotel_name": accommodation_result.get(
+                "hotel_name"
+            ),
+
+            "room_name": accommodation_result.get(
+                "room_name"
+            ),
+
+            "capacity": capacity,
+
+            "rooms": rooms,
+
+            "price_per_night": price_per_night,
+
+            "nights": nights,
+
+            "total_cost": total_cost,
+
+            "price_source": accommodation_result.get(
+                "price_source",
+                "Yatra For Fun",
+            ),
+        }
+    # ========================================================================
     # FOOD ESTIMATION
     # ========================================================================
 
@@ -626,9 +843,18 @@ class BudgetGA:
         transport_cost_per_day: Optional[float] = None,
         food_cost_per_person_per_day: Optional[float] = None,
         miscellaneous_cost_per_person_per_day: Optional[float] = None,
+        accommodation_result: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, float]:
         """
         Estimate the initial trip budget.
+
+        Backward compatibility:
+            If accommodation_result is not supplied, the original
+            accommodation_cost_per_night behavior is used.
+
+        New behavior:
+            If accommodation_result is supplied and contains a real
+            accommodation total, that real cost is used.
         """
 
         days = self._get_days(
@@ -655,23 +881,55 @@ class BudgetGA:
             number_of_days - 1,
         )
 
+        # ------------------------------------------------------------
         # Accommodation.
-        accommodation_rate = (
-            self.accommodation_cost_per_room_per_night
-            if accommodation_cost_per_night is None
-            else max(
-                0.0,
-                accommodation_cost_per_night,
+        # ------------------------------------------------------------
+
+        accommodation_info = (
+            self._extract_accommodation_result(
+                accommodation_result
             )
         )
 
-        accommodation = (
-            accommodation_rate
-            * rooms
-            * nights
-        )
+        if accommodation_info["total_cost"] > 0:
 
+            accommodation = (
+                accommodation_info["total_cost"]
+            )
+
+            # If callers did not explicitly provide rooms,
+            # retain the room count selected by AccommodationService.
+            if (
+                accommodation_result
+                and accommodation_result.get(
+                    "rooms"
+                ) is not None
+            ):
+                rooms = accommodation_info[
+                    "rooms"
+                ]
+
+        else:
+
+            accommodation_rate = (
+                self.accommodation_cost_per_room_per_night
+                if accommodation_cost_per_night is None
+                else max(
+                    0.0,
+                    accommodation_cost_per_night,
+                )
+            )
+
+            accommodation = (
+                accommodation_rate
+                * rooms
+                * nights
+            )
+
+        # ------------------------------------------------------------
         # Food.
+        # ------------------------------------------------------------
+
         if food_cost_per_person_per_day is None:
 
             food = self._estimate_food_cost(
@@ -693,7 +951,10 @@ class BudgetGA:
                 * number_of_days
             )
 
+        # ------------------------------------------------------------
         # Transport.
+        # ------------------------------------------------------------
+
         transport_rate = (
             self.transport_cost_per_person_per_day
             if transport_cost_per_day is None
@@ -709,7 +970,10 @@ class BudgetGA:
             * number_of_days
         )
 
+        # ------------------------------------------------------------
         # Attractions.
+        # ------------------------------------------------------------
+
         attractions = 0.0
 
         for day in days:
@@ -723,7 +987,10 @@ class BudgetGA:
                     * travelers
                 )
 
+        # ------------------------------------------------------------
         # Miscellaneous.
+        # ------------------------------------------------------------
+
         misc_rate = (
             self.miscellaneous_cost_per_person_per_day
             if miscellaneous_cost_per_person_per_day is None
@@ -837,18 +1104,19 @@ class BudgetGA:
         chromosome: List[float],
         base_budget: Dict[str, float],
         user_budget: float,
+        fixed_accommodation_cost: float = 0.0,
     ) -> float:
         """
         Evaluate a budget allocation.
 
         Higher is better.
 
-        The objective rewards:
+        The original fitness structure is preserved.
 
-            - Staying within budget
-            - Reasonable allocation
-            - Low unnecessary spending
-            - Alignment with baseline cost structure
+        When a real accommodation result is supplied, accommodation is
+        treated as a fixed cost and the remaining budget is evaluated
+        against the other categories. This prevents the GA from inventing
+        a different hotel price for the selected hotel.
         """
 
         allocation = (
@@ -881,6 +1149,20 @@ class BudgetGA:
             )
         }
 
+        # ------------------------------------------------------------
+        # Real accommodation is fixed.
+        #
+        # The chromosome still contains the accommodation gene for
+        # backward compatibility, but when a real accommodation result
+        # exists, the selected hotel's actual cost is not changed by GA.
+        # ------------------------------------------------------------
+
+        if fixed_accommodation_cost > 0:
+
+            allocated_cost[
+                "accommodation"
+            ] = fixed_accommodation_cost
+
         total = sum(
             allocated_cost.values()
         )
@@ -909,8 +1191,6 @@ class BudgetGA:
                 budget - total
             )
 
-            # Reward reasonable remaining budget,
-            # but don't reward huge unused amounts.
             utilization = (
                 total / budget
             )
@@ -956,9 +1236,41 @@ class BudgetGA:
                 for value in baseline_allocation
             ]
 
+            # If accommodation is fixed, compare the actual fixed
+            # accommodation proportion rather than the chromosome's
+            # accommodation gene.
+            effective_allocation = (
+                allocation.copy()
+            )
+
+            if fixed_accommodation_cost > 0:
+
+                effective_allocation[
+                    self.CATEGORIES.index(
+                        "accommodation"
+                    )
+                ] = (
+                    fixed_accommodation_cost
+                    / max(
+                        1.0,
+                        total,
+                    )
+                )
+
+                effective_total = sum(
+                    effective_allocation
+                )
+
+                if effective_total > 0:
+
+                    effective_allocation = [
+                        value / effective_total
+                        for value in effective_allocation
+                    ]
+
             difference = sum(
                 abs(
-                    allocation[index]
+                    effective_allocation[index]
                     - baseline_allocation[index]
                 )
                 for index in range(
@@ -989,6 +1301,12 @@ class BudgetGA:
             )
 
             if minimum is not None:
+
+                if (
+                    category == "accommodation"
+                    and fixed_accommodation_cost > 0
+                ):
+                    continue
 
                 if allocation[index] < minimum:
 
@@ -1120,11 +1438,19 @@ class BudgetGA:
         transport_cost_per_day: Optional[float] = None,
         food_cost_per_person_per_day: Optional[float] = None,
         miscellaneous_cost_per_person_per_day: Optional[float] = None,
+        accommodation_result: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """
         Optimize itinerary budget.
 
         Returns the original itinerary plus budget metadata.
+
+        Backward compatible:
+            accommodation_result is optional.
+
+        When supplied:
+            the actual selected accommodation cost is fixed and the
+            existing GA optimizes the remaining budget allocation.
         """
 
         user_budget = max(
@@ -1160,6 +1486,38 @@ class BudgetGA:
             }
 
         # ------------------------------------------------------------
+        # Accommodation result.
+        # ------------------------------------------------------------
+
+        accommodation_info = (
+            self._extract_accommodation_result(
+                accommodation_result
+            )
+        )
+
+        fixed_accommodation_cost = (
+            accommodation_info[
+                "total_cost"
+            ]
+        )
+
+        # ------------------------------------------------------------
+        # If the real accommodation result supplies a room count,
+        # use it instead of silently overriding it with the old
+        # default room count.
+        # ------------------------------------------------------------
+
+        if (
+            accommodation_result
+            and accommodation_result.get(
+                "rooms"
+            ) is not None
+        ):
+            rooms = accommodation_info[
+                "rooms"
+            ]
+
+        # ------------------------------------------------------------
         # Baseline.
         # ------------------------------------------------------------
 
@@ -1180,6 +1538,9 @@ class BudgetGA:
                 miscellaneous_cost_per_person_per_day=(
                     miscellaneous_cost_per_person_per_day
                 ),
+                accommodation_result=(
+                    accommodation_result
+                ),
             )
         )
 
@@ -1199,6 +1560,9 @@ class BudgetGA:
             best_chromosome,
             base_budget,
             user_budget,
+            fixed_accommodation_cost=(
+                fixed_accommodation_cost
+            ),
         )
 
         history = []
@@ -1216,6 +1580,9 @@ class BudgetGA:
                     chromosome,
                     base_budget,
                     user_budget,
+                    fixed_accommodation_cost=(
+                        fixed_accommodation_cost
+                    ),
                 )
                 for chromosome in population
             ]
@@ -1318,6 +1685,61 @@ class BudgetGA:
             )
         }
 
+        # ------------------------------------------------------------
+        # IMPORTANT:
+        # Real accommodation is a fixed actual cost.
+        #
+        # We preserve the old five-category chromosome, but do not
+        # allow the GA to change the price of the selected hotel.
+        # ------------------------------------------------------------
+
+        if fixed_accommodation_cost > 0:
+
+            optimized_budget[
+                "accommodation"
+            ] = fixed_accommodation_cost
+
+            # The remaining amount is optimized by the existing
+            # non-accommodation categories while retaining their
+            # original relative GA allocation.
+            flexible_categories = [
+                category
+                for category in self.CATEGORIES
+                if category != "accommodation"
+            ]
+
+            flexible_original_total = sum(
+                optimized_budget.get(
+                    category,
+                    0.0,
+                )
+                for category in flexible_categories
+            )
+
+            available_flexible_budget = max(
+                0.0,
+                user_budget
+                - fixed_accommodation_cost,
+            )
+
+            if flexible_original_total > 0:
+
+                scale = (
+                    available_flexible_budget
+                    / flexible_original_total
+                )
+
+                for category in flexible_categories:
+
+                    optimized_budget[
+                        category
+                    ] = (
+                        optimized_budget[
+                            category
+                        ]
+                        * scale
+                    )
+
         optimized_total = sum(
             optimized_budget.values()
         )
@@ -1330,6 +1752,10 @@ class BudgetGA:
             user_budget
             - optimized_total
         )
+
+        # Avoid tiny floating-point negative values.
+        if abs(remaining_budget) < 0.005:
+            remaining_budget = 0.0
 
         # ------------------------------------------------------------
         # Result.
@@ -1393,13 +1819,19 @@ class BudgetGA:
 
             "allocation_percentages": {
                 category: round(
-                    allocation[index]
+                    (
+                        optimized_budget[
+                            category
+                        ]
+                        / max(
+                            1.0,
+                            optimized_total,
+                        )
+                    )
                     * 100.0,
                     2,
                 )
-                for index, category in enumerate(
-                    self.CATEGORIES
-                )
+                for category in self.CATEGORIES
             },
 
             "history": [
@@ -1410,6 +1842,49 @@ class BudgetGA:
                 for value in history
             ],
         }
+
+        # ------------------------------------------------------------
+        # Real accommodation metadata.
+        # ------------------------------------------------------------
+
+        if accommodation_result:
+
+            result_itinerary[
+                "budget_optimization"
+            ][
+                "accommodation"
+            ] = {
+                "hotel_name": accommodation_info[
+                    "hotel_name"
+                ],
+                "room_name": accommodation_info[
+                    "room_name"
+                ],
+                "capacity": accommodation_info[
+                    "capacity"
+                ],
+                "rooms": accommodation_info[
+                    "rooms"
+                ],
+                "price_per_night_npr": round(
+                    accommodation_info[
+                        "price_per_night"
+                    ],
+                    2,
+                ),
+                "nights": accommodation_info[
+                    "nights"
+                ],
+                "total_cost_npr": round(
+                    accommodation_info[
+                        "total_cost"
+                    ],
+                    2,
+                ),
+                "price_source": accommodation_info[
+                    "price_source"
+                ],
+            }
 
         return {
             "optimized": True,
@@ -1484,6 +1959,76 @@ class BudgetGA:
             f"NPR {baseline['total']:,.2f}"
         )
 
+        # ------------------------------------------------------------
+        # Real accommodation.
+        # ------------------------------------------------------------
+
+        budget_optimization = result[
+            "itinerary"
+        ].get(
+            "budget_optimization",
+            {}
+        )
+
+        accommodation = (
+            budget_optimization.get(
+                "accommodation"
+            )
+        )
+
+        if accommodation:
+
+            print()
+            print(
+                "REAL ACCOMMODATION"
+            )
+
+            print("-" * 80)
+
+            print(
+                f"{'Hotel':<20}: "
+                f"{accommodation.get('hotel_name') or 'Unknown'}"
+            )
+
+            print(
+                f"{'Room':<20}: "
+                f"{accommodation.get('room_name') or 'Unknown'}"
+            )
+
+            capacity = accommodation.get(
+                "capacity"
+            )
+
+            print(
+                f"{'Capacity':<20}: "
+                f"{capacity if capacity else 'Unknown'}"
+            )
+
+            print(
+                f"{'Rooms':<20}: "
+                f"{accommodation.get('rooms', 1)}"
+            )
+
+            print(
+                f"{'Price/night':<20}: "
+                f"NPR {accommodation.get('price_per_night_npr', 0.0):,.2f}"
+            )
+
+            print(
+                f"{'Nights':<20}: "
+                f"{accommodation.get('nights', 0)}"
+            )
+
+            print(
+                f"{'Accommodation':<20}: "
+                f"NPR {accommodation.get('total_cost_npr', 0.0):,.2f}"
+            )
+
+            print(
+                f"{'Price source':<20}: "
+                f"{accommodation.get('price_source') or 'Unknown'}"
+            )
+
         print()
         print(
             "GA OPTIMIZED BUDGET"
@@ -1512,6 +2057,29 @@ class BudgetGA:
         print(
             f"Remaining budget   : "
             f"NPR {remaining:,.2f}"
+        )
+
+        print(
+            f"Budget usage       : "
+            f"{(
+                optimized['total']
+                / max(
+                    1.0,
+                    result[
+                        'itinerary'
+                    ][
+                        'budget_optimization'
+                    ][
+                        'user_budget_npr'
+                    ],
+                )
+                * 100.0
+            ):,.2f}%"
+        )
+
+        print(
+            f"Within budget      : "
+            f"{optimized['total'] <= result['itinerary']['budget_optimization']['user_budget_npr'] + 0.01}"
         )
 
         print(
@@ -1545,16 +2113,15 @@ class BudgetGA:
 # ============================================================================
 # TEST
 # ============================================================================
-
 if __name__ == "__main__":
 
     print()
-    print("=" * 80)
-    print("SMARTTRIP AI - BUDGET GENETIC ALGORITHM")
-    print("=" * 80)
+    print("=" * 100)
+    print("SMARTTRIP AI - BUDGET GA VALIDATION SUITE")
+    print("=" * 100)
 
     # ------------------------------------------------------------------------
-    # Existing components.
+    # Imports
     # ------------------------------------------------------------------------
 
     from models.recommendation.recommendation_ranker import (
@@ -1569,8 +2136,12 @@ if __name__ == "__main__":
         ItineraryGA,
     )
 
+    from services.accommodation_service import (
+        AccommodationService,
+    )
+
     # ------------------------------------------------------------------------
-    # Same test scenario.
+    # Common travel configuration
     # ------------------------------------------------------------------------
 
     test_interests = [
@@ -1589,68 +2160,63 @@ if __name__ == "__main__":
 
     preferred_duration_hours = 2.0
 
-    number_of_days = 2
-
     top_k = 20
 
-    # ------------------------------------------------------------------------
-    # Budget test values.
-    # ------------------------------------------------------------------------
-
-    travelers = 2
-
-    rooms = 1
-
-    user_budget = 30000.0
+    hotel_max_price_per_night = 6000.0
 
     # ------------------------------------------------------------------------
-    # Recommendation.
+    # Validation test cases
+    # ------------------------------------------------------------------------
+
+    TEST_CASES = [
+        {
+            "name": "1 traveler - 2 days",
+            "travelers": 1,
+            "days": 2,
+            "budget": 30000.0,
+        },
+        {
+            "name": "2 travelers - 2 days",
+            "travelers": 2,
+            "days": 2,
+            "budget": 30000.0,
+        },
+        {
+            "name": "4 travelers - 2 days",
+            "travelers": 4,
+            "days": 2,
+            "budget": 30000.0,
+        },
+        {
+            "name": "2 travelers - 3 days",
+            "travelers": 2,
+            "days": 3,
+            "budget": 30000.0,
+        },
+        {
+            "name": "2 travelers - 5 days",
+            "travelers": 2,
+            "days": 5,
+            "budget": 30000.0,
+        },
+        {
+            "name": "Tight budget",
+            "travelers": 2,
+            "days": 2,
+            "budget": 10000.0,
+        },
+    ]
+
+    # ------------------------------------------------------------------------
+    # Create shared services
     # ------------------------------------------------------------------------
 
     print()
-    print(
-        "Generating recommendations..."
-    )
+    print("Initializing SmartTrip components...")
 
     ranker = RecommendationRanker()
 
-    ranked = ranker.rank(
-        interests=test_interests,
-        destination=destination,
-        season=season,
-        user_latitude=user_latitude,
-        user_longitude=user_longitude,
-        max_distance_km=max_distance_km,
-        preferred_duration_hours=preferred_duration_hours,
-        top_k=top_k,
-    )
-
-    print(
-        f"Candidates received: "
-        f"{len(ranked)}"
-    )
-
-    # ------------------------------------------------------------------------
-    # Greedy schedule.
-    # ------------------------------------------------------------------------
-
     scheduler = GreedyScheduler()
-
-    itinerary = scheduler.schedule(
-        ranked_attractions=ranked,
-        number_of_days=number_of_days,
-        start_latitude=user_latitude,
-        start_longitude=user_longitude,
-    )
-
-    # ------------------------------------------------------------------------
-    # Itinerary GA.
-    # ------------------------------------------------------------------------
-
-    print()
-    print(
-        "Optimizing itinerary..."
-    )
 
     itinerary_ga = ItineraryGA(
         population_size=40,
@@ -1661,70 +2227,665 @@ if __name__ == "__main__":
         random_seed=42,
     )
 
-    itinerary_result = (
-        itinerary_ga.optimize(
-            itinerary=itinerary,
-            requested_interests=test_interests,
-        )
-    )
+    accommodation_service = AccommodationService()
 
-    if not itinerary_result.get(
-        "optimized",
-        False,
+    # ------------------------------------------------------------------------
+    # Validation results
+    # ------------------------------------------------------------------------
+
+    validation_results = []
+
+    # ------------------------------------------------------------------------
+    # Run every test case
+    # ------------------------------------------------------------------------
+
+    for test_number, test_case in enumerate(
+        TEST_CASES,
+        start=1,
     ):
 
-        print(
-            "Itinerary GA failed:"
-        )
+        test_name = test_case["name"]
+        travelers = test_case["travelers"]
+        number_of_days = test_case["days"]
+        user_budget = test_case["budget"]
 
+        print()
+        print("=" * 100)
         print(
-            itinerary_result.get(
-                "reason"
+            f"TEST {test_number}/{len(TEST_CASES)}: "
+            f"{test_name}"
+        )
+        print("=" * 100)
+
+        try:
+
+            # ---------------------------------------------------------------
+            # Nights
+            # ---------------------------------------------------------------
+
+            nights = max(
+                1,
+                number_of_days - 1,
             )
-        )
 
-        sys.exit(1)
+            print()
+            print("INPUT")
+            print("-" * 80)
+            print(
+                f"Travelers          : {travelers}"
+            )
+            print(
+                f"Trip days          : {number_of_days}"
+            )
+            print(
+                f"Expected nights    : {nights}"
+            )
+            print(
+                f"User budget        : NPR {user_budget:,.2f}"
+            )
 
-    optimized_itinerary = (
-        itinerary_result[
-            "itinerary"
-        ]
+            # ---------------------------------------------------------------
+            # Recommendation
+            # ---------------------------------------------------------------
+
+            ranked = ranker.rank(
+                interests=test_interests,
+                destination=destination,
+                season=season,
+                user_latitude=user_latitude,
+                user_longitude=user_longitude,
+                max_distance_km=max_distance_km,
+                preferred_duration_hours=preferred_duration_hours,
+                top_k=top_k,
+            )
+
+            print()
+            print(
+                f"Recommendations    : {len(ranked)}"
+            )
+
+            if not ranked:
+
+                raise RuntimeError(
+                    "No recommendations returned."
+                )
+
+            # ---------------------------------------------------------------
+            # Greedy itinerary
+            # ---------------------------------------------------------------
+
+            itinerary = scheduler.schedule(
+                ranked_attractions=ranked,
+                number_of_days=number_of_days,
+                start_latitude=user_latitude,
+                start_longitude=user_longitude,
+            )
+
+            # ---------------------------------------------------------------
+            # Itinerary GA
+            # ---------------------------------------------------------------
+
+            itinerary_result = (
+                itinerary_ga.optimize(
+                    itinerary=itinerary,
+                    requested_interests=test_interests,
+                )
+            )
+
+            if not itinerary_result.get(
+                "optimized",
+                False,
+            ):
+
+                raise RuntimeError(
+                    "Itinerary GA failed: "
+                    + str(
+                        itinerary_result.get(
+                            "reason",
+                            "Unknown reason",
+                        )
+                    )
+                )
+
+            optimized_itinerary = (
+                itinerary_result[
+                    "itinerary"
+                ]
+            )
+
+            # ---------------------------------------------------------------
+            # Real accommodation
+            # ---------------------------------------------------------------
+
+            accommodation_results = (
+                accommodation_service.recommend(
+                    destination=destination,
+                    latitude=user_latitude,
+                    longitude=user_longitude,
+                    travelers=travelers,
+                    nights=nights,
+                    max_price_npr=hotel_max_price_per_night,
+                    top_k=1,
+                    max_distance_km=max_distance_km,
+                )
+            )
+
+            if not accommodation_results:
+
+                raise RuntimeError(
+                    "No suitable accommodation found."
+                )
+
+            accommodation_result = (
+                accommodation_results[0]
+            )
+
+            # ---------------------------------------------------------------
+            # Extract accommodation fields
+            # ---------------------------------------------------------------
+
+            hotel_name = (
+                accommodation_result.get(
+                    "hotel_name",
+                    "Unknown",
+                )
+            )
+
+            room_name = (
+                accommodation_result.get(
+                    "room_name",
+                    "Unknown",
+                )
+            )
+
+            capacity = safe_float(
+                accommodation_result.get(
+                    "capacity_per_room",
+                    accommodation_result.get(
+                        "capacity",
+                        0,
+                    ),
+                ),
+                0.0,
+            )
+
+            actual_rooms = int(
+                safe_float(
+                    accommodation_result.get(
+                        "rooms",
+                        1,
+                    ),
+                    1.0,
+                )
+            )
+
+            price_per_night = safe_float(
+                accommodation_result.get(
+                    "price_per_night_npr",
+                    accommodation_result.get(
+                        "nightly_cost_npr",
+                        0.0,
+                    ),
+                ),
+                0.0,
+            )
+
+            actual_accommodation = safe_float(
+                accommodation_result.get(
+                    "total_cost_npr",
+                    accommodation_result.get(
+                        "total_cost",
+                        accommodation_result.get(
+                            "total",
+                            0.0,
+                        ),
+                    ),
+                ),
+                0.0,
+            )
+
+            price_source = (
+                accommodation_result.get(
+                    "price_source",
+                    "Unknown",
+                )
+            )
+
+            # ---------------------------------------------------------------
+            # Expected room calculation
+            # ---------------------------------------------------------------
+
+            if capacity > 0:
+
+                expected_rooms = int(
+                    math.ceil(
+                        travelers / capacity
+                    )
+                )
+
+            else:
+
+                expected_rooms = actual_rooms
+
+            # ---------------------------------------------------------------
+            # Expected accommodation calculation
+            # ---------------------------------------------------------------
+
+            expected_accommodation = (
+                price_per_night
+                * actual_rooms
+                * nights
+            )
+
+            accommodation_calculation_ok = (
+                abs(
+                    actual_accommodation
+                    - expected_accommodation
+                )
+                < 0.01
+            )
+
+            room_calculation_ok = (
+                capacity <= 0
+                or actual_rooms >= expected_rooms
+            )
+
+            nights_ok = (
+                accommodation_result.get(
+                    "nights",
+                    nights,
+                )
+                == nights
+            )
+
+            # ---------------------------------------------------------------
+            # Print accommodation result
+            # ---------------------------------------------------------------
+
+            print()
+            print("REAL ACCOMMODATION")
+            print("-" * 80)
+
+            print(
+                f"Hotel              : {hotel_name}"
+            )
+
+            print(
+                f"Room               : {room_name}"
+            )
+
+            print(
+                f"Capacity/room      : "
+                f"{int(capacity) if capacity.is_integer() else capacity}"
+            )
+
+            print(
+                f"Travelers          : {travelers}"
+            )
+
+            print(
+                f"Rooms              : {actual_rooms}"
+            )
+
+            print(
+                f"Expected rooms     : {expected_rooms}"
+            )
+
+            print(
+                f"Nights             : {nights}"
+            )
+
+            print(
+                f"Price/night        : "
+                f"NPR {price_per_night:,.2f}"
+            )
+
+            print(
+                f"Expected total     : "
+                f"NPR {expected_accommodation:,.2f}"
+            )
+
+            print(
+                f"Actual total       : "
+                f"NPR {actual_accommodation:,.2f}"
+            )
+
+            print(
+                f"Price source       : {price_source}"
+            )
+
+            # ---------------------------------------------------------------
+            # Budget GA
+            # ---------------------------------------------------------------
+
+            budget_ga = BudgetGA(
+                population_size=40,
+                generations=80,
+                mutation_rate=0.15,
+                crossover_rate=0.85,
+                elite_size=4,
+                random_seed=42,
+            )
+
+            budget_result = budget_ga.optimize(
+                itinerary=optimized_itinerary,
+                user_budget=user_budget,
+                travelers=travelers,
+                rooms=actual_rooms,
+                accommodation_result=(
+                    accommodation_result
+                ),
+            )
+
+            # ---------------------------------------------------------------
+            # Extract optimized budget
+            # ---------------------------------------------------------------
+
+            optimized_budget = (
+                budget_result.get(
+                    "optimized_budget",
+                    {},
+                )
+            )
+
+            optimized_accommodation = safe_float(
+                optimized_budget.get(
+                    "accommodation",
+                    0.0,
+                ),
+                0.0,
+            )
+
+            optimized_total = safe_float(
+                optimized_budget.get(
+                    "total",
+                    0.0,
+                ),
+                0.0,
+            )
+
+            remaining_budget = safe_float(
+                budget_result.get(
+                    "remaining_budget",
+                    user_budget - optimized_total,
+                ),
+                0.0,
+            )
+
+            within_budget = (
+                optimized_total
+                <= user_budget + 0.01
+            )
+
+            accommodation_fixed = (
+                abs(
+                    optimized_accommodation
+                    - actual_accommodation
+                )
+                < 0.01
+            )
+
+            # ---------------------------------------------------------------
+            # Final test checks
+            # ---------------------------------------------------------------
+
+            checks = {
+                "recommendations": len(ranked) > 0,
+                "itinerary_ga": itinerary_result.get(
+                    "optimized",
+                    False,
+                ),
+                "room_calculation": room_calculation_ok,
+                "nights_calculation": nights_ok,
+                "accommodation_math": accommodation_calculation_ok,
+                "accommodation_fixed": accommodation_fixed,
+                "within_budget": within_budget,
+            }
+
+            test_passed = all(
+                checks.values()
+            )
+
+            # ---------------------------------------------------------------
+            # Print GA result
+            # ---------------------------------------------------------------
+
+            print()
+            print("BUDGET GA RESULT")
+            print("-" * 80)
+
+            print(
+                f"Accommodation      : "
+                f"NPR {optimized_accommodation:,.2f}"
+            )
+
+            print(
+                f"Food               : "
+                f"NPR {safe_float(
+                    optimized_budget.get(
+                        'food',
+                        0.0,
+                    ),
+                    0.0,
+                ):,.2f}"
+            )
+
+            print(
+                f"Transport          : "
+                f"NPR {safe_float(
+                    optimized_budget.get(
+                        'transport',
+                        0.0,
+                    ),
+                    0.0,
+                ):,.2f}"
+            )
+
+            print(
+                f"Attractions        : "
+                f"NPR {safe_float(
+                    optimized_budget.get(
+                        'attractions',
+                        0.0,
+                    ),
+                    0.0,
+                ):,.2f}"
+            )
+
+            print(
+                f"Miscellaneous      : "
+                f"NPR {safe_float(
+                    optimized_budget.get(
+                        'miscellaneous',
+                        0.0,
+                    ),
+                    0.0,
+                ):,.2f}"
+            )
+
+            print(
+                f"Total              : "
+                f"NPR {optimized_total:,.2f}"
+            )
+
+            print(
+                f"User budget        : "
+                f"NPR {user_budget:,.2f}"
+            )
+
+            print(
+                f"Remaining          : "
+                f"NPR {remaining_budget:,.2f}"
+            )
+
+            print(
+                f"Within budget      : "
+                f"{within_budget}"
+            )
+
+            # ---------------------------------------------------------------
+            # Print checks
+            # ---------------------------------------------------------------
+
+            print()
+            print("VALIDATION CHECKS")
+            print("-" * 80)
+
+            for check_name, passed in checks.items():
+
+                status = (
+                    "PASS"
+                    if passed
+                    else "FAIL"
+                )
+
+                print(
+                    f"{check_name:<25}: "
+                    f"{status}"
+                )
+
+            # ---------------------------------------------------------------
+            # Save result
+            # ---------------------------------------------------------------
+
+            validation_results.append(
+                {
+                    "test": test_name,
+                    "travelers": travelers,
+                    "days": number_of_days,
+                    "nights": nights,
+                    "hotel": hotel_name,
+                    "room": room_name,
+                    "capacity": capacity,
+                    "rooms": actual_rooms,
+                    "price_per_night": price_per_night,
+                    "accommodation": actual_accommodation,
+                    "budget": user_budget,
+                    "optimized_total": optimized_total,
+                    "remaining": remaining_budget,
+                    "passed": test_passed,
+                }
+            )
+
+            print()
+            print(
+                "TEST STATUS       : "
+                + (
+                    "PASS"
+                    if test_passed
+                    else "FAIL"
+                )
+            )
+
+        except Exception as exc:
+
+            print()
+            print(
+                "TEST STATUS       : FAIL"
+            )
+
+            print(
+                f"ERROR             : {exc}"
+            )
+
+            validation_results.append(
+                {
+                    "test": test_name,
+                    "travelers": travelers,
+                    "days": number_of_days,
+                    "nights": max(
+                        1,
+                        number_of_days - 1,
+                    ),
+                    "hotel": "ERROR",
+                    "room": "ERROR",
+                    "capacity": 0,
+                    "rooms": 0,
+                    "price_per_night": 0,
+                    "accommodation": 0,
+                    "budget": user_budget,
+                    "optimized_total": 0,
+                    "remaining": 0,
+                    "passed": False,
+                }
+            )
+
+    # =========================================================================
+    # FINAL VALIDATION SUMMARY
+    # =========================================================================
+
+    print()
+    print()
+    print("=" * 100)
+    print("BUDGET GA VALIDATION SUMMARY")
+    print("=" * 100)
+
+    print()
+
+    print(
+        f"{'TEST':<30}"
+        f"{'TRAVELERS':>10}"
+        f"{'DAYS':>8}"
+        f"{'NIGHTS':>9}"
+        f"{'ROOMS':>8}"
+        f"{'ACCOMMODATION':>18}"
+        f"{'TOTAL':>16}"
+        f"{'STATUS':>10}"
     )
 
-    # ------------------------------------------------------------------------
-    # Budget GA.
-    # ------------------------------------------------------------------------
+    print("-" * 100)
+
+    passed_count = 0
+    failed_count = 0
+
+    for result in validation_results:
+
+        if result["passed"]:
+            passed_count += 1
+            status = "PASS"
+        else:
+            failed_count += 1
+            status = "FAIL"
+
+        print(
+            f"{result['test']:<30}"
+            f"{result['travelers']:>10}"
+            f"{result['days']:>8}"
+            f"{result['nights']:>9}"
+            f"{result['rooms']:>8}"
+            f"{result['accommodation']:>18,.2f}"
+            f"{result['optimized_total']:>16,.2f}"
+            f"{status:>10}"
+        )
+
+    print("-" * 100)
 
     print()
     print(
-        "Running budget genetic algorithm..."
+        f"Passed tests : {passed_count}"
     )
 
-    budget_ga = BudgetGA(
-        population_size=40,
-        generations=80,
-        mutation_rate=0.15,
-        crossover_rate=0.85,
-        elite_size=4,
-        random_seed=42,
+    print(
+        f"Failed tests : {failed_count}"
     )
 
-    budget_result = budget_ga.optimize(
-        itinerary=optimized_itinerary,
-        user_budget=user_budget,
-        travelers=travelers,
-        rooms=rooms,
-    )
-
-    # ------------------------------------------------------------------------
-    # Result.
-    # ------------------------------------------------------------------------
-
-    budget_ga.print_result(
-        budget_result
+    print(
+        f"Total tests  : {len(validation_results)}"
     )
 
     print()
-    print("=" * 80)
-    print("BUDGET GA COMPLETE")
-    print("=" * 80)
+
+    if failed_count == 0:
+
+        print(
+            "RESULT: ALL BUDGET GA VALIDATION TESTS PASSED"
+        )
+
+    else:
+
+        print(
+            "RESULT: SOME BUDGET GA VALIDATION TESTS FAILED"
+        )
+
+    print()
+    print("=" * 100)

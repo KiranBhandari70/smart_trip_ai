@@ -53,7 +53,6 @@ def normalize_text(value):
         return ""
 
     value = str(value).strip().lower()
-
     value = re.sub(r"[^a-z0-9\s\-]", " ", value)
     value = re.sub(r"\s+", " ", value)
 
@@ -61,16 +60,6 @@ def normalize_text(value):
 
 
 def parse_list(value):
-    """
-    Converts scraped list fields such as:
-
-        "['Free WiFi', 'Parking']"
-
-    into:
-
-        ['free wifi', 'parking']
-    """
-
     if pd.isna(value):
         return []
 
@@ -99,7 +88,6 @@ def parse_list(value):
     except (ValueError, SyntaxError):
         pass
 
-    # Fallback for comma-separated scraped data
     parts = re.split(r",|\|", value)
 
     return [
@@ -115,10 +103,6 @@ def haversine_distance_km(
     lat2,
     lon2
 ):
-    """
-    Haversine distance between two geographic coordinates.
-    """
-
     if any(
         pd.isna(x)
         for x in [lat1, lon1, lat2, lon2]
@@ -178,8 +162,6 @@ class AccommodationKNN:
 
         self._prepare_data()
 
-        self.feature_columns = []
-
         self.feature_matrix = (
             self._build_features()
         )
@@ -196,7 +178,7 @@ class AccommodationKNN:
             metric="cosine",
             algorithm="brute",
             n_neighbors=min(
-                50,
+                100,
                 len(self.hotels)
             )
         )
@@ -222,7 +204,7 @@ class AccommodationKNN:
         ]
 
         # ----------------------------------------------------
-        # Normalize hotel IDs
+        # IDs
         # ----------------------------------------------------
 
         self.hotels["hotel_id"] = (
@@ -237,26 +219,32 @@ class AccommodationKNN:
             .str.strip()
         )
 
+        self.rooms["room_id"] = (
+            self.rooms["room_id"]
+            .astype(str)
+            .str.strip()
+        )
+
         # ----------------------------------------------------
-        # Numeric fields
+        # Numeric hotel fields
         # ----------------------------------------------------
 
-        numeric_hotel_columns = [
+        for column in [
             "latitude",
             "longitude",
             "star_rating",
             "review_rating",
             "review_count"
-        ]
+        ]:
 
-        for column in numeric_hotel_columns:
+            self.hotels[column] = pd.to_numeric(
+                self.hotels[column],
+                errors="coerce"
+            )
 
-            if column in self.hotels.columns:
-
-                self.hotels[column] = pd.to_numeric(
-                    self.hotels[column],
-                    errors="coerce"
-                )
+        # ----------------------------------------------------
+        # Numeric room fields
+        # ----------------------------------------------------
 
         self.rooms["price_npr"] = pd.to_numeric(
             self.rooms["price_npr"],
@@ -274,7 +262,7 @@ class AccommodationKNN:
         )
 
         # ----------------------------------------------------
-        # Normalize categorical fields
+        # Text
         # ----------------------------------------------------
 
         for column in [
@@ -285,13 +273,11 @@ class AccommodationKNN:
             "description"
         ]:
 
-            if column in self.hotels.columns:
-
-                self.hotels[column] = (
-                    self.hotels[column]
-                    .fillna("")
-                    .astype(str)
-                )
+            self.hotels[column] = (
+                self.hotels[column]
+                .fillna("")
+                .astype(str)
+            )
 
         for column in [
             "room_name",
@@ -299,13 +285,11 @@ class AccommodationKNN:
             "view"
         ]:
 
-            if column in self.rooms.columns:
-
-                self.rooms[column] = (
-                    self.rooms[column]
-                    .fillna("")
-                    .astype(str)
-                )
+            self.rooms[column] = (
+                self.rooms[column]
+                .fillna("")
+                .astype(str)
+            )
 
         # ----------------------------------------------------
         # Availability
@@ -320,56 +304,52 @@ class AccommodationKNN:
         )
 
         # ----------------------------------------------------
-        # Price validity
-        #
-        # 0 is NOT treated as a free room.
-        # It means that a usable price was not supplied.
-        # ----------------------------------------------------
-
-        self.rooms["price_valid"] = (
-            (self.rooms["price_npr"] > 0)
-            &
-            self.rooms["price_npr"].notna()
-        )
-
-        self.rooms["available"] = (
-            self.rooms["availability"]
-            == "active"
-        )
-
-        # ----------------------------------------------------
-        # Valid room records
-        # ----------------------------------------------------
-
-        self.valid_rooms = self.rooms[
-            self.rooms["price_valid"]
-            &
-            self.rooms["available"]
-            &
-            (self.rooms["capacity"] > 0)
-        ].copy()
-
-        # ----------------------------------------------------
-        # Normalize currencies
+        # Currency normalization
         # ----------------------------------------------------
 
         self.rooms["currency"] = (
             self.rooms["currency"]
-            .fillna("NPR")
+            .fillna("")
             .astype(str)
             .str.upper()
             .str.strip()
-        )
-
-        self.rooms["currency"] = (
-            self.rooms["currency"]
             .replace({
                 "RS": "NPR"
             })
         )
 
         # ----------------------------------------------------
-        # Merge room-level information to hotels
+        # Valid room
+        #
+        # Price 0 is NOT considered free.
+        # ----------------------------------------------------
+
+        self.rooms["price_valid"] = (
+            (self.rooms["price_npr"] > 0)
+            &
+            self.rooms["price_npr"].notna()
+            &
+            self.rooms["currency"].eq("NPR")
+        )
+
+        self.rooms["available"] = (
+            self.rooms["availability"] == "active"
+        )
+
+        self.rooms["capacity_valid"] = (
+            self.rooms["capacity"] > 0
+        )
+
+        self.valid_rooms = self.rooms[
+            self.rooms["price_valid"]
+            &
+            self.rooms["available"]
+            &
+            self.rooms["capacity_valid"]
+        ].copy()
+
+        # ----------------------------------------------------
+        # Room statistics per hotel
         # ----------------------------------------------------
 
         self.hotel_room_summary = (
@@ -406,23 +386,46 @@ class AccommodationKNN:
             how="left"
         )
 
-        self.hotels[
-            [
-                "min_price_npr",
-                "median_price_npr",
-                "max_price_npr",
-                "room_count",
-                "max_capacity"
-            ]
-        ] = self.hotels[
-            [
-                "min_price_npr",
-                "median_price_npr",
-                "max_price_npr",
-                "room_count",
-                "max_capacity"
-            ]
-        ].fillna(0)
+        for column in [
+            "min_price_npr",
+            "median_price_npr",
+            "max_price_npr",
+            "room_count",
+            "max_capacity"
+        ]:
+
+            self.hotels[column] = (
+                self.hotels[column]
+                .fillna(0)
+            )
+
+        # ----------------------------------------------------
+        # Dataset price statistics
+        #
+        # Used only for normalization.
+        # Original room prices are never modified.
+        # ----------------------------------------------------
+
+        valid_prices = (
+            self.valid_rooms["price_npr"]
+            .dropna()
+        )
+
+        self.price_median = float(
+            valid_prices.median()
+        )
+
+        self.price_q25 = float(
+            valid_prices.quantile(0.25)
+        )
+
+        self.price_q75 = float(
+            valid_prices.quantile(0.75)
+        )
+
+        self.price_max = float(
+            valid_prices.max()
+        )
 
     # ========================================================
     # FEATURE ENGINEERING
@@ -435,7 +438,7 @@ class AccommodationKNN:
         )
 
         # ----------------------------------------------------
-        # Geographic features
+        # Geographic coordinates
         # ----------------------------------------------------
 
         features["latitude"] = (
@@ -454,8 +457,6 @@ class AccommodationKNN:
 
         # ----------------------------------------------------
         # Star rating
-        #
-        # Missing values use dataset median rather than 0.
         # ----------------------------------------------------
 
         features["star_rating"] = (
@@ -478,9 +479,6 @@ class AccommodationKNN:
 
         # ----------------------------------------------------
         # Review count
-        #
-        # Log transformation prevents large counts from
-        # dominating the feature space.
         # ----------------------------------------------------
 
         features["review_count"] = np.log1p(
@@ -489,7 +487,7 @@ class AccommodationKNN:
         )
 
         # ----------------------------------------------------
-        # Actual room-price statistics
+        # Real room-price features
         # ----------------------------------------------------
 
         features["min_price_npr"] = (
@@ -510,7 +508,6 @@ class AccommodationKNN:
 
         city_values = (
             self.hotels["city"]
-            .fillna("")
             .map(normalize_text)
         )
 
@@ -567,7 +564,159 @@ class AccommodationKNN:
         return features.astype(float)
 
     # ========================================================
-    # DESTINATION MATCH
+    # QUERY VECTOR
+    # ========================================================
+
+    def _build_query_vector(
+        self,
+        destination=None,
+        latitude=None,
+        longitude=None,
+        travelers=1,
+        max_price_npr=None,
+        preferred_star_rating=None
+    ):
+        """
+        Build a personalized query vector.
+
+        The query is constructed using the user's actual
+        accommodation requirements rather than the median hotel.
+        """
+
+        query = pd.Series(
+            0.0,
+            index=self.feature_matrix.columns
+        )
+
+        # ----------------------------------------------------
+        # Location
+        # ----------------------------------------------------
+
+        if latitude is None:
+            latitude = float(
+                self.hotels["latitude"].median()
+            )
+
+        if longitude is None:
+            longitude = float(
+                self.hotels["longitude"].median()
+            )
+
+        query["latitude"] = float(
+            latitude
+        )
+
+        query["longitude"] = float(
+            longitude
+        )
+
+        # ----------------------------------------------------
+        # Capacity
+        # ----------------------------------------------------
+
+        query["max_capacity"] = float(
+            travelers
+        )
+
+        # ----------------------------------------------------
+        # Price preference
+        #
+        # Actual price remains untouched.
+        # This value only represents the user's desired
+        # maximum nightly price in the ML query.
+        # ----------------------------------------------------
+
+        if max_price_npr is not None:
+
+            query["min_price_npr"] = float(
+                max_price_npr
+            )
+
+            query["median_price_npr"] = float(
+                max_price_npr
+            )
+
+        else:
+
+            query["min_price_npr"] = (
+                self.price_median
+            )
+
+            query["median_price_npr"] = (
+                self.price_median
+            )
+
+        # ----------------------------------------------------
+        # Star preference
+        # ----------------------------------------------------
+
+        if preferred_star_rating is not None:
+
+            query["star_rating"] = float(
+                preferred_star_rating
+            )
+
+        else:
+
+            query["star_rating"] = float(
+                self.hotels["star_rating"].median()
+            )
+
+        # ----------------------------------------------------
+        # Review rating
+        #
+        # No user preference supplied, so use dataset median.
+        # ----------------------------------------------------
+
+        query["review_rating"] = float(
+            self.hotels["review_rating"].median()
+        )
+
+        query["review_count"] = 0.0
+
+        # ----------------------------------------------------
+        # Destination/city
+        # ----------------------------------------------------
+
+        if destination:
+
+            destination_normalized = (
+                normalize_text(destination)
+            )
+
+            city_column = (
+                f"city_{destination_normalized}"
+            )
+
+            if city_column in query.index:
+                query[city_column] = 1.0
+
+            else:
+                # Partial city matching
+                for column in query.index:
+
+                    if not column.startswith(
+                        "city_"
+                    ):
+                        continue
+
+                    city_name = (
+                        column[5:]
+                    )
+
+                    if (
+                        destination_normalized
+                        in city_name
+                        or
+                        city_name
+                        in destination_normalized
+                    ):
+                        query[column] = 1.0
+
+        return query
+
+    # ========================================================
+    # DESTINATION SCORE
     # ========================================================
 
     def _destination_match(
@@ -577,7 +726,7 @@ class AccommodationKNN:
     ):
 
         if not destination:
-            return 0.0
+            return 0.5
 
         requested = normalize_text(
             destination
@@ -610,85 +759,7 @@ class AccommodationKNN:
         return 0.0
 
     # ========================================================
-    # PRICE MATCH
-    # ========================================================
-
-    def _price_match(
-        self,
-        hotel,
-        max_price_npr
-    ):
-
-        actual_price = float(
-            hotel.get(
-                "min_price_npr",
-                0
-            )
-        )
-
-        if actual_price <= 0:
-            return 0.0
-
-        if max_price_npr is None:
-            return 1.0
-
-        max_price_npr = float(
-            max_price_npr
-        )
-
-        if max_price_npr <= 0:
-            return 1.0
-
-        if actual_price <= max_price_npr:
-            return 1.0
-
-        # Gradual penalty rather than arbitrary rejection.
-        ratio = (
-            max_price_npr
-            / actual_price
-        )
-
-        return float(
-            max(
-                0.0,
-                min(1.0, ratio)
-            )
-        )
-
-    # ========================================================
-    # CAPACITY MATCH
-    # ========================================================
-
-    def _capacity_match(
-        self,
-        hotel,
-        required_capacity
-    ):
-
-        if not required_capacity:
-            return 1.0
-
-        max_capacity = float(
-            hotel.get(
-                "max_capacity",
-                0
-            )
-        )
-
-        if max_capacity <= 0:
-            return 0.0
-
-        required_capacity = float(
-            required_capacity
-        )
-
-        if max_capacity >= required_capacity:
-            return 1.0
-
-        return max_capacity / required_capacity
-
-    # ========================================================
-    # LOCATION MATCH
+    # LOCATION SCORE
     # ========================================================
 
     def _location_score(
@@ -696,7 +767,7 @@ class AccommodationKNN:
         hotel,
         latitude,
         longitude,
-        max_distance_km=50
+        max_distance_km
     ):
 
         if (
@@ -708,8 +779,8 @@ class AccommodationKNN:
         distance = haversine_distance_km(
             latitude,
             longitude,
-            hotel.get("latitude"),
-            hotel.get("longitude")
+            hotel["latitude"],
+            hotel["longitude"]
         )
 
         if pd.isna(distance):
@@ -726,10 +797,143 @@ class AccommodationKNN:
             )
         )
 
-        return float(score), distance
+        return float(score), float(
+            distance
+        )
 
     # ========================================================
-    # KNN RECOMMENDATION
+    # CAPACITY SCORE
+    # ========================================================
+
+    def _capacity_score(
+        self,
+        capacity,
+        travelers
+    ):
+
+        if travelers <= 0:
+            return 0.0
+
+        if capacity >= travelers:
+            return 1.0
+
+        if capacity <= 0:
+            return 0.0
+
+        return float(
+            capacity / travelers
+        )
+
+    # ========================================================
+    # PRICE SCORE
+    # ========================================================
+
+    def _price_score(
+        self,
+        price,
+        max_price_npr
+    ):
+
+        if (
+            price is None
+            or pd.isna(price)
+            or price <= 0
+        ):
+            return 0.0
+
+        if (
+            max_price_npr is None
+            or max_price_npr <= 0
+        ):
+            return 1.0
+
+        # Within requested budget.
+        if price <= max_price_npr:
+            return 1.0
+
+        # Over budget:
+        # progressively reduce score.
+        ratio = (
+            max_price_npr
+            / price
+        )
+
+        return float(
+            max(
+                0.0,
+                min(1.0, ratio)
+            )
+        )
+
+    # ========================================================
+    # SELECT ACTUAL ROOM
+    # ========================================================
+
+    def _select_room(
+        self,
+        hotel_id,
+        travelers,
+        max_price_npr=None
+    ):
+
+        rooms = self.valid_rooms[
+            self.valid_rooms["hotel_id"]
+            == str(hotel_id)
+        ].copy()
+
+        if rooms.empty:
+            return None
+
+        # ----------------------------------------------------
+        # Capacity filter
+        # ----------------------------------------------------
+
+        suitable = rooms[
+            rooms["capacity"] >= travelers
+        ].copy()
+
+        if suitable.empty:
+            # If no room directly satisfies capacity,
+            # retain available rooms and let capacity score
+            # penalize them.
+            suitable = rooms.copy()
+
+        # ----------------------------------------------------
+        # Prefer rooms within the requested budget.
+        # ----------------------------------------------------
+
+        if (
+            max_price_npr is not None
+            and max_price_npr > 0
+        ):
+
+            within_budget = suitable[
+                suitable["price_npr"]
+                <= max_price_npr
+            ].copy()
+
+            if not within_budget.empty:
+                suitable = within_budget
+
+        # ----------------------------------------------------
+        # Select the cheapest suitable actual room.
+        # ----------------------------------------------------
+
+        suitable = suitable.sort_values(
+            [
+                "price_npr",
+                "capacity"
+            ],
+            ascending=[
+                True,
+                True
+            ]
+        )
+
+        return suitable.iloc[0].to_dict()
+
+    # ========================================================
+    # RECOMMEND
     # ========================================================
 
     def recommend(
@@ -739,34 +943,54 @@ class AccommodationKNN:
         longitude=None,
         travelers=1,
         max_price_npr=None,
-        required_capacity=None,
+        preferred_star_rating=None,
         top_k=10,
         max_distance_km=50
     ):
 
-        if required_capacity is None:
-            required_capacity = travelers
-
         # ----------------------------------------------------
-        # Query vector
+        # Build personalized query
         # ----------------------------------------------------
 
-        query = self.feature_matrix.median(
-            axis=0
-        ).to_frame().T
+        query = self._build_query_vector(
+            destination=destination,
+            latitude=latitude,
+            longitude=longitude,
+            travelers=travelers,
+            max_price_npr=max_price_npr,
+            preferred_star_rating=preferred_star_rating
+        )
 
         # ----------------------------------------------------
-        # Find nearest hotels
+        # Align query exactly with training features
+        # ----------------------------------------------------
+
+        query = query[
+            self.feature_matrix.columns
+        ]
+
+        # ----------------------------------------------------
+        # Scale query using fitted scaler
+        # ----------------------------------------------------
+
+        query_scaled = (
+            self.scaler.transform(
+                query.to_frame().T
+            )
+        )
+
+        # ----------------------------------------------------
+        # KNN candidate search
         # ----------------------------------------------------
 
         candidate_count = min(
-            max(top_k * 5, 50),
+            max(top_k * 10, 100),
             len(self.hotels)
         )
 
         distances, indices = (
             self.knn.kneighbors(
-                self.scaler.transform(query),
+                query_scaled,
                 n_neighbors=candidate_count
             )
         )
@@ -774,7 +998,7 @@ class AccommodationKNN:
         results = []
 
         # ----------------------------------------------------
-        # Score candidates
+        # Process candidates
         # ----------------------------------------------------
 
         for knn_distance, index in zip(
@@ -785,6 +1009,23 @@ class AccommodationKNN:
             hotel = self.hotels.iloc[
                 index
             ]
+
+            # ------------------------------------------------
+            # Actual room from Yatra
+            # ------------------------------------------------
+
+            room = self._select_room(
+                hotel_id=hotel["hotel_id"],
+                travelers=travelers,
+                max_price_npr=max_price_npr
+            )
+
+            if room is None:
+                continue
+
+            # ------------------------------------------------
+            # Scores
+            # ------------------------------------------------
 
             destination_score = (
                 self._destination_match(
@@ -803,26 +1044,31 @@ class AccommodationKNN:
             )
 
             capacity_score = (
-                self._capacity_match(
-                    hotel,
-                    required_capacity
+                self._capacity_score(
+                    room["capacity"],
+                    travelers
                 )
             )
 
             price_score = (
-                self._price_match(
-                    hotel,
+                self._price_score(
+                    room["price_npr"],
                     max_price_npr
                 )
             )
 
-            # Cosine distance → similarity
-            knn_similarity = (
+            knn_similarity = max(
+                0.0,
                 1.0 - float(knn_distance)
             )
 
             # ------------------------------------------------
-            # Weighted accommodation score
+            # Final ranking
+            # ------------------------------------------------
+            #
+            # KNN = candidate similarity
+            # Explicit scores = user constraints
+            #
             # ------------------------------------------------
 
             final_score = (
@@ -834,21 +1080,8 @@ class AccommodationKNN:
                 +
                 0.15 * price_score
                 +
-                0.15 * max(
-                    0.0,
-                    knn_similarity
-                )
+                0.15 * knn_similarity
             )
-
-            # ------------------------------------------------
-            # Skip hotels with no usable rooms
-            # ------------------------------------------------
-
-            if (
-                hotel["min_price_npr"] <= 0
-                or hotel["room_count"] <= 0
-            ):
-                continue
 
             results.append(
                 {
@@ -879,20 +1112,49 @@ class AccommodationKNN:
                     "longitude":
                         hotel["longitude"],
 
-                    "min_price_npr":
-                        hotel["min_price_npr"],
+                    # ------------------------------
+                    # Actual selected room
+                    # ------------------------------
 
-                    "median_price_npr":
-                        hotel["median_price_npr"],
+                    "room_id":
+                        room["room_id"],
 
-                    "max_price_npr":
-                        hotel["max_price_npr"],
+                    "room_name":
+                        room["room_name"],
 
-                    "room_count":
-                        hotel["room_count"],
+                    "bed_type":
+                        room["bed_type"],
 
-                    "max_capacity":
-                        hotel["max_capacity"],
+                    "view":
+                        room["view"],
+
+                    "capacity":
+                        room["capacity"],
+
+                    "actual_price_npr":
+                        room["price_npr"],
+
+                    "currency":
+                        room["currency"],
+
+                    "price_period":
+                        room["price_period"],
+
+                    "availability":
+                        room["availability"],
+
+                    "quantity":
+                        room["quantity"],
+
+                    "amenities":
+                        room["amenities"],
+
+                    "scraped_at":
+                        room["scraped_at"],
+
+                    # ------------------------------
+                    # Scores
+                    # ------------------------------
 
                     "distance_km":
                         distance_km,
@@ -913,20 +1175,38 @@ class AccommodationKNN:
                         price_score,
 
                     "final_score":
-                        final_score
+                        final_score,
+
+                    # ------------------------------
+                    # Price source
+                    # ------------------------------
+
+                    "price_source":
+                        "Yatra For Fun"
                 }
             )
 
         if not results:
             return []
 
+        # ----------------------------------------------------
+        # Final ranking
+        # ----------------------------------------------------
+
         results = sorted(
             results,
             key=lambda x: (
                 x["final_score"],
                 x["destination_score"],
-                x["location_score"],
-                x["price_score"]
+                x["price_score"],
+                x["capacity_score"],
+                -(
+                    x["distance_km"]
+                    if not pd.isna(
+                        x["distance_km"]
+                    )
+                    else 999999
+                )
             ),
             reverse=True
         )
@@ -959,18 +1239,68 @@ if __name__ == "__main__":
         f"{len(model.valid_rooms)}"
     )
 
+    print(
+        f"Price median : "
+        f"NPR {model.price_median:,.0f}"
+    )
+
+    print(
+        f"Price Q25    : "
+        f"NPR {model.price_q25:,.0f}"
+    )
+
+    print(
+        f"Price Q75    : "
+        f"NPR {model.price_q75:,.0f}"
+    )
+
+    # ========================================================
+    # USER ACCOMMODATION REQUEST
+    # ========================================================
+
+    destination = "Kathmandu"
+
+    latitude = 27.7172
+    longitude = 85.3240
+
+    travelers = 2
+
+    max_price_npr = 6000
+
     results = model.recommend(
-        destination="Kathmandu",
-        latitude=27.7172,
-        longitude=85.3240,
-        travelers=2,
-        max_price_npr=6000,
+        destination=destination,
+        latitude=latitude,
+        longitude=longitude,
+        travelers=travelers,
+        max_price_npr=max_price_npr,
         top_k=10,
         max_distance_km=30
     )
 
+    # ========================================================
+    # OUTPUT
+    # ========================================================
+
     print(
-        "\nTOP ACCOMMODATIONS\n"
+        "\n"
+        "USER REQUEST"
+    )
+
+    print(
+        f"Destination : {destination}"
+    )
+
+    print(
+        f"Travelers   : {travelers}"
+    )
+
+    print(
+        f"Max budget  : NPR {max_price_npr:,.0f}/night"
+    )
+
+    print(
+        "\n"
+        "TOP ACCOMMODATIONS\n"
     )
 
     for i, item in enumerate(
@@ -979,14 +1309,45 @@ if __name__ == "__main__":
     ):
 
         print(
-            f"{i}. "
-            f"{item['hotel_name']}"
+            f"{i}. {item['hotel_name']}"
         )
 
         print(
             f"   City: "
             f"{item['city']}"
         )
+
+        print(
+            f"   Room: "
+            f"{item['room_name']}"
+        )
+
+        print(
+            f"   Capacity: "
+            f"{item['capacity']:.0f}"
+        )
+
+        print(
+            f"   Actual Price: "
+            f"NPR {item['actual_price_npr']:,.0f}"
+        )
+
+        print(
+            f"   Price Source: "
+            f"{item['price_source']}"
+        )
+
+        if pd.isna(
+            item["distance_km"]
+        ):
+            print(
+                "   Distance: unavailable"
+            )
+        else:
+            print(
+                f"   Distance: "
+                f"{item['distance_km']:.2f} km"
+            )
 
         print(
             f"   Stars: "
@@ -996,26 +1357,6 @@ if __name__ == "__main__":
         print(
             f"   Review: "
             f"{item['review_rating']}"
-        )
-
-        print(
-            f"   Distance: "
-            f"{item['distance_km']:.2f} km"
-            if not pd.isna(
-                item["distance_km"]
-            )
-            else
-            "   Distance: unavailable"
-        )
-
-        print(
-            f"   Price from: "
-            f"NPR {item['min_price_npr']:,.0f}"
-        )
-
-        print(
-            f"   Capacity: "
-            f"{item['max_capacity']:.0f}"
         )
 
         print(

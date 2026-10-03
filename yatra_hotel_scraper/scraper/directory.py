@@ -6,7 +6,7 @@ from bs4 import BeautifulSoup
 
 
 BASE_URL = "https://yatraforfun.com"
-KATHMANDU_URL = "https://yatraforfun.com/hotels/bhaktapur"
+KATHMANDU_URL = "https://yatraforfun.com/hotels/patan"
 
 HEADERS = {
     "User-Agent": (
@@ -51,7 +51,7 @@ def get_page(url, retries=3, delay=2):
 
 def extract_hotel_urls(html):
     """
-    Extract unique bhaktapur hotel detail URLs.
+    Extract unique patan hotel detail URLs.
     """
 
     soup = BeautifulSoup(html, "lxml")
@@ -62,7 +62,7 @@ def extract_hotel_urls(html):
 
         href = link["href"].strip()
 
-        if "/hotels/bhaktapur/" not in href:
+        if "/hotels/patan/" not in href:
             continue
 
         full_url = urljoin(BASE_URL, href)
@@ -71,9 +71,9 @@ def extract_hotel_urls(html):
         if "/page/" in full_url:
             continue
 
-        # Only collect actual bhaktapur hotel pages.
+        # Only collect actual patan hotel pages.
         if not full_url.startswith(
-            f"{BASE_URL}/hotels/bhaktapur/"
+            f"{BASE_URL}/hotels/patan/"
         ):
             continue
 
@@ -87,7 +87,7 @@ def collect_hotel_urls(
     delay=1
 ):
     """
-    Collect hotel URLs from bhaktapur directory pages.
+    Collect hotel URLs from patan directory pages.
 
     max_pages:
         None = continue until a page contains no hotels.

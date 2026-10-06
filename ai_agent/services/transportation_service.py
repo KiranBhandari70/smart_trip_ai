@@ -289,6 +289,17 @@ class TransportationService:
         items = self._extract_day_items(
             day
         )
+        print("\n[TRANSPORT DEBUG]")
+        print("Day:", day.get("day", "UNKNOWN"))
+        print("Day keys:", list(day.keys()))
+        print("Extracted items:", len(items))
+
+        for i, item in enumerate(items, 1):
+            print(f"  Item {i}:")
+            print(f"    keys = {list(item.keys())}")
+            print(f"    name = {item.get('name') or item.get('attraction_name')}")
+            print(f"    latitude = {item.get('latitude')}")
+            print(f"    longitude = {item.get('longitude')}")
 
         locations = []
 
@@ -297,6 +308,7 @@ class TransportationService:
             location = self._extract_location(
                 item
             )
+            print("    extracted location =", location)
 
             if location is not None:
                 locations.append(
@@ -545,38 +557,31 @@ class TransportationService:
         day: Dict[str, Any],
     ) -> List[Dict[str, Any]]:
         """
-        Extract attraction/activity items from one day.
+        Extract itinerary items from one day.
 
-        Existing itinerary naming variations are supported.
+        Supports all itinerary naming variations used by
+        SmartTrip AI, including schedule/visits.
         """
 
         for key in (
             "attractions",
+            "schedule",
             "items",
             "activities",
             "places",
+            "visits",
             "stops",
         ):
+            value = day.get(key)
 
-            value = day.get(
-                key
-            )
-
-            if isinstance(
-                value,
-                list,
-            ):
+            if isinstance(value, list):
                 return [
                     item
                     for item in value
-                    if isinstance(
-                        item,
-                        dict,
-                    )
+                    if isinstance(item, dict)
                 ]
 
         return []
-
     # ==================================================================
     # LOCATION EXTRACTION
     # ==================================================================
@@ -992,3 +997,4 @@ if __name__ == "__main__":
         )
 
     print("=" * 90)
+

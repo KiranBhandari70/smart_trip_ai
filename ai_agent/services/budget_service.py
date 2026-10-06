@@ -340,6 +340,78 @@ class BudgetService:
         }
 
     # ------------------------------------------------------------
+    # Real transportation result
+    # ------------------------------------------------------------
+
+        # ------------------------------------------------------------
+    # Real transportation result
+    # ------------------------------------------------------------
+
+    def transportation_result_cost(
+        self,
+        transportation: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """
+        Convert TransportationService output into a budget component.
+
+        Transportation price comes directly from the official
+        DoTM passenger fare dataset.
+        """
+
+        if not transportation:
+            return self._unavailable(
+                "Transportation price unavailable"
+            )
+
+        total_fare = transportation.get(
+            "total_fare_npr"
+        )
+
+        if total_fare is None:
+            return self._unavailable(
+                "Transportation fare unavailable"
+            )
+
+        total_fare = float(total_fare)
+
+        if total_fare < 0:
+            return self._unavailable(
+                "Invalid transportation fare"
+            )
+
+        total = (
+            total_fare
+            * self.travelers
+        )
+
+        return {
+            "available": True,
+            "min_npr": total,
+            "expected_npr": total,
+            "max_npr": total,
+            "currency": "NPR",
+            "source": transportation.get(
+                "source_type",
+                "dotm_official_fare",
+            ),
+            "fare_type": transportation.get(
+                "fare_type",
+                "normal",
+            ),
+            "transport_type": transportation.get(
+                "transport_type",
+                "bus",
+            ),
+            "distance_km": transportation.get(
+                "total_distance_km",
+                0.0,
+            ),
+            "legs": transportation.get(
+                "total_legs",
+                0,
+            ),
+        }
+    # ------------------------------------------------------------
     # No price available
     # ------------------------------------------------------------
 

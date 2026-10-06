@@ -99,13 +99,36 @@ class TransportationService:
     # ------------------------------------------------------------------
 
     def best(
-        self,
-        origin: str,
-        destination: str,
+    self,
+    origin: str,
+    destination: str,
     ) -> Optional[dict]:
         """
-        Return the single best transportation option.
+        Return the best transportation option.
+
+        Priority:
+            1. Direct official DoTM route
+            2. Beam Search multi-leg route
+
+        This ensures that an available direct route is always
+        preferred over an indirect route.
         """
+
+        # --------------------------------------------------------------
+        # First: check for a direct official DoTM route
+        # --------------------------------------------------------------
+
+        direct_route = self.direct(
+            origin=origin,
+            destination=destination,
+        )
+
+        if direct_route is not None:
+            return direct_route
+
+        # --------------------------------------------------------------
+        # Fallback: Beam Search for multi-leg route
+        # --------------------------------------------------------------
 
         recommendations = self.recommend(
             origin=origin,
@@ -117,6 +140,7 @@ class TransportationService:
             return None
 
         return recommendations[0]
+
 
     # ------------------------------------------------------------------
     # Direct route

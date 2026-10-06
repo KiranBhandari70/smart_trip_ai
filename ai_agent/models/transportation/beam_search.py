@@ -1,98 +1,88 @@
-"""
-SmartTrip AI - Beam Search Transportation Optimizer
+from dataclasses import dataclass
+from typing import List, Optional
 
-Finds an efficient travel order for itinerary locations using
-Beam Search over the Route Matrix.
-
-Pipeline:
-
-    Itinerary GA
-        ↓
-    Location List
-        ↓
-    Route Matrix
-        ↓
-    Beam Search
-        ↓
-    Optimized Travel Order
-"""
-
-from __future__ import annotations
-
-import os
-import sys
-from typing import Any, Dict, List, Optional, Tuple
+from models.transportation.route_matrix import RouteMatrix
 
 
-# ======================================================================
-# PATH SETUP
-# ======================================================================
+@dataclass
+class TransportLeg:
+    """One official DoTM route used in a journey."""
 
-CURRENT_DIR = os.path.dirname(
-    os.path.abspath(__file__)
-)
-
-PROJECT_ROOT = os.path.abspath(
-    os.path.join(
-        CURRENT_DIR,
-        "..",
-        "..",
-    )
-)
-
-if PROJECT_ROOT not in sys.path:
-    sys.path.insert(
-        0,
-        PROJECT_ROOT,
-    )
+    origin: str
+    destination: str
+    route: str
+    distance_km: float
+    fare_npr: float
+    fare_type: str
+    dotm_route_id: int
 
 
-from models.transportation.route_matrix import (
-    RouteMatrix,
-)
+@dataclass
+class TransportPath:
+    """Complete transportation path."""
 
-
-# ======================================================================
-# DEFAULTS
-# ======================================================================
-
-DEFAULT_BEAM_WIDTH = 5
+    locations: List[str]
+    legs: List[TransportLeg]
+    total_distance_km: float
+    total_fare_npr: float
+    total_legs: int
+    score: float
 
 
 class BeamSearch:
     """
-    Beam Search optimizer for itinerary travel ordering.
+    Beam Search over the official DoTM transportation graph.
 
-    The algorithm searches possible permutations incrementally
-    instead of evaluating every possible permutation.
+    Only routes present in transport.csv are considered.
 
-    Example:
-
-        A -> B -> C -> D
-
-    Beam Search evaluates partial routes such as:
-
-        A -> B
-        A -> C
-        A -> D
-
-    and retains only the best candidates according to beam_width.
+    The search can optimize for:
+        - fare
+        - distance
+        - balanced fare + distance
     """
+
+    VALID_FARE_TYPES = {
+        "old": "old_fare_npr",
+        "normal": "normal_fare_npr",
+        "deluxe": "deluxe_fare_npr",
+        "super_deluxe": "super_deluxe_fare_npr",
+    }
 
     def __init__(
         self,
-        beam_width: int = DEFAULT_BEAM_WIDTH,
         route_matrix: Optional[RouteMatrix] = None,
-    ) -> None:
-
+        beam_width: int = 5,
+        max_legs: int = 4,
+        fare_type: str = "normal",
+        fare_weight: float = 0.6,
+        distance_weight: float = 0.4,
+    ):
         if beam_width <= 0:
             raise ValueError(
                 "beam_width must be greater than 0."
             )
 
-        self.beam_width = int(
-            beam_width
-        )
+        if max_legs <= 0:
+            raise ValueError(
+                "max_legs must be greater than 0."
+            )
+
+        if fare_type not in self.VALID_FARE_TYPES:
+            raise ValueError(
+                f"Unsupported fare type: {fare_type}. "
+                f"Choose from: "
+                f"{list(self.VALID_FARE_TYPES.keys())}"
+            )
+
+        if fare_weight < 0 or distance_weight < 0:
+            raise ValueError(
+                "Weights cannot be negative."
+            )
+
+        if fare_weight + distance_weight == 0:
+            raise ValueError(
+                "At least one search weight must be greater than 0."
+            )
 
         self.route_matrix = (
             route_matrix
@@ -100,704 +90,580 @@ class BeamSearch:
             else RouteMatrix()
         )
 
-    # ==================================================================
-    # MAIN SEARCH
-    # ==================================================================
+        self.beam_width = beam_width
+        self.max_legs = max_legs
+        self.fare_type = fare_type
+
+        total_weight = fare_weight + distance_weight
+
+        self.fare_weight = (
+            fare_weight / total_weight
+        )
+
+        self.distance_weight = (
+            distance_weight / total_weight
+        )
+
+    # ------------------------------------------------------------------
+    # Public search
+    # ------------------------------------------------------------------
 
     def search(
-        self,
-        locations: List[Dict[str, Any]],
-        start_index: int = 0,
-        end_index: Optional[int] = None,
-    ) -> Dict[str, Any]:
+    self,
+    origin: str,
+    destination: str,
+    ) -> List[TransportPath]:
         """
-        Find an efficient ordering of locations.
+        Find transportation paths from origin to destination.
 
-        Parameters
-        ----------
-        locations:
-            List of itinerary locations.
-
-        start_index:
-            Location where the route starts.
-
-        end_index:
-            Optional required final location.
-
-            If None, the route can finish at any location.
-
-        Returns
-        -------
-        Dict containing:
-
-            route
-            route_indices
-            total_distance_km
-            total_travel_time_minutes
-            segments
-            beam_width
+        Destination-reaching paths are collected before beam
+        pruning so that a valid route is never discarded merely
+        because it is outside the current beam width.
         """
 
-        if not locations:
-            return self._empty_result()
+        origin = origin.strip()
+        destination = destination.strip()
 
-        if len(locations) == 1:
+        if not origin or not destination:
+            raise ValueError(
+                "Origin and destination cannot be empty."
+            )
 
-            return {
-                "route": [
-                    self._get_name(
-                        locations[0],
-                        0,
-                    )
-                ],
-                "route_indices": [0],
-                "total_distance_km": 0.0,
-                "total_travel_time_minutes": 0.0,
-                "segments": [],
-                "beam_width": self.beam_width,
-            }
+        if self._normalize(origin) == self._normalize(
+            destination
+        ):
+            return []
 
-        self._validate_indices(
-            locations,
-            start_index,
-            end_index,
+        origin_name = self._resolve_location(origin)
+
+        destination_name = self._resolve_location(
+            destination
         )
 
-        matrix = self.route_matrix.build(
-            locations
-        )
+        if origin_name is None:
+            return []
 
-        distance_matrix = matrix[
-            "distance_matrix_km"
-        ]
-
-        time_matrix = matrix[
-            "travel_time_matrix_minutes"
-        ]
-
-        location_count = len(
-            locations
-        )
-
-        # --------------------------------------------------------------
-        # Each beam state:
-        #
-        # {
-        #     "route": [0, 2, 1],
-        #     "distance": 10.5,
-        #     "time": 25.2
-        # }
-        # --------------------------------------------------------------
+        if destination_name is None:
+            return []
 
         beam = [
             {
-                "route": [start_index],
+                "locations": [origin_name],
+                "legs": [],
                 "distance": 0.0,
-                "time": 0.0,
+                "fare": 0.0,
+                "score": 0.0,
             }
         ]
 
-        remaining_count = (
-            location_count - 1
-        )
+        completed_paths = []
 
-        # --------------------------------------------------------------
-        # Expand partial routes one level at a time.
-        # --------------------------------------------------------------
-
-        for _ in range(
-            remaining_count
-        ):
+        for _ in range(self.max_legs):
 
             candidates = []
 
             for state in beam:
 
-                current_route = state[
-                    "route"
-                ]
-
-                current_index = current_route[
-                    -1
-                ]
-
-                visited = set(
-                    current_route
+                current_location = (
+                    state["locations"][-1]
                 )
 
-                for next_index in range(
-                    location_count
-                ):
-
-                    if next_index in visited:
-                        continue
-
-                    new_distance = (
-                        state["distance"]
-                        + distance_matrix[
-                            current_index
-                        ][
-                            next_index
-                        ]
+                routes = (
+                    self.route_matrix.get_routes_from(
+                        current_location
                     )
-
-                    new_time = (
-                        state["time"]
-                        + time_matrix[
-                            current_index
-                        ][
-                            next_index
-                        ]
-                    )
-
-                    new_route = (
-                        current_route
-                        + [next_index]
-                    )
-
-                    candidates.append(
-                        {
-                            "route": new_route,
-                            "distance": new_distance,
-                            "time": new_time,
-                        }
-                    )
-
-            # ----------------------------------------------------------
-            # Keep only the best beam_width candidates.
-            # ----------------------------------------------------------
-
-            candidates.sort(
-                key=self._state_score
-            )
-
-            beam = candidates[
-                : self.beam_width
-            ]
-
-        # --------------------------------------------------------------
-        # Select final route.
-        # --------------------------------------------------------------
-
-        complete_routes = beam
-
-        if end_index is not None:
-
-            valid_end_routes = [
-                state
-                for state in complete_routes
-                if state["route"][-1]
-                == end_index
-            ]
-
-            if valid_end_routes:
-
-                complete_routes = (
-                    valid_end_routes
                 )
 
-            else:
-                # If the required endpoint was not
-                # retained by the beam, run a
-                # constrained search.
-                return self._search_with_required_end(
-                    locations,
-                    start_index,
-                    end_index,
-                    distance_matrix,
-                    time_matrix,
-                )
+                for _, route in routes.iterrows():
 
-        best = min(
-            complete_routes,
-            key=self._state_score,
-        )
+                    next_location = str(
+                        route["destination"]
+                    )
 
-        return self._build_result(
-            locations,
-            best,
-        )
-
-    # ==================================================================
-    # REQUIRED ENDPOINT SEARCH
-    # ==================================================================
-
-    def _search_with_required_end(
-        self,
-        locations: List[Dict[str, Any]],
-        start_index: int,
-        end_index: int,
-        distance_matrix: List[List[float]],
-        time_matrix: List[List[float]],
-    ) -> Dict[str, Any]:
-        """
-        Beam Search variant where the final location is fixed.
-
-        The end location is not allowed to appear before
-        the final step.
-        """
-
-        location_count = len(
-            locations
-        )
-
-        beam = [
-            {
-                "route": [start_index],
-                "distance": 0.0,
-                "time": 0.0,
-            }
-        ]
-
-        for depth in range(
-            location_count - 1
-        ):
-
-            candidates = []
-
-            final_step = (
-                depth
-                == location_count - 2
-            )
-
-            for state in beam:
-
-                current_index = state[
-                    "route"
-                ][-1]
-
-                visited = set(
-                    state["route"]
-                )
-
-                for next_index in range(
-                    location_count
-                ):
-
-                    if next_index in visited:
-                        continue
-
-                    # End point must be the final
-                    # location.
-                    if (
-                        next_index == end_index
-                        and not final_step
+                    # Prevent cycles.
+                    if self._location_in_path(
+                        next_location,
+                        state["locations"],
                     ):
                         continue
 
-                    new_route = (
-                        state["route"]
-                        + [next_index]
+                    fare = self._get_fare(route)
+
+                    distance = float(
+                        route["distance_km"]
                     )
 
-                    new_distance = (
-                        state["distance"]
-                        + distance_matrix[
-                            current_index
-                        ][
-                            next_index
-                        ]
+                    leg = TransportLeg(
+                        origin=str(
+                            route["origin"]
+                        ),
+                        destination=next_location,
+                        route=str(
+                            route["route"]
+                        ),
+                        distance_km=distance,
+                        fare_npr=fare,
+                        fare_type=self.fare_type,
+                        dotm_route_id=int(
+                            route["dotm_route_id"]
+                        ),
                     )
 
-                    new_time = (
-                        state["time"]
-                        + time_matrix[
-                            current_index
-                        ][
-                            next_index
-                        ]
-                    )
+                    new_state = {
+                        "locations": (
+                            state["locations"]
+                            + [next_location]
+                        ),
+                        "legs": (
+                            state["legs"]
+                            + [leg]
+                        ),
+                        "distance": (
+                            state["distance"]
+                            + distance
+                        ),
+                        "fare": (
+                            state["fare"]
+                            + fare
+                        ),
+                        "score": 0.0,
+                    }
 
                     candidates.append(
-                        {
-                            "route": new_route,
-                            "distance": new_distance,
-                            "time": new_time,
-                        }
+                        new_state
                     )
 
             if not candidates:
                 break
 
-            candidates.sort(
-                key=self._state_score
+            # ----------------------------------------------------------
+            # Score all candidates
+            # ----------------------------------------------------------
+
+            self._calculate_scores(
+                candidates
             )
 
-            beam = candidates[
+            # ----------------------------------------------------------
+            # IMPORTANT:
+            # Collect destination paths BEFORE beam pruning.
+            # ----------------------------------------------------------
+
+            remaining_candidates = []
+
+            for candidate in candidates:
+
+                if (
+                    self._normalize(
+                        candidate["locations"][-1]
+                    )
+                    == self._normalize(
+                        destination_name
+                    )
+                ):
+
+                    completed_paths.append(
+                        self._create_path(
+                            candidate
+                        )
+                    )
+
+                else:
+
+                    remaining_candidates.append(
+                        candidate
+                    )
+
+            # ----------------------------------------------------------
+            # Beam pruning applies only to paths that have NOT
+            # reached the destination.
+            # ----------------------------------------------------------
+
+            remaining_candidates.sort(
+                key=lambda state: state["score"]
+            )
+
+            beam = remaining_candidates[
                 : self.beam_width
             ]
 
-        valid_routes = [
-            state
-            for state in beam
-            if state["route"][-1]
-            == end_index
-        ]
+            if not beam:
+                break
 
-        if not valid_routes:
-            raise ValueError(
-                "Unable to construct a route "
-                "ending at the requested end_index."
-            )
-
-        best = min(
-            valid_routes,
-            key=self._state_score,
+        return self._rank_paths(
+            completed_paths
         )
+        # ------------------------------------------------------------------
+    # Direct route
+    # ------------------------------------------------------------------
 
-        return self._build_result(
-            locations,
-            best,
-        )
-
-    # ==================================================================
-    # SCORE
-    # ==================================================================
-
-    @staticmethod
-    def _state_score(
-        state: Dict[str, Any],
-    ) -> Tuple[float, float]:
-        """
-        Sort primarily by distance and secondarily
-        by travel time.
-        """
-
-        return (
-            float(state["distance"]),
-            float(state["time"]),
-        )
-
-    # ==================================================================
-    # RESULT BUILDER
-    # ==================================================================
-
-    def _build_result(
+    def direct_route(
         self,
-        locations: List[Dict[str, Any]],
-        state: Dict[str, Any],
-    ) -> Dict[str, Any]:
+        origin: str,
+        destination: str,
+    ) -> Optional[TransportPath]:
         """
-        Convert an internal Beam Search state into
-        the public transportation result.
+        Return the direct DoTM route if available.
         """
 
-        route_indices = state[
-            "route"
+        route = self.route_matrix.get_route(
+            origin,
+            destination,
+        )
+
+        if route is None:
+            return None
+
+        fare = self._get_fare(route)
+
+        leg = TransportLeg(
+            origin=str(route["origin"]),
+            destination=str(route["destination"]),
+            route=str(route["route"]),
+            distance_km=float(
+                route["distance_km"]
+            ),
+            fare_npr=fare,
+            fare_type=self.fare_type,
+            dotm_route_id=int(
+                route["dotm_route_id"]
+            ),
+        )
+
+        return TransportPath(
+            locations=[
+                str(route["origin"]),
+                str(route["destination"]),
+            ],
+            legs=[leg],
+            total_distance_km=leg.distance_km,
+            total_fare_npr=leg.fare_npr,
+            total_legs=1,
+            score=self._calculate_path_score(
+                leg.distance_km,
+                leg.fare_npr,
+            ),
+        )
+
+    # ------------------------------------------------------------------
+    # Fare
+    # ------------------------------------------------------------------
+
+    def _get_fare(self, route) -> float:
+
+        fare_column = self.VALID_FARE_TYPES[
+            self.fare_type
         ]
 
-        route_result = (
-            self.route_matrix.calculate_route(
-                locations,
-                route_indices,
+        fare = route[fare_column]
+
+        if fare is None:
+            raise ValueError(
+                f"Missing {self.fare_type} fare "
+                f"for DoTM route "
+                f"{route['dotm_route_id']}."
+            )
+
+        return float(fare)
+
+    # ------------------------------------------------------------------
+    # Score calculation
+    # ------------------------------------------------------------------
+
+    def _calculate_scores(
+        self,
+        candidates,
+    ):
+
+        if not candidates:
+            return
+
+        max_fare = max(
+            candidate["fare"]
+            for candidate in candidates
+        )
+
+        max_distance = max(
+            candidate["distance"]
+            for candidate in candidates
+        )
+
+        for candidate in candidates:
+
+            if max_fare > 0:
+                fare_score = (
+                    candidate["fare"]
+                    / max_fare
+                )
+            else:
+                fare_score = 0.0
+
+            if max_distance > 0:
+                distance_score = (
+                    candidate["distance"]
+                    / max_distance
+                )
+            else:
+                distance_score = 0.0
+
+            candidate["score"] = (
+                self.fare_weight * fare_score
+                + self.distance_weight
+                * distance_score
+            )
+
+    def _calculate_path_score(
+        self,
+        distance: float,
+        fare: float,
+    ) -> float:
+
+        # For a standalone path, use the weighted
+        # absolute values. Search candidates are
+        # normalized against their current beam.
+        return (
+            self.fare_weight * fare
+            + self.distance_weight * distance
+        )
+
+    # ------------------------------------------------------------------
+    # Path creation
+    # ------------------------------------------------------------------
+
+    def _create_path(
+        self,
+        state,
+    ) -> TransportPath:
+
+        return TransportPath(
+            locations=list(
+                state["locations"]
+            ),
+            legs=list(
+                state["legs"]
+            ),
+            total_distance_km=float(
+                state["distance"]
+            ),
+            total_fare_npr=float(
+                state["fare"]
+            ),
+            total_legs=len(
+                state["legs"]
+            ),
+            score=float(
+                state["score"]
+            ),
+        )
+
+    # ------------------------------------------------------------------
+    # Ranking
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _rank_paths(
+        paths: List[TransportPath],
+    ) -> List[TransportPath]:
+
+        # Remove duplicate paths.
+        unique = {}
+
+        for path in paths:
+
+            key = tuple(
+                path.locations
+            )
+
+            if key not in unique:
+                unique[key] = path
+
+        result = list(
+            unique.values()
+        )
+
+        result.sort(
+            key=lambda path: (
+                path.score,
+                path.total_fare_npr,
+                path.total_distance_km,
+                path.total_legs,
             )
         )
 
-        return {
-            "route": route_result[
-                "route"
-            ],
-            "route_indices": route_indices,
-            "total_distance_km": route_result[
-                "total_distance_km"
-            ],
-            "total_travel_time_minutes": route_result[
-                "total_travel_time_minutes"
-            ],
-            "segments": route_result[
-                "segments"
-            ],
-            "beam_width": self.beam_width,
-        }
+        return result
 
-    # ==================================================================
-    # VALIDATION
-    # ==================================================================
+    # ------------------------------------------------------------------
+    # Location helpers
+    # ------------------------------------------------------------------
 
     @staticmethod
-    def _validate_indices(
-        locations: List[Dict[str, Any]],
-        start_index: int,
-        end_index: Optional[int],
-    ) -> None:
-
-        count = len(
-            locations
-        )
-
-        if (
-            start_index < 0
-            or start_index >= count
-        ):
-            raise IndexError(
-                f"start_index {start_index} "
-                f"is outside the available "
-                f"locations."
-            )
-
-        if end_index is not None:
-
-            if (
-                end_index < 0
-                or end_index >= count
-            ):
-                raise IndexError(
-                    f"end_index {end_index} "
-                    f"is outside the available "
-                    f"locations."
-                )
-
-            if end_index == start_index:
-                raise ValueError(
-                    "start_index and end_index "
-                    "cannot be the same."
-                )
-
-    @staticmethod
-    def _get_name(
-        location: Dict[str, Any],
-        index: int,
+    def _normalize(
+        location: str,
     ) -> str:
 
-        for key in (
-            "name",
-            "attraction_name",
-            "destination_name",
-            "hotel_name",
-            "location_name",
-            "title",
+        return (
+            " ".join(
+                str(location)
+                .strip()
+                .lower()
+                .split()
+            )
+        )
+
+    def _resolve_location(
+        self,
+        location: str,
+    ) -> Optional[str]:
+
+        normalized = self._normalize(
+            location
+        )
+
+        for available in (
+            self.route_matrix.get_origins()
+            + self.route_matrix.get_all_destinations()
         ):
 
-            value = location.get(
-                key
-            )
+            if (
+                self._normalize(available)
+                == normalized
+            ):
+                return available
 
-            if value:
-                return str(
-                    value
-                )
+        return None
 
-        return f"Location {index + 1}"
+    def _location_in_path(
+        self,
+        location: str,
+        locations: List[str],
+    ) -> bool:
 
-    @staticmethod
-    def _empty_result() -> Dict[str, Any]:
+        normalized = self._normalize(
+            location
+        )
 
-        return {
-            "route": [],
-            "route_indices": [],
-            "total_distance_km": 0.0,
-            "total_travel_time_minutes": 0.0,
-            "segments": [],
-            "beam_width": DEFAULT_BEAM_WIDTH,
-        }
+        return any(
+            self._normalize(existing)
+            == normalized
+            for existing in locations
+        )
 
 
-# ======================================================================
-# TEST
-# ======================================================================
+# ----------------------------------------------------------------------
+# Manual test
+# ----------------------------------------------------------------------
 
 if __name__ == "__main__":
 
-    print("=" * 90)
-    print("SMARTTRIP AI - BEAM SEARCH TEST")
-    print("=" * 90)
-
-    locations = [
-        {
-            "id": "LOC001",
-            "name": "Kathmandu",
-            "latitude": 27.7172,
-            "longitude": 85.3240,
-        },
-        {
-            "id": "LOC002",
-            "name": "Patan",
-            "latitude": 27.6644,
-            "longitude": 85.3188,
-        },
-        {
-            "id": "LOC003",
-            "name": "Bhaktapur",
-            "latitude": 27.6710,
-            "longitude": 85.4298,
-        },
-        {
-            "id": "LOC004",
-            "name": "Boudhanath",
-            "latitude": 27.7215,
-            "longitude": 85.3620,
-        },
-    ]
-
-    # --------------------------------------------------------------
-    # CREATE SEARCHER
-    # --------------------------------------------------------------
+    print("=" * 80)
+    print("SMARTTRIP AI - TRANSPORT BEAM SEARCH")
+    print("=" * 80)
 
     searcher = BeamSearch(
         beam_width=5,
+        max_legs=3,
+        fare_type="normal",
+        fare_weight=0.6,
+        distance_weight=0.4,
     )
 
     # --------------------------------------------------------------
-    # RUN BEAM SEARCH
+    # Direct route
     # --------------------------------------------------------------
 
-    result = searcher.search(
-        locations,
-        start_index=0,
+    print("\nDIRECT ROUTE")
+    print("-" * 80)
+
+    direct = searcher.direct_route(
+        "Kakadbhitta",
+        "Pokhara",
     )
 
-    print("\n1. INPUT LOCATIONS")
-    print("-" * 90)
-
-    for index, location in enumerate(
-        locations
-    ):
+    if direct:
 
         print(
-            f"{index}: "
-            f"{location['name']}"
+            f"Locations : "
+            f"{' -> '.join(direct.locations)}"
         )
-
-    # --------------------------------------------------------------
-    # OPTIMIZED ROUTE
-    # --------------------------------------------------------------
-
-    print("\n2. OPTIMIZED ROUTE")
-    print("-" * 90)
-
-    print(
-        " -> ".join(
-            result["route"]
-        )
-    )
-
-    print(
-        f"\nRoute indices       : "
-        f"{result['route_indices']}"
-    )
-
-    print(
-        f"Total distance      : "
-        f"{result['total_distance_km']:.4f} km"
-    )
-
-    print(
-        f"Total travel time   : "
-        f"{result['total_travel_time_minutes']:.2f} minutes"
-    )
-
-    print(
-        f"Beam width          : "
-        f"{result['beam_width']}"
-    )
-
-    # --------------------------------------------------------------
-    # SEGMENTS
-    # --------------------------------------------------------------
-
-    print("\n3. TRAVEL SEGMENTS")
-    print("-" * 90)
-
-    for segment in result[
-        "segments"
-    ]:
 
         print(
-            f"{segment['from']} "
-            f"-> {segment['to']} | "
-            f"{segment['distance_km']:.4f} km | "
-            f"{segment['travel_time_minutes']:.2f} min"
+            f"Distance  : "
+            f"{direct.total_distance_km:.2f} km"
         )
 
-    # --------------------------------------------------------------
-    # FIXED ENDPOINT TEST
-    # --------------------------------------------------------------
-
-    print("\n4. FIXED ENDPOINT TEST")
-    print("-" * 90)
-
-    fixed_result = searcher.search(
-        locations,
-        start_index=0,
-        end_index=2,
-    )
-
-    print(
-        " -> ".join(
-            fixed_result["route"]
-        )
-    )
-
-    print(
-        f"Total distance      : "
-        f"{fixed_result['total_distance_km']:.4f} km"
-    )
-
-    print(
-        f"Total travel time   : "
-        f"{fixed_result['total_travel_time_minutes']:.2f} minutes"
-    )
-
-    # --------------------------------------------------------------
-    # VALIDATION
-    # --------------------------------------------------------------
-
-    route_count = len(
-        result["route_indices"]
-    )
-
-    unique_count = len(
-        set(
-            result["route_indices"]
-        )
-    )
-
-    all_locations_used = (
-        route_count
-        == len(locations)
-    )
-
-    no_duplicates = (
-        route_count
-        == unique_count
-    )
-
-    fixed_endpoint_correct = (
-        fixed_result["route_indices"][-1]
-        == 2
-    )
-
-    print("\n5. VALIDATION")
-    print("-" * 90)
-
-    print(
-        f"All locations used    : "
-        f"{'PASS' if all_locations_used else 'FAIL'}"
-    )
-
-    print(
-        f"No duplicate stops    : "
-        f"{'PASS' if no_duplicates else 'FAIL'}"
-    )
-
-    print(
-        f"Fixed endpoint        : "
-        f"{'PASS' if fixed_endpoint_correct else 'FAIL'}"
-    )
-
-    print("\n" + "=" * 90)
-
-    if (
-        all_locations_used
-        and no_duplicates
-        and fixed_endpoint_correct
-    ):
         print(
-            "BEAM SEARCH TEST PASSED"
+            f"Fare      : "
+            f"NPR {direct.total_fare_npr:.2f}"
         )
+
     else:
+        print("No direct DoTM route found.")
+
+    # --------------------------------------------------------------
+    # Beam Search
+    # --------------------------------------------------------------
+
+    print("\nBEAM SEARCH")
+    print("-" * 80)
+
+    paths = searcher.search(
+        "Kakadbhitta",
+        "Pokhara",
+    )
+
+    if not paths:
+
         print(
-            "BEAM SEARCH TEST FAILED"
+            "No transportation path found "
+            "in the official DoTM dataset."
         )
 
-    print("=" * 90)
+    else:
+
+        for index, path in enumerate(
+            paths[:5],
+            start=1,
+        ):
+
+            print(
+                f"\nPath {index}"
+            )
+
+            print(
+                f"  Locations : "
+                f"{' -> '.join(path.locations)}"
+            )
+
+            print(
+                f"  Legs      : "
+                f"{path.total_legs}"
+            )
+
+            print(
+                f"  Distance  : "
+                f"{path.total_distance_km:.2f} km"
+            )
+
+            print(
+                f"  Fare      : "
+                f"NPR {path.total_fare_npr:.2f}"
+            )
+
+            print(
+                f"  Score     : "
+                f"{path.score:.6f}"
+            )
+
+            for leg in path.legs:
+
+                print(
+                    f"    "
+                    f"{leg.origin} -> "
+                    f"{leg.destination} | "
+                    f"{leg.distance_km:.2f} km | "
+                    f"NPR {leg.fare_npr:.2f}"
+                )
+
+    print("\n" + "=" * 80)
+    print("BEAM SEARCH TEST COMPLETE")
+    print("=" * 80)

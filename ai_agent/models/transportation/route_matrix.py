@@ -1,655 +1,451 @@
-"""
-SmartTrip AI - Route Matrix
+from pathlib import Path
+from typing import Optional
 
-Builds a pairwise distance/time matrix for itinerary locations.
+import pandas as pd
 
-Distance:
-    Haversine straight-line distance.
 
-Travel time:
-    Estimated from distance / average speed.
+BASE_DIR = Path(__file__).resolve().parents[2]
 
-Road-network routing can be added later through a maps provider
-without changing the matrix interface.
-"""
-
-from __future__ import annotations
-
-import os
-import sys
-from typing import Any, Dict, Iterable, List, Optional
-
-# Allow direct execution:
-# python models/transportation/route_matrix.py
-CURRENT_DIR = os.path.dirname(
-    os.path.abspath(__file__)
+TRANSPORT_FILE = (
+    BASE_DIR
+    / "data"
+    / "transport"
+    / "transport.csv"
 )
-
-PROJECT_ROOT = os.path.abspath(
-    os.path.join(
-        CURRENT_DIR,
-        "..",
-        "..",
-    )
-)
-
-if PROJECT_ROOT not in sys.path:
-    sys.path.insert(
-        0,
-        PROJECT_ROOT,
-    )
-
-from models.transportation.haversine import (
-    Haversine,
-)
-
-
-# ======================================================================
-# DEFAULTS
-# ======================================================================
-
-DEFAULT_AVERAGE_SPEED_KMH = 25.0
 
 
 class RouteMatrix:
     """
-    Creates pairwise geographic distance and travel-time matrices.
+    Searchable route matrix built from the official
+    DoTM passenger transportation dataset.
+
+    No transport records are created here.
+    Every route comes directly from transport.csv.
     """
+
+    REQUIRED_COLUMNS = [
+        "dotm_route_id",
+        "transport_type",
+        "source_type",
+        "origin",
+        "destination",
+        "route",
+        "distance_km",
+        "old_fare_npr",
+        "normal_fare_npr",
+        "deluxe_fare_npr",
+        "super_deluxe_fare_npr",
+        "minimum_fare_npr",
+        "source",
+        "collected_date",
+    ]
 
     def __init__(
         self,
-        average_speed_kmh: float = DEFAULT_AVERAGE_SPEED_KMH,
-        haversine: Optional[Haversine] = None,
-    ) -> None:
+        transport_file: Path = TRANSPORT_FILE,
+    ):
+        self.transport_file = Path(transport_file)
 
-        if average_speed_kmh <= 0:
-            raise ValueError(
-                "average_speed_kmh must be greater than 0."
+        if not self.transport_file.exists():
+            raise FileNotFoundError(
+                f"Transport dataset not found:\n"
+                f"{self.transport_file}"
             )
 
-        self.average_speed_kmh = float(
-            average_speed_kmh
+        self.data = self._load_data()
+
+        self._matrix = self._build_matrix()
+
+    # ------------------------------------------------------------------
+    # Loading
+    # ------------------------------------------------------------------
+
+    def _load_data(self) -> pd.DataFrame:
+
+        df = pd.read_csv(
+            self.transport_file
         )
 
-        self.haversine = (
-            haversine
-            if haversine is not None
-            else Haversine()
-        )
-
-    # ==================================================================
-    # BUILD MATRIX
-    # ==================================================================
-
-    def build(
-        self,
-        locations: Iterable[Dict[str, Any]],
-    ) -> Dict[str, Any]:
-        """
-        Build a complete pairwise route matrix.
-
-        Each location must contain:
-
-            latitude
-            longitude
-
-        A name/id is recommended but not required.
-
-        Returns:
-
-            {
-                "locations": [...],
-                "distance_matrix_km": [...],
-                "travel_time_matrix_minutes": [...],
-                "segments": [...]
-            }
-        """
-
-        location_list = list(
-            locations
-        )
-
-        self._validate_locations(
-            location_list
-        )
-
-        count = len(
-            location_list
-        )
-
-        distance_matrix = [
-            [0.0 for _ in range(count)]
-            for _ in range(count)
+        missing = [
+            column
+            for column in self.REQUIRED_COLUMNS
+            if column not in df.columns
         ]
 
-        travel_time_matrix = [
-            [0.0 for _ in range(count)]
-            for _ in range(count)
-        ]
+        if missing:
+            raise ValueError(
+                "Transport dataset is missing columns:\n"
+                + "\n".join(missing)
+            )
 
-        segments: List[Dict[str, Any]] = []
+        df = df.copy()
 
-        for i in range(count):
-
-            for j in range(
-                i + 1,
-                count,
-            ):
-
-                distance_km = (
-                    self.haversine.distance_between_points(
-                        location_list[i],
-                        location_list[j],
-                    )
-                )
-
-                travel_time_minutes = (
-                    self.haversine.travel_time_minutes(
-                        distance_km,
-                        self.average_speed_kmh,
-                    )
-                )
-
-                distance_matrix[i][j] = round(
-                    distance_km,
-                    4,
-                )
-
-                distance_matrix[j][i] = round(
-                    distance_km,
-                    4,
-                )
-
-                travel_time_matrix[i][j] = round(
-                    travel_time_minutes,
-                    2,
-                )
-
-                travel_time_matrix[j][i] = round(
-                    travel_time_minutes,
-                    2,
-                )
-
-                segments.append(
-                    {
-                        "from_index": i,
-                        "to_index": j,
-                        "from": self._get_name(
-                            location_list[i],
-                            i,
-                        ),
-                        "to": self._get_name(
-                            location_list[j],
-                            j,
-                        ),
-                        "distance_km": round(
-                            distance_km,
-                            4,
-                        ),
-                        "travel_time_minutes": round(
-                            travel_time_minutes,
-                            2,
-                        ),
-                    }
-                )
-
-        return {
-            "locations": location_list,
-            "distance_matrix_km": distance_matrix,
-            "travel_time_matrix_minutes": travel_time_matrix,
-            "average_speed_kmh": self.average_speed_kmh,
-            "segments": segments,
-        }
-
-    # ==================================================================
-    # DISTANCE MATRIX ONLY
-    # ==================================================================
-
-    def distance_matrix(
-        self,
-        locations: Iterable[Dict[str, Any]],
-    ) -> List[List[float]]:
-        """
-        Return only the pairwise distance matrix.
-        """
-
-        result = self.build(
-            locations
+        df["origin"] = (
+            df["origin"]
+            .astype(str)
+            .str.strip()
         )
 
-        return result[
-            "distance_matrix_km"
-        ]
-
-    # ==================================================================
-    # TRAVEL TIME MATRIX ONLY
-    # ==================================================================
-
-    def travel_time_matrix(
-        self,
-        locations: Iterable[Dict[str, Any]],
-    ) -> List[List[float]]:
-        """
-        Return only the pairwise travel-time matrix.
-        """
-
-        result = self.build(
-            locations
+        df["destination"] = (
+            df["destination"]
+            .astype(str)
+            .str.strip()
         )
 
-        return result[
-            "travel_time_matrix_minutes"
-        ]
+        return df
 
-    # ==================================================================
-    # ROUTE CALCULATION
-    # ==================================================================
+    # ------------------------------------------------------------------
+    # Matrix construction
+    # ------------------------------------------------------------------
 
-    def calculate_route(
+    def _build_matrix(self) -> dict:
+
+        matrix = {}
+
+        for _, row in self.data.iterrows():
+
+            origin_key = self._normalize(
+                row["origin"]
+            )
+
+            destination_key = self._normalize(
+                row["destination"]
+            )
+
+            if origin_key not in matrix:
+                matrix[origin_key] = {}
+
+            matrix[origin_key][destination_key] = (
+                row.to_dict()
+            )
+
+        return matrix
+
+    # ------------------------------------------------------------------
+    # Normalization
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _normalize(value: str) -> str:
+
+        return (
+            " ".join(
+                str(value)
+                .strip()
+                .lower()
+                .split()
+            )
+        )
+
+    # ------------------------------------------------------------------
+    # Route lookup
+    # ------------------------------------------------------------------
+
+    def get_route(
         self,
-        locations: List[Dict[str, Any]],
-        route_indices: List[int],
-    ) -> Dict[str, Any]:
+        origin: str,
+        destination: str,
+    ) -> Optional[dict]:
         """
-        Calculate total distance and travel time for a specific
-        ordered route.
+        Return the official DoTM route between origin
+        and destination.
+
+        Returns None when no direct route exists.
+        """
+
+        origin_key = self._normalize(origin)
+        destination_key = self._normalize(destination)
+
+        route = self._matrix.get(
+            origin_key,
+            {}
+        ).get(
+            destination_key
+        )
+
+        if route is None:
+            return None
+
+        return dict(route)
+
+    # ------------------------------------------------------------------
+    # Reverse lookup
+    # ------------------------------------------------------------------
+
+    def get_reverse_route(
+        self,
+        origin: str,
+        destination: str,
+    ) -> Optional[dict]:
+        """
+        Look for the reverse direction.
 
         Example:
+            Kathmandu -> Pokhara
 
-            route_indices = [0, 2, 1, 3]
-
-        means:
-
-            location 0 -> location 2 -> location 1 -> location 3
+        if unavailable, checks:
+            Pokhara -> Kathmandu
         """
 
-        if not route_indices:
-            return {
-                "route": [],
-                "total_distance_km": 0.0,
-                "total_travel_time_minutes": 0.0,
-                "segments": [],
-            }
-
-        matrix = self.build(
-            locations
+        return self.get_route(
+            destination,
+            origin,
         )
 
-        distance_matrix = matrix[
-            "distance_matrix_km"
-        ]
+    # ------------------------------------------------------------------
+    # Routes from origin
+    # ------------------------------------------------------------------
 
-        time_matrix = matrix[
-            "travel_time_matrix_minutes"
-        ]
+    def get_routes_from(
+        self,
+        origin: str,
+    ) -> pd.DataFrame:
+        """
+        Return every official DoTM route departing
+        from the specified origin.
+        """
 
-        self._validate_route_indices(
-            route_indices,
-            len(locations),
+        origin_key = self._normalize(origin)
+
+        mask = (
+            self.data["origin"]
+            .map(self._normalize)
+            == origin_key
         )
 
-        total_distance = 0.0
-        total_time = 0.0
+        return (
+            self.data.loc[mask]
+            .reset_index(drop=True)
+        )
 
-        route_segments = []
+    # ------------------------------------------------------------------
+    # Routes to destination
+    # ------------------------------------------------------------------
 
-        for position in range(
-            len(route_indices) - 1
-        ):
+    def get_routes_to(
+        self,
+        destination: str,
+    ) -> pd.DataFrame:
+        """
+        Return every official DoTM route arriving
+        at the specified destination.
+        """
 
-            from_index = route_indices[
-                position
-            ]
+        destination_key = self._normalize(
+            destination
+        )
 
-            to_index = route_indices[
-                position + 1
-            ]
+        mask = (
+            self.data["destination"]
+            .map(self._normalize)
+            == destination_key
+        )
 
-            distance = distance_matrix[
-                from_index
-            ][
-                to_index
-            ]
+        return (
+            self.data.loc[mask]
+            .reset_index(drop=True)
+        )
 
-            travel_time = time_matrix[
-                from_index
-            ][
-                to_index
-            ]
+    # ------------------------------------------------------------------
+    # All destinations from origin
+    # ------------------------------------------------------------------
 
-            total_distance += distance
-            total_time += travel_time
+    def get_destinations(
+        self,
+        origin: str,
+    ) -> list[str]:
+        """
+        Return destinations reachable directly from
+        an origin according to DoTM data.
+        """
 
-            route_segments.append(
-                {
-                    "from_index": from_index,
-                    "to_index": to_index,
-                    "from": self._get_name(
-                        locations[from_index],
-                        from_index,
-                    ),
-                    "to": self._get_name(
-                        locations[to_index],
-                        to_index,
-                    ),
-                    "distance_km": distance,
-                    "travel_time_minutes": travel_time,
-                }
+        routes = self.get_routes_from(origin)
+
+        return (
+            routes["destination"]
+            .drop_duplicates()
+            .tolist()
+        )
+
+    # ------------------------------------------------------------------
+    # All origins
+    # ------------------------------------------------------------------
+
+    def get_origins(self) -> list[str]:
+
+        return (
+            self.data["origin"]
+            .drop_duplicates()
+            .tolist()
+        )
+
+    # ------------------------------------------------------------------
+    # All destinations
+    # ------------------------------------------------------------------
+
+    def get_all_destinations(self) -> list[str]:
+
+        return (
+            self.data["destination"]
+            .drop_duplicates()
+            .tolist()
+        )
+
+    # ------------------------------------------------------------------
+    # Direct route check
+    # ------------------------------------------------------------------
+
+    def has_route(
+        self,
+        origin: str,
+        destination: str,
+    ) -> bool:
+
+        return (
+            self.get_route(
+                origin,
+                destination,
             )
+            is not None
+        )
+
+    # ------------------------------------------------------------------
+    # Matrix statistics
+    # ------------------------------------------------------------------
+
+    def statistics(self) -> dict:
 
         return {
-            "route": [
-                self._get_name(
-                    locations[index],
-                    index,
-                )
-                for index in route_indices
-            ],
-            "route_indices": route_indices,
-            "total_distance_km": round(
-                total_distance,
-                4,
+            "total_routes": len(self.data),
+            "unique_origins": self.data[
+                "origin"
+            ].nunique(),
+            "unique_destinations": self.data[
+                "destination"
+            ].nunique(),
+            "minimum_distance_km": float(
+                self.data["distance_km"].min()
             ),
-            "total_travel_time_minutes": round(
-                total_time,
-                2,
+            "maximum_distance_km": float(
+                self.data["distance_km"].max()
             ),
-            "segments": route_segments,
         }
 
-    # ==================================================================
-    # HELPERS
-    # ==================================================================
 
-    @staticmethod
-    def _get_name(
-        location: Dict[str, Any],
-        index: int,
-    ) -> str:
-
-        for key in (
-            "name",
-            "attraction_name",
-            "destination_name",
-            "hotel_name",
-            "location_name",
-            "title",
-        ):
-
-            value = location.get(
-                key
-            )
-
-            if value:
-                return str(
-                    value
-                )
-
-        return f"Location {index + 1}"
-
-    @staticmethod
-    def _validate_locations(
-        locations: List[Dict[str, Any]],
-    ) -> None:
-
-        for index, location in enumerate(
-            locations
-        ):
-
-            if not isinstance(
-                location,
-                dict,
-            ):
-                raise TypeError(
-                    f"Location {index} must "
-                    f"be a dictionary."
-                )
-
-            if "latitude" not in location:
-                raise KeyError(
-                    f"Location {index} is "
-                    f"missing latitude."
-                )
-
-            if "longitude" not in location:
-                raise KeyError(
-                    f"Location {index} is "
-                    f"missing longitude."
-                )
-
-            # Let Haversine perform the
-            # actual coordinate validation.
-            Haversine._validate_coordinate(
-                location["latitude"],
-                f"locations[{index}].latitude",
-                -90,
-                90,
-            )
-
-            Haversine._validate_coordinate(
-                location["longitude"],
-                f"locations[{index}].longitude",
-                -180,
-                180,
-            )
-
-    @staticmethod
-    def _validate_route_indices(
-        route_indices: List[int],
-        location_count: int,
-    ) -> None:
-
-        for index in route_indices:
-
-            if not isinstance(
-                index,
-                int,
-            ):
-                raise TypeError(
-                    "Route indices must "
-                    "be integers."
-                )
-
-            if (
-                index < 0
-                or index >= location_count
-            ):
-                raise IndexError(
-                    f"Route index {index} "
-                    f"is outside the available "
-                    f"locations."
-                )
-
-
-# ======================================================================
-# TEST
-# ======================================================================
+# ----------------------------------------------------------------------
+# Manual test
+# ----------------------------------------------------------------------
 
 if __name__ == "__main__":
 
-    print("=" * 90)
-    print("SMARTTRIP AI - ROUTE MATRIX TEST")
-    print("=" * 90)
+    print("=" * 80)
+    print("SMARTTRIP AI - DOTM ROUTE MATRIX")
+    print("=" * 80)
 
-    locations = [
-        {
-            "id": "LOC001",
-            "name": "Kathmandu",
-            "latitude": 27.7172,
-            "longitude": 85.3240,
-        },
-        {
-            "id": "LOC002",
-            "name": "Patan",
-            "latitude": 27.6644,
-            "longitude": 85.3188,
-        },
-        {
-            "id": "LOC003",
-            "name": "Bhaktapur",
-            "latitude": 27.6710,
-            "longitude": 85.4298,
-        },
-        {
-            "id": "LOC004",
-            "name": "Boudhanath",
-            "latitude": 27.7215,
-            "longitude": 85.3620,
-        },
-    ]
+    matrix = RouteMatrix()
 
-    route_matrix = RouteMatrix(
-        average_speed_kmh=25.0
-    )
+    stats = matrix.statistics()
+
+    print("\nMATRIX STATISTICS")
+    print("-" * 80)
+
+    for key, value in stats.items():
+        print(f"{key}: {value}")
 
     # --------------------------------------------------------------
-    # BUILD MATRIX
+    # Test a real route from the dataset
     # --------------------------------------------------------------
 
-    result = route_matrix.build(
-        locations
+    route = matrix.get_route(
+        "Kakadbhitta",
+        "Pokhara",
     )
 
-    print("\n1. LOCATIONS")
-    print("-" * 90)
+    print("\nKAKADB HITTA -> POKHARA")
+    print("-" * 80)
 
-    for index, location in enumerate(
-        locations
-    ):
+    if route:
         print(
-            f"{index}: "
-            f"{location['name']} "
-            f"({location['latitude']}, "
-            f"{location['longitude']})"
+            f"Route ID       : "
+            f"{route['dotm_route_id']}"
+        )
+        print(
+            f"Origin         : "
+            f"{route['origin']}"
+        )
+        print(
+            f"Destination    : "
+            f"{route['destination']}"
+        )
+        print(
+            f"Distance       : "
+            f"{route['distance_km']} km"
+        )
+        print(
+            f"Normal fare    : "
+            f"NPR {route['normal_fare_npr']}"
+        )
+        print(
+            f"Deluxe fare    : "
+            f"NPR {route['deluxe_fare_npr']}"
+        )
+        print(
+            f"Super deluxe   : "
+            f"NPR {route['super_deluxe_fare_npr']}"
         )
 
+    else:
+        print("Direct route not found.")
+
     # --------------------------------------------------------------
-    # DISTANCE MATRIX
+    # Test routes from Kathmandu
     # --------------------------------------------------------------
 
-    print("\n2. DISTANCE MATRIX (KM)")
-    print("-" * 90)
+    kathmandu_routes = matrix.get_routes_from(
+        "Kathmandu"
+    )
 
-    names = [
-        location["name"]
-        for location in locations
-    ]
+    print("\nROUTES FROM KATHMANDU")
+    print("-" * 80)
 
     print(
-        f"{'':15}",
-        end="",
+        kathmandu_routes[
+            [
+                "origin",
+                "destination",
+                "distance_km",
+                "normal_fare_npr",
+                "deluxe_fare_npr",
+                "super_deluxe_fare_npr",
+            ]
+        ]
+        .head(10)
+        .to_string(index=False)
     )
 
-    for name in names:
-        print(
-            f"{name[:12]:>15}",
-            end="",
-        )
-
-    print()
-
-    for i, row in enumerate(
-        result["distance_matrix_km"]
-    ):
-
-        print(
-            f"{names[i][:15]:15}",
-            end="",
-        )
-
-        for value in row:
-            print(
-                f"{value:15.4f}",
-                end="",
-            )
-
-        print()
-
     # --------------------------------------------------------------
-    # TRAVEL TIME MATRIX
+    # Test direct route
     # --------------------------------------------------------------
 
-    print("\n3. TRAVEL TIME MATRIX (MINUTES)")
-    print("-" * 90)
+    print("\nDIRECT ROUTE CHECK")
+    print("-" * 80)
 
     print(
-        f"{'':15}",
-        end="",
-    )
-
-    for name in names:
-        print(
-            f"{name[:12]:>15}",
-            end="",
-        )
-
-    print()
-
-    for i, row in enumerate(
-        result["travel_time_matrix_minutes"]
-    ):
-
-        print(
-            f"{names[i][:15]:15}",
-            end="",
-        )
-
-        for value in row:
-            print(
-                f"{value:15.2f}",
-                end="",
-            )
-
-        print()
-
-    # --------------------------------------------------------------
-    # ROUTE
-    # --------------------------------------------------------------
-
-    route_indices = [
-        0,
-        1,
-        3,
-        2,
-    ]
-
-    route = (
-        route_matrix.calculate_route(
-            locations,
-            route_indices,
-        )
-    )
-
-    print("\n4. ROUTE")
-    print("-" * 90)
-
-    print(
-        " -> ".join(
-            route["route"]
-        )
+        "Kakadbhitta -> Pokhara:",
+        matrix.has_route(
+            "Kakadbhitta",
+            "Pokhara",
+        ),
     )
 
     print(
-        f"Total distance       : "
-        f"{route['total_distance_km']:.4f} km"
+        "Unknown -> Unknown:",
+        matrix.has_route(
+            "Unknown",
+            "Unknown",
+        ),
     )
 
-    print(
-        f"Total travel time    : "
-        f"{route['total_travel_time_minutes']:.2f} minutes"
-    )
-
-    print("\nSegments:")
-
-    for segment in route["segments"]:
-
-        print(
-            f"  {segment['from']} "
-            f"-> {segment['to']} | "
-            f"{segment['distance_km']:.4f} km | "
-            f"{segment['travel_time_minutes']:.2f} min"
-        )
-
-    print("\n" + "=" * 90)
-    print("ROUTE MATRIX TEST COMPLETED")
-    print("=" * 90)
+    print("\n" + "=" * 80)
+    print("ROUTE MATRIX READY")
+    print("=" * 80)

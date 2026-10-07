@@ -844,6 +844,7 @@ class BudgetGA:
         food_cost_per_person_per_day: Optional[float] = None,
         miscellaneous_cost_per_person_per_day: Optional[float] = None,
         accommodation_result: Optional[Dict[str, Any]] = None,
+        transportation_result: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, float]:
         """
         Estimate the initial trip budget.
@@ -955,20 +956,39 @@ class BudgetGA:
         # Transport.
         # ------------------------------------------------------------
 
-        transport_rate = (
-            self.transport_cost_per_person_per_day
-            if transport_cost_per_day is None
-            else max(
-                0.0,
-                transport_cost_per_day,
-            )
-        )
+        # Real TransportationService result takes priority.
+        # total_fare_npr is the official DoTM fare for one traveler.
+        real_transport_fare = 0.0
 
-        transport = (
-            transport_rate
-            * travelers
-            * number_of_days
-        )
+        if transportation_result:
+            real_transport_fare = safe_float(
+                transportation_result.get(
+                    "total_fare_npr",
+                    0.0,
+                ),
+                0.0,
+            )
+
+        if real_transport_fare > 0:
+            transport = (
+                real_transport_fare
+                * travelers
+            )
+        else:
+            transport_rate = (
+                self.transport_cost_per_person_per_day
+                if transport_cost_per_day is None
+                else max(
+                    0.0,
+                    transport_cost_per_day,
+                )
+            )
+
+            transport = (
+                transport_rate
+                * travelers
+                * number_of_days
+            )
 
         # ------------------------------------------------------------
         # Attractions.
@@ -1105,6 +1125,7 @@ class BudgetGA:
         base_budget: Dict[str, float],
         user_budget: float,
         fixed_accommodation_cost: float = 0.0,
+        fixed_transport_cost: float = 0.0,
     ) -> float:
         """
         Evaluate a budget allocation.
@@ -1162,6 +1183,14 @@ class BudgetGA:
             allocated_cost[
                 "accommodation"
             ] = fixed_accommodation_cost
+
+        # Real transportation fare is also fixed.
+        # The GA must never replace the official DoTM fare with an estimate.
+        if fixed_transport_cost > 0:
+
+            allocated_cost[
+                "transport"
+            ] = fixed_transport_cost
 
         total = sum(
             allocated_cost.values()
@@ -1257,16 +1286,30 @@ class BudgetGA:
                     )
                 )
 
-                effective_total = sum(
-                    effective_allocation
+            if fixed_transport_cost > 0:
+
+                effective_allocation[
+                    self.CATEGORIES.index(
+                        "transport"
+                    )
+                ] = (
+                    fixed_transport_cost
+                    / max(
+                        1.0,
+                        total,
+                    )
                 )
 
-                if effective_total > 0:
+            effective_total = sum(
+                effective_allocation
+            )
 
-                    effective_allocation = [
-                        value / effective_total
-                        for value in effective_allocation
-                    ]
+            if effective_total > 0:
+
+                effective_allocation = [
+                    value / effective_total
+                    for value in effective_allocation
+                ]
 
             difference = sum(
                 abs(
@@ -1305,6 +1348,12 @@ class BudgetGA:
                 if (
                     category == "accommodation"
                     and fixed_accommodation_cost > 0
+                ):
+                    continue
+
+                if (
+                    category == "transport"
+                    and fixed_transport_cost > 0
                 ):
                     continue
 
@@ -1439,6 +1488,7 @@ class BudgetGA:
         food_cost_per_person_per_day: Optional[float] = None,
         miscellaneous_cost_per_person_per_day: Optional[float] = None,
         accommodation_result: Optional[Dict[str, Any]] = None,
+        transportation_result: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """
         Optimize itinerary budget.
@@ -1518,6 +1568,27 @@ class BudgetGA:
             ]
 
         # ------------------------------------------------------------
+        # Real transportation
+        # ------------------------------------------------------------
+
+        fixed_transport_cost = 0.0
+
+        if transportation_result:
+
+            transport_fare = safe_float(
+                transportation_result.get(
+                    "total_fare_npr",
+                    0.0,
+                ),
+                0.0,
+            )
+
+            if transport_fare > 0:
+                fixed_transport_cost = (
+                    transport_fare * travelers
+                )
+
+        # ------------------------------------------------------------
         # Baseline.
         # ------------------------------------------------------------
 
@@ -1541,6 +1612,9 @@ class BudgetGA:
                 accommodation_result=(
                     accommodation_result
                 ),
+                transportation_result=(
+                    transportation_result
+                ),
             )
         )
 
@@ -1562,6 +1636,9 @@ class BudgetGA:
             user_budget,
             fixed_accommodation_cost=(
                 fixed_accommodation_cost
+            ),
+            fixed_transport_cost=(
+                fixed_transport_cost
             ),
         )
 
@@ -1699,13 +1776,31 @@ class BudgetGA:
                 "accommodation"
             ] = fixed_accommodation_cost
 
-            # The remaining amount is optimized by the existing
-            # non-accommodation categories while retaining their
-            # original relative GA allocation.
+        if fixed_transport_cost > 0:
+
+            optimized_budget[
+                "transport"
+            ] = fixed_transport_cost
+
+        if (
+            fixed_accommodation_cost > 0
+            or fixed_transport_cost > 0
+        ):
+
+            # Only categories without real source-backed fixed costs
+            # remain flexible.
+            fixed_categories = set()
+
+            if fixed_accommodation_cost > 0:
+                fixed_categories.add("accommodation")
+
+            if fixed_transport_cost > 0:
+                fixed_categories.add("transport")
+
             flexible_categories = [
                 category
                 for category in self.CATEGORIES
-                if category != "accommodation"
+                if category not in fixed_categories
             ]
 
             flexible_original_total = sum(
@@ -1716,10 +1811,14 @@ class BudgetGA:
                 for category in flexible_categories
             )
 
+            fixed_total = (
+                fixed_accommodation_cost
+                + fixed_transport_cost
+            )
+
             available_flexible_budget = max(
                 0.0,
-                user_budget
-                - fixed_accommodation_cost,
+                user_budget - fixed_total,
             )
 
             if flexible_original_total > 0:
@@ -1884,6 +1983,62 @@ class BudgetGA:
                 "price_source": accommodation_info[
                     "price_source"
                 ],
+            }
+
+        # ------------------------------------------------------------
+        # Real transportation metadata.
+        # ------------------------------------------------------------
+
+        if transportation_result:
+
+            result_itinerary[
+                "budget_optimization"
+            ][
+                "transportation"
+            ] = {
+                "transport_type": transportation_result.get(
+                    "transport_type",
+                    "bus",
+                ),
+                "source_type": transportation_result.get(
+                    "source_type",
+                    "dotm_official_fare",
+                ),
+                "fare_type": transportation_result.get(
+                    "fare_type",
+                    "normal",
+                ),
+                "origin": transportation_result.get(
+                    "origin"
+                ),
+                "destination": transportation_result.get(
+                    "destination"
+                ),
+                "distance_km": round(
+                    safe_float(
+                        transportation_result.get(
+                            "total_distance_km",
+                            0.0,
+                        ),
+                        0.0,
+                    ),
+                    2,
+                ),
+                "fare_per_person_npr": round(
+                    safe_float(
+                        transportation_result.get(
+                            "total_fare_npr",
+                            0.0,
+                        ),
+                        0.0,
+                    ),
+                    2,
+                ),
+                "travelers": travelers,
+                "total_cost_npr": round(
+                    fixed_transport_cost,
+                    2,
+                ),
             }
 
         return {
@@ -2140,6 +2295,10 @@ if __name__ == "__main__":
         AccommodationService,
     )
 
+    from services.transportation_service import (
+        TransportationService,
+    )
+
     # ------------------------------------------------------------------------
     # Common travel configuration
     # ------------------------------------------------------------------------
@@ -2149,7 +2308,9 @@ if __name__ == "__main__":
         "heritage",
     ]
 
-    destination = "Lalitpur"
+    origin = "Kakadbhitta"
+
+    destination = "Pokhara"
 
     season = "autumn"
 
@@ -2228,6 +2389,14 @@ if __name__ == "__main__":
     )
 
     accommodation_service = AccommodationService()
+
+    transportation_service = TransportationService(
+        beam_width=5,
+        max_legs=4,
+        fare_type="normal",
+        fare_weight=0.6,
+        distance_weight=0.4,
+    )
 
     # ------------------------------------------------------------------------
     # Validation results
@@ -2555,6 +2724,67 @@ if __name__ == "__main__":
             )
 
             # ---------------------------------------------------------------
+            # Real transportation
+            # ---------------------------------------------------------------
+
+            transportation_result = (
+                transportation_service.best(
+                    origin=origin,
+                    destination=destination,
+                )
+            )
+
+            if not transportation_result:
+                raise RuntimeError(
+                    "No official DoTM transportation route found "
+                    f"for {origin} -> {destination}."
+                )
+
+            transport_fare_per_person = safe_float(
+                transportation_result.get(
+                    "total_fare_npr",
+                    0.0,
+                ),
+                0.0,
+            )
+
+            transport_total = (
+                transport_fare_per_person
+                * travelers
+            )
+
+            print()
+            print("REAL TRANSPORTATION")
+            print("-" * 80)
+            print(
+                f"Origin             : "
+                f"{transportation_result.get('origin')}"
+            )
+            print(
+                f"Destination        : "
+                f"{transportation_result.get('destination')}"
+            )
+            print(
+                f"Distance           : "
+                f"{safe_float(transportation_result.get('total_distance_km'), 0.0):,.1f} km"
+            )
+            print(
+                f"Fare/person        : "
+                f"NPR {transport_fare_per_person:,.2f}"
+            )
+            print(
+                f"Travelers          : {travelers}"
+            )
+            print(
+                f"Expected total     : "
+                f"NPR {transport_total:,.2f}"
+            )
+            print(
+                f"Source             : "
+                f"{transportation_result.get('source_type')}"
+            )
+
+            # ---------------------------------------------------------------
             # Budget GA
             # ---------------------------------------------------------------
 
@@ -2574,6 +2804,9 @@ if __name__ == "__main__":
                 rooms=actual_rooms,
                 accommodation_result=(
                     accommodation_result
+                ),
+                transportation_result=(
+                    transportation_result
                 ),
             )
 
@@ -2625,6 +2858,22 @@ if __name__ == "__main__":
                 < 0.01
             )
 
+            optimized_transport = safe_float(
+                optimized_budget.get(
+                    "transport",
+                    0.0,
+                ),
+                0.0,
+            )
+
+            transportation_fixed = (
+                abs(
+                    optimized_transport
+                    - transport_total
+                )
+                < 0.01
+            )
+
             # ---------------------------------------------------------------
             # Final test checks
             # ---------------------------------------------------------------
@@ -2639,6 +2888,7 @@ if __name__ == "__main__":
                 "nights_calculation": nights_ok,
                 "accommodation_math": accommodation_calculation_ok,
                 "accommodation_fixed": accommodation_fixed,
+                "transportation_fixed": transportation_fixed,
                 "within_budget": within_budget,
             }
 
@@ -2760,6 +3010,7 @@ if __name__ == "__main__":
                     "rooms": actual_rooms,
                     "price_per_night": price_per_night,
                     "accommodation": actual_accommodation,
+                    "transportation": transport_total,
                     "budget": user_budget,
                     "optimized_total": optimized_total,
                     "remaining": remaining_budget,
@@ -2829,6 +3080,7 @@ if __name__ == "__main__":
         f"{'NIGHTS':>9}"
         f"{'ROOMS':>8}"
         f"{'ACCOMMODATION':>18}"
+        f"{'TRANSPORT':>16}"
         f"{'TOTAL':>16}"
         f"{'STATUS':>10}"
     )
@@ -2854,6 +3106,7 @@ if __name__ == "__main__":
             f"{result['nights']:>9}"
             f"{result['rooms']:>8}"
             f"{result['accommodation']:>18,.2f}"
+            f"{result.get('transportation', 0.0):>16,.2f}"
             f"{result['optimized_total']:>16,.2f}"
             f"{status:>10}"
         )

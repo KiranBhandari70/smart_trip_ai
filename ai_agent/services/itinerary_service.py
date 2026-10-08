@@ -1,8 +1,13 @@
 from typing import Optional
 
-from models.transportation.beam_search import BeamSearch
 from services.transportation_service import TransportationService
 from services.budget_service import BudgetService
+from models.recommendation.recommendation_ranker import RecommendationRanker
+from models.optimization.greedy_scheduler import GreedyScheduler
+from models.optimization.itinerary_ga import ItineraryGA
+from typing import Any, Dict, List, Optional
+from services.accommodation_service import AccommodationService
+from models.optimization.budget_ga import BudgetGA
 
 class ItineraryService:
     """
@@ -15,11 +20,342 @@ class ItineraryService:
     def __init__(
         self,
         transport_service: Optional[TransportationService] = None,
-
     ):
-        self.transport_service = transport_service or TransportationService()
+        self.transport_service = (
+            transport_service or TransportationService()
+        )
 
         # ------------------------------------------------------------------
+    # ATTRACTIONS / ACTIVITIES
+    # ------------------------------------------------------------------
+
+    def generate_activity_itinerary(
+        self,
+        destination: str,
+        interests: list[str],
+        season: str,
+        number_of_days: int,
+        user_latitude: float,
+        user_longitude: float,
+        max_distance_km: float = 50.0,
+        preferred_duration_hours: float = 2.0,
+        top_k: int = 20,
+    ):
+        """
+        Generate a destination-specific activity itinerary.
+
+        Pipeline:
+            RecommendationRanker
+                ↓
+            KNN + Clustering + Ranking
+                ↓
+            GreedyScheduler
+                ↓
+            ItineraryGA
+        """
+
+        if not destination:
+            raise ValueError("Destination is required.")
+
+        if number_of_days <= 0:
+            raise ValueError("number_of_days must be greater than 0.")
+
+        ranker = RecommendationRanker()
+
+        ranked_recommendations = ranker.rank(
+            interests=interests,
+            destination=destination,
+            season=season,
+            user_latitude=user_latitude,
+            user_longitude=user_longitude,
+            max_distance_km=max_distance_km,
+            preferred_duration_hours=preferred_duration_hours,
+            top_k=top_k,
+        )
+
+        if not ranked_recommendations:
+            raise RuntimeError(
+                f"No activity recommendations found for {destination}."
+            )
+
+        scheduler = GreedyScheduler(
+            max_attractions_per_day=6,
+        )
+
+        scheduled_itinerary = scheduler.schedule(
+            ranked_attractions=ranked_recommendations,
+            number_of_days=number_of_days,
+            start_latitude=user_latitude,
+            start_longitude=user_longitude,
+        )
+
+        itinerary_ga = ItineraryGA(
+            population_size=40,
+            generations=80,
+            mutation_rate=0.15,
+            crossover_rate=0.85,
+            elite_size=4,
+            random_seed=42,
+        )
+
+        optimization_result = itinerary_ga.optimize(
+            itinerary=scheduled_itinerary,
+            requested_interests=interests,
+        )
+
+        if not optimization_result.get("optimized", False):
+            raise RuntimeError(
+                "Itinerary GA failed: "
+                + str(
+                    optimization_result.get(
+                        "reason",
+                        "Unknown reason.",
+                    )
+                )
+            )
+
+        optimized_itinerary = optimization_result["itinerary"]
+
+        return {
+            "destination": destination,
+            "interests": interests,
+            "season": season,
+            "number_of_days": number_of_days,
+            "recommendations": ranked_recommendations,
+            "scheduled_itinerary": scheduled_itinerary,
+            "optimized_itinerary": optimized_itinerary,
+            "recommendation_count": len(ranked_recommendations),
+        }
+
+    # ------------------------------------------------------------------
+    # ADD ACTIVITIES TO EXISTING ITINERARY
+    # ------------------------------------------------------------------
+
+    def add_activities(
+        self,
+        itinerary: dict,
+        activity_result: dict,
+    ):
+        """
+        Attach optimized activities to the main itinerary.
+        """
+
+        optimized = activity_result.get(
+            "optimized_itinerary",
+            {},
+        )
+
+        days = (
+            optimized.get("days")
+            or optimized.get("itinerary")
+            or []
+        )
+
+        itinerary["days"] = days
+
+        itinerary["recommendations"] = activity_result.get(
+            "recommendations",
+            [],
+        )
+
+        itinerary["recommendation_count"] = activity_result.get(
+            "recommendation_count",
+            0,
+        )
+
+        return itinerary
+    
+    def generate_full_itinerary(
+    self,
+    *,
+    origin: str,
+    destination: str,
+    interests: List[str],
+    season: str,
+    number_of_days: int,
+    travelers: int,
+    budget: float,
+    user_latitude: float,
+    user_longitude: float,
+    rooms: Optional[int] = None,
+    hotel_max_price_per_night: float = 6000.0,
+    max_distance_km: float = 50.0,
+    preferred_duration_hours: float = 2.0,
+    top_k: int = 20,
+    fare_type: str = "normal",
+    ) -> Dict[str, Any]:
+
+        if not origin:
+            raise ValueError("Origin is required.")
+
+        if not destination:
+            raise ValueError("Destination is required.")
+
+        if travelers <= 0:
+            raise ValueError("travelers must be greater than 0.")
+
+        if number_of_days <= 0:
+            raise ValueError("number_of_days must be greater than 0.")
+
+        if budget <= 0:
+            raise ValueError("budget must be greater than 0.")
+
+        if rooms is None:
+            rooms = max(1, (travelers + 1) // 2)
+
+        # ---------------------------------------------------------
+        # 1. ACTIVITY / ITINERARY GENERATION
+        # ---------------------------------------------------------
+        activity_result = self.generate_activity_itinerary(
+            destination=destination,
+            interests=interests,
+            season=season,
+            number_of_days=number_of_days,
+            user_latitude=user_latitude,
+            user_longitude=user_longitude,
+            max_distance_km=max_distance_km,
+            preferred_duration_hours=preferred_duration_hours,
+            top_k=top_k,
+        )
+
+        # ---------------------------------------------------------
+        # 2. ACCOMMODATION
+        # ---------------------------------------------------------
+        accommodation_service = AccommodationService()
+
+        accommodation_result = accommodation_service.recommend(
+            destination=destination,
+            latitude=user_latitude,
+            longitude=user_longitude,
+            travelers=travelers,
+            nights=max(0, number_of_days - 1),
+            max_price_npr=hotel_max_price_per_night,
+            top_k=1,
+            max_distance_km=max_distance_km,
+        )
+
+        if not accommodation_result:
+            raise RuntimeError(
+                f"No accommodation found for {destination}."
+            )
+
+        # AccommodationService may return a list.
+        if isinstance(accommodation_result, list):
+            if not accommodation_result:
+                raise RuntimeError(
+                    f"No accommodation found for {destination}."
+                )
+            selected_accommodation = accommodation_result[0]
+        else:
+            selected_accommodation = accommodation_result
+
+        # ---------------------------------------------------------
+        # 3. TRANSPORTATION
+        # ---------------------------------------------------------
+        transportation_service = TransportationService(
+            fare_type=fare_type
+        )
+
+        transportation_result = transportation_service.best(
+            origin=origin,
+            destination=destination,
+        )
+
+        if not transportation_result:
+            raise RuntimeError(
+                f"No official DoTM transportation route found for "
+                f"{origin} -> {destination}."
+            )
+
+        # ---------------------------------------------------------
+        # 4. BUDGET GENETIC ALGORITHM
+        # ---------------------------------------------------------
+        budget_ga = BudgetGA(
+            population_size=40,
+            generations=80,
+            mutation_rate=0.15,
+            crossover_rate=0.85,
+            elite_size=4,
+            random_seed=42,
+        )
+
+        budget_result = budget_ga.optimize(
+            itinerary=activity_result["optimized_itinerary"],
+            user_budget=budget,
+            travelers=travelers,
+            rooms=rooms,
+            accommodation_result=selected_accommodation,
+            transportation_result=transportation_result,
+        )
+
+        # ---------------------------------------------------------
+        # 5. BUILD FINAL ITINERARY
+        # ---------------------------------------------------------
+        final_itinerary = budget_result.get(
+            "final_itinerary",
+            budget_result.get("itinerary", {}),
+        )
+
+        if not isinstance(final_itinerary, dict):
+            final_itinerary = {}
+
+        final_itinerary["origin"] = origin
+        final_itinerary["destination"] = destination
+        final_itinerary["interests"] = interests
+        final_itinerary["season"] = season
+        final_itinerary["duration_days"] = number_of_days
+        final_itinerary["travelers"] = travelers
+        final_itinerary["budget_npr"] = budget
+
+        final_itinerary["transportation"] = transportation_result
+        final_itinerary["accommodation"] = selected_accommodation
+
+        final_itinerary["days"] = activity_result[
+            "optimized_itinerary"
+        ].get(
+            "days",
+            activity_result["optimized_itinerary"].get(
+                "itinerary",
+                []
+            ),
+        )
+
+        # ---------------------------------------------------------
+        # 6. SOURCE METADATA
+        # ---------------------------------------------------------
+        sources = {
+            "transportation": transportation_result.get(
+                "source_type",
+                "dotm_official_fare",
+            ),
+            "accommodation": selected_accommodation.get(
+                "price_source",
+                "verified_accommodation_dataset",
+            ),
+            "activities": "smarttrip_recommendation_dataset",
+            "budget_optimization": "genetic_algorithm",
+        }
+
+        return {
+            "input": {
+                "origin": origin,
+                "destination": destination,
+                "interests": interests,
+                "season": season,
+                "number_of_days": number_of_days,
+                "travelers": travelers,
+                "budget_npr": budget,
+                "rooms": rooms,
+            },
+            "transportation": transportation_result,
+            "accommodation": selected_accommodation,
+            "activities": activity_result,
+            "budget_optimization": budget_result,
+            "final_itinerary": final_itinerary,
+            "sources": sources,
+        }
+
+    # ------------------------------------------------------------------
     # BUDGET
     # ------------------------------------------------------------------
 
@@ -35,8 +371,8 @@ class ItineraryService:
         """
         Calculate the verified budget for an itinerary.
 
-        Transportation is automatically extracted from the itinerary
-        and uses the real DoTM fare returned by TransportationService.
+        Transportation uses the real DoTM fare returned by
+        TransportationService.
         """
 
         budget_service = BudgetService(
@@ -47,10 +383,7 @@ class ItineraryService:
         transportation = None
 
         if itinerary.get("transportation"):
-
-            transportation = itinerary[
-                "transportation"
-            ][0]
+            transportation = itinerary["transportation"][0]
 
         result = budget_service.calculate(
             accommodation=accommodation,
@@ -60,35 +393,29 @@ class ItineraryService:
         )
 
         # --------------------------------------------------------------
-        # Replace transport with REAL DoTM transportation cost
+        # REAL DoTM TRANSPORTATION
         # --------------------------------------------------------------
 
         if transportation:
-
             transport_result = (
                 budget_service.transportation_result_cost(
                     transportation
                 )
             )
 
-            result["components"][
-                "transport"
-            ] = transport_result
+            result["components"]["transport"] = transport_result
 
         # --------------------------------------------------------------
-        # Recalculate totals
+        # RECALCULATE TOTALS
         # --------------------------------------------------------------
 
         available_components = [
             component
-            for component in result[
-                "components"
-            ].values()
+            for component in result["components"].values()
             if component["available"]
         ]
 
         if not available_components:
-
             result["available"] = False
             result["total_min_npr"] = None
             result["total_expected_npr"] = None
@@ -123,6 +450,7 @@ class ItineraryService:
         )
 
         return result
+
     # ------------------------------------------------------------------
     # TRANSPORTATION
     # ------------------------------------------------------------------
@@ -142,28 +470,49 @@ class ItineraryService:
             passenger fare dataset.
         """
 
-        return self.transport_service.recommend(
+        # TransportationService is configured with the fare type,
+        # therefore create a service for the requested fare type.
+        if fare_type != self.transport_service.fare_type:
+            service = TransportationService(
+                beam_width=self.transport_service.searcher.beam_width,
+                max_legs=self.transport_service.searcher.max_legs,
+                fare_type=fare_type,
+                fare_weight=self.transport_service.searcher.fare_weight,
+                distance_weight=self.transport_service.searcher.distance_weight,
+            )
+        else:
+            service = self.transport_service
+
+        return service.recommend(
             origin=origin,
             destination=destination,
             top_k=top_k,
-            fare_type=fare_type,
         )
 
     def get_best_transportation(
-    self,
-    origin: str,
-    destination: str,
-    fare_type: str = "normal",
+        self,
+        origin: str,
+        destination: str,
+        fare_type: str = "normal",
     ):
         """
         Return the best available transportation route.
 
-        TransportationService.best() currently uses its configured
-        fare type, so fare_type is retained here for itinerary-level
-        compatibility.
+        The requested fare type is actually applied.
         """
 
-        return self.transport_service.best(
+        if fare_type != self.transport_service.fare_type:
+            service = TransportationService(
+                beam_width=self.transport_service.searcher.beam_width,
+                max_legs=self.transport_service.searcher.max_legs,
+                fare_type=fare_type,
+                fare_weight=self.transport_service.searcher.fare_weight,
+                distance_weight=self.transport_service.searcher.distance_weight,
+            )
+        else:
+            service = self.transport_service
+
+        return service.best(
             origin=origin,
             destination=destination,
         )
@@ -178,10 +527,20 @@ class ItineraryService:
         Return a direct DoTM route if one exists.
         """
 
-        return self.transport_service.direct(
+        if fare_type != self.transport_service.fare_type:
+            service = TransportationService(
+                beam_width=self.transport_service.searcher.beam_width,
+                max_legs=self.transport_service.searcher.max_legs,
+                fare_type=fare_type,
+                fare_weight=self.transport_service.searcher.fare_weight,
+                distance_weight=self.transport_service.searcher.distance_weight,
+            )
+        else:
+            service = self.transport_service
+
+        return service.direct(
             origin=origin,
             destination=destination,
-            fare_type=fare_type,
         )
 
     # ------------------------------------------------------------------
@@ -196,7 +555,11 @@ class ItineraryService:
         fare_type: str = "normal",
     ):
         """
-        Add transportation information to an itinerary dictionary.
+        Add transportation information to an itinerary.
+
+        total_fare_npr returned by TransportationService is the
+        fare per traveler. The itinerary total is calculated using
+        the number of travelers.
         """
 
         transport = self.get_best_transportation(
@@ -213,14 +576,25 @@ class ItineraryService:
 
         itinerary["transportation"].append(transport)
 
-        current_cost = itinerary.get(
-            "total_transport_cost_npr",
-            0.0,
+        travelers = max(
+            1,
+            int(itinerary.get("travelers", 1)),
+        )
+
+        route_cost = (
+            float(transport["total_fare_npr"])
+            * travelers
+        )
+
+        current_cost = float(
+            itinerary.get(
+                "total_transport_cost_npr",
+                0.0,
+            )
         )
 
         itinerary["total_transport_cost_npr"] = (
-            current_cost
-            + transport["total_fare_npr"]
+            current_cost + route_cost
         )
 
         return itinerary
@@ -244,14 +618,14 @@ class ItineraryService:
             Pokhara
                 ↓
             Sarangkot
-
-        Each connection is obtained from the real DoTM route dataset.
         """
 
         routes = []
 
-        for i in range(len(locations) - 1):
+        if len(locations) < 2:
+            return routes
 
+        for i in range(len(locations) - 1):
             origin = locations[i]
             destination = locations[i + 1]
 
@@ -269,20 +643,30 @@ class ItineraryService:
         return routes
 
     # ------------------------------------------------------------------
-    # ITINERARY COST
+    # ITINERARY TRANSPORT COST
     # ------------------------------------------------------------------
 
     def calculate_transport_cost(
         self,
         routes: list[dict],
+        travelers: int = 1,
     ) -> float:
         """
-        Calculate total transportation cost.
+        Calculate total transportation cost for all routes.
+
+        TransportationService returns fare per traveler.
         """
 
-        return sum(
+        travelers = max(1, int(travelers))
+
+        per_person_total = sum(
             float(route.get("total_fare_npr", 0))
             for route in routes
+        )
+
+        return round(
+            per_person_total * travelers,
+            2,
         )
 
     # ------------------------------------------------------------------
@@ -304,12 +688,15 @@ class ItineraryService:
         Transportation comes from the official DoTM dataset.
         """
 
+        travelers = max(1, int(travelers))
+        duration_days = max(1, int(duration_days))
+
         itinerary = {
             "origin": origin,
             "destination": destination,
             "duration_days": duration_days,
             "travelers": travelers,
-            "budget_npr": budget_npr,
+            "budget_npr": float(budget_npr),
             "transportation": [],
             "days": [],
             "total_transport_cost_npr": 0.0,
@@ -326,19 +713,15 @@ class ItineraryService:
         )
 
         if route is not None:
+            itinerary["transportation"].append(route)
 
-            itinerary[
-                "transportation"
-            ].append(route)
-
-            itinerary[
-                "total_transport_cost_npr"
-            ] = (
-                route["total_fare_npr"]
+            itinerary["total_transport_cost_npr"] = (
+                float(route["total_fare_npr"])
                 * travelers
             )
 
         return itinerary
+
 
 # ----------------------------------------------------------------------
 # MANUAL TEST
@@ -352,13 +735,13 @@ if __name__ == "__main__":
 
     service = ItineraryService()
 
-    # --------------------------------------------------------------
-    # Create itinerary
-    # --------------------------------------------------------------
-
     print("\nTesting:")
     print("Kakadbhitta -> Pokhara")
     print("-" * 80)
+
+    # --------------------------------------------------------------
+    # Test 1: 2 travelers, normal fare
+    # --------------------------------------------------------------
 
     itinerary = service.create_basic_itinerary(
         origin="Kakadbhitta",
@@ -369,37 +752,14 @@ if __name__ == "__main__":
         fare_type="normal",
     )
 
-    # --------------------------------------------------------------
-    # Itinerary
-    # --------------------------------------------------------------
-
     print("\nITINERARY")
     print("-" * 80)
 
-    print(
-        f"Origin       : "
-        f"{itinerary['origin']}"
-    )
-
-    print(
-        f"Destination  : "
-        f"{itinerary['destination']}"
-    )
-
-    print(
-        f"Duration     : "
-        f"{itinerary['duration_days']} days"
-    )
-
-    print(
-        f"Travelers    : "
-        f"{itinerary['travelers']}"
-    )
-
-    print(
-        f"Budget       : "
-        f"NPR {itinerary['budget_npr']:,.2f}"
-    )
+    print(f"Origin       : {itinerary['origin']}")
+    print(f"Destination  : {itinerary['destination']}")
+    print(f"Duration     : {itinerary['duration_days']} days")
+    print(f"Travelers    : {itinerary['travelers']}")
+    print(f"Budget       : NPR {itinerary['budget_npr']:,.2f}")
 
     # --------------------------------------------------------------
     # Transportation
@@ -435,6 +795,30 @@ if __name__ == "__main__":
             f"NPR {itinerary['total_transport_cost_npr']:,.2f}"
         )
 
+        print(
+            f"Fare type    : "
+            f"{route['fare_type']}"
+        )
+
+        print(
+            f"Source       : "
+            f"{route['source_type']}"
+        )
+
+    # --------------------------------------------------------------
+    # Test transport cost independently
+    # --------------------------------------------------------------
+
+    transport_cost = service.calculate_transport_cost(
+        itinerary["transportation"],
+        travelers=itinerary["travelers"],
+    )
+
+    print(
+        f"\nCalculated transport cost : "
+        f"NPR {transport_cost:,.2f}"
+    )
+
     # --------------------------------------------------------------
     # Budget
     # --------------------------------------------------------------
@@ -448,9 +832,7 @@ if __name__ == "__main__":
         nights=2,
     )
 
-    transport = budget[
-        "components"
-    ]["transport"]
+    transport = budget["components"]["transport"]
 
     print(
         f"Transport source : "
@@ -482,9 +864,68 @@ if __name__ == "__main__":
         f"NPR {budget['total_expected_npr']:,.2f}"
     )
 
+        # --------------------------------------------------------------
+    # ACTIVITY RECOMMENDATION + SCHEDULING
     # --------------------------------------------------------------
-    # Complete
-    # --------------------------------------------------------------
+
+    print("\nACTIVITY RECOMMENDATION")
+    print("-" * 80)
+
+    activity_result = service.generate_activity_itinerary(
+        destination="Lalitpur",
+        interests=["culture", "heritage"],
+        season="autumn",
+        number_of_days=2,
+        user_latitude=27.6667,
+        user_longitude=85.3333,
+        max_distance_km=50,
+        preferred_duration_hours=2.0,
+        top_k=20,
+    )
+
+    print(
+        f"Recommendations : "
+        f"{activity_result['recommendation_count']}"
+    )
+
+    optimized = activity_result["optimized_itinerary"]
+
+    days = (
+        optimized.get("days")
+        or optimized.get("itinerary")
+        or []
+    )
+
+    print(
+        f"Scheduled days  : "
+        f"{len(days)}"
+    )
+
+    for index, day in enumerate(days, start=1):
+
+        print(f"\nDay {index}")
+
+        items = (
+            day.get("attractions")
+            or day.get("items")
+            or day.get("places")
+            or day.get("stops")
+            or []
+        )
+
+        for item in items:
+
+            if isinstance(item, dict):
+                name = (
+                    item.get("attraction_name")
+                    or item.get("name")
+                    or item.get("place_name")
+                    or "Unknown"
+                )
+            else:
+                name = str(item)
+
+            print(f"  - {name}")
 
     print("\n" + "=" * 80)
     print("ITINERARY SERVICE TEST COMPLETE")

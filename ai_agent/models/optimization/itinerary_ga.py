@@ -11,10 +11,21 @@ Pipeline:
             ↓
     ItineraryGA
             ↓
+    Final Schedule Rebuild
+            ↓
     Optimized Itinerary
 
-The GA does not generate recommendations itself.
-It only optimizes the itinerary produced by the recommendation/scheduling layer.
+IMPORTANT:
+The GA optimizes attraction ordering and day assignment.
+
+After optimization, timestamps are rebuilt from scratch so that:
+
+    - activities are chronological
+    - activities never overlap
+    - travel time is recalculated
+    - visit time is recalculated
+    - distance is recalculated
+    - daily totals are recalculated
 """
 
 import copy
@@ -22,22 +33,31 @@ import math
 import os
 import random
 import sys
-from typing import Any, Dict, List, Optional, Tuple
 
-import pandas as pd
+from typing import Any, Dict, List, Optional, Tuple
 
 
 # ============================================================================
 # PROJECT PATH
 # ============================================================================
 
-CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
+CURRENT_DIR = os.path.dirname(
+    os.path.abspath(__file__)
+)
+
 AI_AGENT_DIR = os.path.abspath(
-    os.path.join(CURRENT_DIR, "..", "..")
+    os.path.join(
+        CURRENT_DIR,
+        "..",
+        "..",
+    )
 )
 
 if AI_AGENT_DIR not in sys.path:
-    sys.path.insert(0, AI_AGENT_DIR)
+    sys.path.insert(
+        0,
+        AI_AGENT_DIR,
+    )
 
 
 # ============================================================================
@@ -53,31 +73,115 @@ DEFAULT_ELITE_SIZE = 4
 DEFAULT_START_HOUR = 9.0
 DEFAULT_END_HOUR = 18.0
 
+DEFAULT_LUNCH_START = 13.0
+DEFAULT_LUNCH_END = 14.0
+
 DEFAULT_MAX_DAILY_VISIT_HOURS = 8.0
 DEFAULT_MAX_DAILY_TRAVEL_HOURS = 2.0
 DEFAULT_MAX_DAILY_ATTRACTIONS = 6
 
-AVERAGE_TRAVEL_SPEED_KMH = 25.0
+DEFAULT_TRAVEL_SPEED_KMH = 25.0
+DEFAULT_MIN_TRAVEL_TIME_HOURS = 0.10
+
+DEFAULT_MIN_VISIT_DURATION_HOURS = 0.5
+DEFAULT_MAX_VISIT_DURATION_HOURS = 4.0
 
 
 # ============================================================================
 # HELPER FUNCTIONS
 # ============================================================================
 
-def safe_float(value: Any, default: float = 0.0) -> float:
-    """Safely convert a value to float."""
+def safe_float(
+    value: Any,
+    default: float = 0.0,
+) -> float:
+    """
+    Safely convert a value to float.
+    """
 
     if value is None:
         return default
 
     try:
+
         if isinstance(value, str):
             value = value.replace(",", "").strip()
 
         return float(value)
 
-    except (ValueError, TypeError):
+    except (
+        ValueError,
+        TypeError,
+    ):
         return default
+
+
+def safe_text(
+    value: Any,
+) -> str:
+    """
+    Safely convert value to text.
+    """
+
+    if value is None:
+        return ""
+
+    return str(value).strip()
+
+
+def format_time(
+    decimal_hour: float,
+) -> str:
+    """
+    Convert decimal hour to human-readable time.
+
+    Examples:
+
+        9.0  -> 9:00 AM
+        9.5  -> 9:30 AM
+        13.0 -> 1:00 PM
+    """
+
+    decimal_hour = max(
+        0.0,
+        float(decimal_hour),
+    )
+
+    hour = int(
+        decimal_hour
+    )
+
+    minute = int(
+        round(
+            (
+                decimal_hour
+                - hour
+            )
+            * 60
+        )
+    )
+
+    if minute >= 60:
+
+        hour += 1
+        minute -= 60
+
+    suffix = (
+        "AM"
+        if hour < 12
+        else "PM"
+    )
+
+    display_hour = hour % 12
+
+    if display_hour == 0:
+        display_hour = 12
+
+    return (
+        f"{display_hour}:"
+        f"{minute:02d} "
+        f"{suffix}"
+    )
 
 
 def haversine_distance_km(
@@ -86,27 +190,85 @@ def haversine_distance_km(
     latitude_2: float,
     longitude_2: float,
 ) -> float:
-    """Calculate Haversine distance in kilometres."""
+    """
+    Calculate Haversine distance in kilometres.
+    """
 
-    lat1 = math.radians(latitude_1)
-    lon1 = math.radians(longitude_1)
+    try:
 
-    lat2 = math.radians(latitude_2)
-    lon2 = math.radians(longitude_2)
+        latitude_1 = float(
+            latitude_1
+        )
+
+        longitude_1 = float(
+            longitude_1
+        )
+
+        latitude_2 = float(
+            latitude_2
+        )
+
+        longitude_2 = float(
+            longitude_2
+        )
+
+    except (
+        TypeError,
+        ValueError,
+    ):
+
+        return 0.0
+
+    lat1 = math.radians(
+        latitude_1
+    )
+
+    lon1 = math.radians(
+        longitude_1
+    )
+
+    lat2 = math.radians(
+        latitude_2
+    )
+
+    lon2 = math.radians(
+        longitude_2
+    )
 
     d_lat = lat2 - lat1
     d_lon = lon2 - lon1
 
     a = (
-        math.sin(d_lat / 2) ** 2
-        + math.cos(lat1)
-        * math.cos(lat2)
-        * math.sin(d_lon / 2) ** 2
+        math.sin(
+            d_lat / 2
+        ) ** 2
+        +
+        math.cos(lat1)
+        *
+        math.cos(lat2)
+        *
+        math.sin(
+            d_lon / 2
+        ) ** 2
     )
 
-    a = max(0.0, min(1.0, a))
+    a = max(
+        0.0,
+        min(
+            1.0,
+            a,
+        ),
+    )
 
-    return 6371.0 * 2.0 * math.asin(math.sqrt(a))
+    return (
+        6371.0
+        *
+        2.0
+        *
+        math.asin(
+            math.sqrt(a)
+        )
+    )
 
 
 # ============================================================================
@@ -117,22 +279,14 @@ class ItineraryGA:
     """
     Genetic Algorithm for itinerary optimization.
 
-    A chromosome represents the assignment and ordering of attractions
-    across itinerary days.
+    The chromosome represents attraction ordering.
 
-    Example:
+    Day sizes are preserved from the original GreedyScheduler
+    itinerary.
 
-        Day 1:
-            [A, B, C]
-
-        Day 2:
-            [D, E, F]
-
-    A chromosome internally becomes:
-
-        [A, B, C, D, E, F]
-
-    with day boundaries preserved separately.
+    After the GA finishes, the final attraction order is passed
+    through a fresh scheduling process so timestamps are never
+    copied from the old itinerary.
     """
 
     def __init__(
@@ -144,37 +298,89 @@ class ItineraryGA:
         elite_size: int = DEFAULT_ELITE_SIZE,
         random_seed: int = 42,
     ):
-        self.population_size = max(4, population_size)
-        self.generations = max(1, generations)
-        self.mutation_rate = max(0.0, min(1.0, mutation_rate))
-        self.crossover_rate = max(0.0, min(1.0, crossover_rate))
-        self.elite_size = max(1, min(elite_size, self.population_size - 1))
 
-        self.random = random.Random(random_seed)
+        self.population_size = max(
+            4,
+            int(population_size),
+        )
+
+        self.generations = max(
+            1,
+            int(generations),
+        )
+
+        self.mutation_rate = max(
+            0.0,
+            min(
+                1.0,
+                float(mutation_rate),
+            ),
+        )
+
+        self.crossover_rate = max(
+            0.0,
+            min(
+                1.0,
+                float(crossover_rate),
+            ),
+        )
+
+        self.elite_size = max(
+            1,
+            min(
+                int(elite_size),
+                self.population_size - 1,
+            ),
+        )
+
+        self.random = random.Random(
+            random_seed
+        )
 
     # ========================================================================
     # VALUE EXTRACTION
     # ========================================================================
 
-    def _get_days(self, itinerary: Any) -> List[Dict[str, Any]]:
-        """Extract itinerary days."""
+    def _get_days(
+        self,
+        itinerary: Any,
+    ) -> List[Dict[str, Any]]:
+        """
+        Extract itinerary days.
+        """
 
         if itinerary is None:
             return []
 
-        if isinstance(itinerary, dict):
+        if isinstance(
+            itinerary,
+            dict,
+        ):
 
-            days = itinerary.get("days")
+            days = itinerary.get(
+                "days"
+            )
 
-            if isinstance(days, list):
+            if isinstance(
+                days,
+                list,
+            ):
                 return days
 
-            days = itinerary.get("itinerary")
+            days = itinerary.get(
+                "itinerary"
+            )
 
-            if isinstance(days, list):
+            if isinstance(
+                days,
+                list,
+            ):
                 return days
 
-        if isinstance(itinerary, list):
+        if isinstance(
+            itinerary,
+            list,
+        ):
             return itinerary
 
         return []
@@ -183,9 +389,14 @@ class ItineraryGA:
         self,
         day: Dict[str, Any],
     ) -> List[Dict[str, Any]]:
-        """Extract attractions/schedule items from a day."""
+        """
+        Extract attraction items from a day.
+        """
 
-        if not isinstance(day, dict):
+        if not isinstance(
+            day,
+            dict,
+        ):
             return []
 
         for key in (
@@ -196,15 +407,26 @@ class ItineraryGA:
             "places",
             "visits",
         ):
-            value = day.get(key)
 
-            if isinstance(value, list):
+            value = day.get(
+                key
+            )
+
+            if isinstance(
+                value,
+                list,
+            ):
                 return value
 
         return []
 
-    def _get_name(self, attraction: Dict[str, Any]) -> str:
-        """Get attraction name."""
+    def _get_name(
+        self,
+        attraction: Dict[str, Any],
+    ) -> str:
+        """
+        Get attraction name.
+        """
 
         for key in (
             "attraction_name",
@@ -212,31 +434,48 @@ class ItineraryGA:
             "title",
             "place_name",
         ):
-            value = attraction.get(key)
+
+            value = attraction.get(
+                key
+            )
 
             if value is not None:
                 return str(value)
 
         return "Unknown Attraction"
 
-    def _get_id(self, attraction: Dict[str, Any]) -> str:
-        """Get stable attraction identifier."""
+    def _get_id(
+        self,
+        attraction: Dict[str, Any],
+    ) -> str:
+        """
+        Get stable attraction ID.
+        """
 
         for key in (
             "attraction_id",
             "id",
             "place_id",
         ):
-            value = attraction.get(key)
+
+            value = attraction.get(
+                key
+            )
 
             if value is not None:
                 return str(value)
 
-        # Fallback to name.
-        return self._get_name(attraction)
+        return self._get_name(
+            attraction
+        )
 
-    def _get_score(self, attraction: Dict[str, Any]) -> float:
-        """Get recommendation score."""
+    def _get_score(
+        self,
+        attraction: Dict[str, Any],
+    ) -> float:
+        """
+        Get recommendation score.
+        """
 
         for key in (
             "final_score",
@@ -244,7 +483,9 @@ class ItineraryGA:
             "score",
             "rank_score",
         ):
+
             if key in attraction:
+
                 return safe_float(
                     attraction.get(key),
                     0.0,
@@ -256,21 +497,33 @@ class ItineraryGA:
         self,
         attraction: Dict[str, Any],
     ) -> float:
-        """Get visit duration in hours."""
+        """
+        Get visit duration in hours.
+        """
 
-        for key in (
+        possible_keys = [
             "visit_duration_hours",
             "estimated_visit_duration_hours",
             "estimated_visit_duration",
             "duration_hours",
-            "visit_time",
-        ):
+        ]
+
+        for key in possible_keys:
+
             if key not in attraction:
                 continue
 
-            value = attraction.get(key)
+            value = attraction.get(
+                key
+            )
 
-            if isinstance(value, str):
+            if value is None:
+                continue
+
+            if isinstance(
+                value,
+                str,
+            ):
 
                 text = value.lower().strip()
 
@@ -278,28 +531,123 @@ class ItineraryGA:
                     continue
 
                 try:
-                    number = float(text.split()[0])
+
+                    number = float(
+                        text.split()[0]
+                    )
 
                     if "minute" in text:
-                        return max(0.25, number / 60.0)
 
-                    return max(0.25, number)
+                        duration = (
+                            number / 60.0
+                        )
 
-                except (ValueError, IndexError):
+                    else:
+
+                        duration = number
+
+                except (
+                    ValueError,
+                    IndexError,
+                ):
                     continue
 
-            numeric = safe_float(value, 0.0)
+            else:
 
-            if numeric > 0:
-                return numeric
+                duration = safe_float(
+                    value,
+                    0.0,
+                )
 
-        return 1.0
+            if duration > 0:
+
+                return max(
+                    DEFAULT_MIN_VISIT_DURATION_HOURS,
+                    min(
+                        DEFAULT_MAX_VISIT_DURATION_HOURS,
+                        duration,
+                    ),
+                )
+
+        return DEFAULT_MIN_VISIT_DURATION_HOURS
+
+    def _get_interests(
+        self,
+        attraction: Dict[str, Any],
+    ) -> List[str]:
+        """
+        Get matched interests.
+        """
+
+        value = attraction.get(
+            "matched_interests",
+            [],
+        )
+
+        if isinstance(
+            value,
+            list,
+        ):
+            return [
+                str(item).strip().lower()
+                for item in value
+                if str(item).strip()
+            ]
+
+        if isinstance(
+            value,
+            tuple,
+        ):
+            return [
+                str(item).strip().lower()
+                for item in value
+                if str(item).strip()
+            ]
+
+        if isinstance(
+            value,
+            set,
+        ):
+            return [
+                str(item).strip().lower()
+                for item in value
+                if str(item).strip()
+            ]
+
+        if isinstance(
+            value,
+            str,
+        ):
+
+            value = value.strip()
+
+            if not value:
+                return []
+
+            value = value.strip(
+                "[]"
+            )
+
+            return [
+                item.strip().strip(
+                    "'\""
+                ).lower()
+                for item in value.split(",")
+                if item.strip()
+            ]
+
+        return []
 
     def _get_coordinates(
         self,
         attraction: Dict[str, Any],
-    ) -> Tuple[Optional[float], Optional[float]]:
-        """Get latitude and longitude."""
+    ) -> Tuple[
+        Optional[float],
+        Optional[float],
+    ]:
+        """
+        Get latitude and longitude.
+        """
 
         latitude = None
         longitude = None
@@ -308,121 +656,46 @@ class ItineraryGA:
             "latitude",
             "lat",
         ):
-            if key in attraction:
-                value = safe_float(
-                    attraction.get(key),
-                    0.0,
-                )
 
-                if value != 0.0:
-                    latitude = value
+            if key in attraction:
+
+                try:
+                    latitude = float(
+                        attraction[key]
+                    )
                     break
+                except (
+                    TypeError,
+                    ValueError,
+                ):
+                    pass
 
         for key in (
             "longitude",
-            "long",
-            "lng",
             "lon",
+            "lng",
         ):
+
             if key in attraction:
-                value = safe_float(
-                    attraction.get(key),
-                    0.0,
-                )
 
-                if value != 0.0:
-                    longitude = value
+                try:
+                    longitude = float(
+                        attraction[key]
+                    )
                     break
+                except (
+                    TypeError,
+                    ValueError,
+                ):
+                    pass
 
-        return latitude, longitude
-
-    def _get_interests(
-        self,
-        attraction: Dict[str, Any],
-    ) -> List[str]:
-        """Extract matched interests."""
-
-        for key in (
-            "matched_interests",
-            "interests",
-            "matched_interest",
-        ):
-            value = attraction.get(key)
-
-            if isinstance(value, list):
-                return [
-                    str(item).strip().lower()
-                    for item in value
-                    if str(item).strip()
-                ]
-
-            if isinstance(value, str):
-                return [
-                    item.strip().lower()
-                    for item in value.split(",")
-                    if item.strip()
-                ]
-
-        return []
+        return (
+            latitude,
+            longitude,
+        )
 
     # ========================================================================
-    # CHROMOSOME
-    # ========================================================================
-
-    def _flatten_itinerary(
-        self,
-        itinerary: Any,
-    ) -> Tuple[List[Dict[str, Any]], List[int]]:
-        """
-        Flatten itinerary attractions.
-
-        Returns:
-
-            attractions
-            original day sizes
-        """
-
-        days = self._get_days(itinerary)
-
-        attractions = []
-        day_sizes = []
-
-        for day in days:
-
-            items = self._get_day_items(day)
-
-            day_sizes.append(len(items))
-
-            for item in items:
-
-                if isinstance(item, dict):
-                    attractions.append(copy.deepcopy(item))
-
-        return attractions, day_sizes
-
-    def _build_days_from_chromosome(
-        self,
-        chromosome: List[Dict[str, Any]],
-        day_sizes: List[int],
-    ) -> List[List[Dict[str, Any]]]:
-        """Split chromosome back into daily groups."""
-
-        result = []
-
-        index = 0
-
-        for size in day_sizes:
-
-            result.append(
-                chromosome[index:index + size]
-            )
-
-            index += size
-
-        return result
-
-    # ========================================================================
-    # TRAVEL
+    # ROUTING METRICS
     # ========================================================================
 
     def _travel_distance(
@@ -430,10 +703,21 @@ class ItineraryGA:
         first: Dict[str, Any],
         second: Dict[str, Any],
     ) -> float:
-        """Distance between two attractions."""
+        """
+        Calculate distance between two attractions.
+        """
 
-        lat1, lon1 = self._get_coordinates(first)
-        lat2, lon2 = self._get_coordinates(second)
+        lat1, lon1 = (
+            self._get_coordinates(
+                first
+            )
+        )
+
+        lat2, lon2 = (
+            self._get_coordinates(
+                second
+            )
+        )
 
         if (
             lat1 is None
@@ -455,17 +739,25 @@ class ItineraryGA:
         first: Dict[str, Any],
         second: Dict[str, Any],
     ) -> float:
-        """Approximate travel time in hours."""
+        """
+        Approximate travel time in hours.
+        """
 
-        distance = self._travel_distance(
-            first,
-            second,
+        distance = (
+            self._travel_distance(
+                first,
+                second,
+            )
         )
 
         if distance <= 0:
-            return 0.1
+            return DEFAULT_MIN_TRAVEL_TIME_HOURS
 
-        return distance / AVERAGE_TRAVEL_SPEED_KMH
+        return max(
+            distance
+            / DEFAULT_TRAVEL_SPEED_KMH,
+            DEFAULT_MIN_TRAVEL_TIME_HOURS,
+        )
 
     # ========================================================================
     # DAILY METRICS
@@ -475,8 +767,11 @@ class ItineraryGA:
         self,
         day: List[Dict[str, Any]],
     ) -> float:
+
         return sum(
-            self._get_visit_duration(item)
+            self._get_visit_duration(
+                item
+            )
             for item in day
         )
 
@@ -490,11 +785,15 @@ class ItineraryGA:
 
         total = 0.0
 
-        for index in range(len(day) - 1):
+        for index in range(
+            len(day) - 1
+        ):
 
-            total += self._travel_time(
-                day[index],
-                day[index + 1],
+            total += (
+                self._travel_time(
+                    day[index],
+                    day[index + 1],
+                )
             )
 
         return total
@@ -512,172 +811,106 @@ class ItineraryGA:
                 day[index],
                 day[index + 1],
             )
-            for index in range(len(day) - 1)
-        )
-
-    # ========================================================================
-    # FITNESS
-    # ========================================================================
-
-    def _fitness(
-        self,
-        chromosome: List[Dict[str, Any]],
-        day_sizes: List[int],
-        requested_interests: Optional[List[str]] = None,
-    ) -> float:
-        """
-        Calculate chromosome fitness.
-
-        Higher is better.
-        """
-
-        days = self._build_days_from_chromosome(
-            chromosome,
-            day_sizes,
-        )
-
-        if not chromosome:
-            return 0.0
-
-        requested = {
-            str(item).strip().lower()
-            for item in (requested_interests or [])
-            if str(item).strip()
-        }
-
-        total_score = 0.0
-        total_distance = 0.0
-        total_travel = 0.0
-
-        # --------------------------------------------------------------------
-        # Recommendation quality
-        # --------------------------------------------------------------------
-
-        recommendation_scores = [
-            self._get_score(item)
-            for item in chromosome
-        ]
-
-        average_score = (
-            sum(recommendation_scores)
-            / len(recommendation_scores)
-        )
-
-        total_score += average_score * 40.0
-
-        # --------------------------------------------------------------------
-        # Interest coverage
-        # --------------------------------------------------------------------
-
-        if requested:
-
-            matched = set()
-
-            for item in chromosome:
-                matched.update(
-                    self._get_interests(item)
-                )
-
-            coverage = (
-                len(matched.intersection(requested))
-                / len(requested)
+            for index in range(
+                len(day) - 1
             )
+        )
 
-            total_score += coverage * 30.0
+    # ========================================================================
+    # FLATTEN
+    # ========================================================================
 
-        # --------------------------------------------------------------------
-        # Daily feasibility
-        # --------------------------------------------------------------------
+    def _flatten_itinerary(
+        self,
+        itinerary: Any,
+    ) -> Tuple[
+        List[Dict[str, Any]],
+        List[int],
+    ]:
+        """
+        Flatten itinerary while preserving day sizes.
+        """
+
+        days = self._get_days(
+            itinerary
+        )
+
+        attractions = []
+
+        day_sizes = []
 
         for day in days:
 
-            visit_hours = self._daily_visit_hours(day)
-            travel_hours = self._daily_travel_hours(day)
+            items = self._get_day_items(
+                day
+            )
 
-            total_distance += self._daily_distance(day)
-            total_travel += travel_hours
+            clean_items = []
 
-            # Too many attractions.
-            if len(day) > DEFAULT_MAX_DAILY_ATTRACTIONS:
+            for item in items:
 
-                excess = (
-                    len(day)
-                    - DEFAULT_MAX_DAILY_ATTRACTIONS
-                )
+                if isinstance(
+                    item,
+                    dict,
+                ):
+                    clean_items.append(
+                        copy.deepcopy(item)
+                    )
 
-                total_score -= excess * 15.0
+            attractions.extend(
+                clean_items
+            )
 
-            # Too much visit time.
-            if visit_hours > DEFAULT_MAX_DAILY_VISIT_HOURS:
+            day_sizes.append(
+                len(clean_items)
+            )
 
-                excess = (
-                    visit_hours
-                    - DEFAULT_MAX_DAILY_VISIT_HOURS
-                )
-
-                total_score -= excess * 15.0
-
-            # Too much travel.
-            if travel_hours > DEFAULT_MAX_DAILY_TRAVEL_HOURS:
-
-                excess = (
-                    travel_hours
-                    - DEFAULT_MAX_DAILY_TRAVEL_HOURS
-                )
-
-                total_score -= excess * 12.0
-
-        # --------------------------------------------------------------------
-        # Travel efficiency
-        # --------------------------------------------------------------------
-
-        travel_penalty = (
-            total_distance * 0.35
-            + total_travel * 4.0
+        return (
+            attractions,
+            day_sizes,
         )
 
-        total_score -= travel_penalty
+    # ========================================================================
+    # BUILD DAYS
+    # ========================================================================
 
-        # --------------------------------------------------------------------
-        # Diversity
-        # --------------------------------------------------------------------
+    def _build_days_from_chromosome(
+        self,
+        chromosome: List[Dict[str, Any]],
+        day_sizes: List[int],
+    ) -> List[List[Dict[str, Any]]]:
+        """
+        Split chromosome back into itinerary days.
+        """
 
-        categories = []
+        days = []
 
-        for item in chromosome:
+        cursor = 0
 
-            category = str(
-                item.get("category", "")
-            ).strip().lower()
+        for size in day_sizes:
 
-            if category:
-                categories.append(category)
+            day = []
 
-        if categories:
+            for _ in range(size):
 
-            diversity = len(
-                set(categories)
-            ) / len(categories)
+                if cursor >= len(
+                    chromosome
+                ):
+                    break
 
-            total_score += diversity * 10.0
+                day.append(
+                    copy.deepcopy(
+                        chromosome[cursor]
+                    )
+                )
 
-        # --------------------------------------------------------------------
-        # Duplicate penalty
-        # --------------------------------------------------------------------
+                cursor += 1
 
-        ids = [
-            self._get_id(item)
-            for item in chromosome
-        ]
+            days.append(
+                day
+            )
 
-        duplicate_count = (
-            len(ids)
-            - len(set(ids))
-        )
-
-        total_score -= duplicate_count * 50.0
-
-        return total_score
+        return days
 
     # ========================================================================
     # INITIAL POPULATION
@@ -688,59 +921,71 @@ class ItineraryGA:
         attractions: List[Dict[str, Any]],
         day_sizes: List[int],
     ) -> List[List[Dict[str, Any]]]:
+        """
+        Create initial GA population.
+        """
 
         population = []
 
-        # Keep original GreedyScheduler itinerary.
-        population.append(
-            copy.deepcopy(attractions)
+        base = copy.deepcopy(
+            attractions
         )
 
-        for _ in range(
-            self.population_size - 1
-        ):
+        population.append(
+            copy.deepcopy(base)
+        )
+
+        while len(population) < self.population_size:
 
             chromosome = copy.deepcopy(
-                attractions
+                base
             )
 
-            self.random.shuffle(chromosome)
+            self.random.shuffle(
+                chromosome
+            )
 
-            population.append(chromosome)
+            population.append(
+                chromosome
+            )
 
         return population
 
     # ========================================================================
-    # SELECTION
+    # TOURNAMENT SELECTION
     # ========================================================================
 
     def _tournament_selection(
         self,
         population: List[List[Dict[str, Any]]],
         fitnesses: List[float],
+        tournament_size: int = 3,
     ) -> List[Dict[str, Any]]:
+        """
+        Tournament selection.
+        """
 
-        tournament_size = min(
-            4,
+        count = min(
+            tournament_size,
             len(population),
         )
 
-        candidates = self.random.sample(
+        indices = self.random.sample(
             range(len(population)),
-            tournament_size,
+            count,
         )
 
-        winner = max(
-            candidates,
+        best_index = max(
+            indices,
             key=lambda index: fitnesses[index],
         )
 
         return copy.deepcopy(
-            population[winner]
+            population[best_index]
         )
 
     # ========================================================================
-    # CROSSOVER
+    # ORDER CROSSOVER
     # ========================================================================
 
     def _crossover(
@@ -748,13 +993,25 @@ class ItineraryGA:
         parent_a: List[Dict[str, Any]],
         parent_b: List[Dict[str, Any]],
     ) -> List[Dict[str, Any]]:
+        """
+        Order-preserving crossover.
+        """
 
         if (
             len(parent_a) < 2
-            or self.random.random()
+            or len(parent_b) < 2
+        ):
+            return copy.deepcopy(
+                parent_a
+            )
+
+        if (
+            self.random.random()
             > self.crossover_rate
         ):
-            return copy.deepcopy(parent_a)
+            return copy.deepcopy(
+                parent_a
+            )
 
         size = len(parent_a)
 
@@ -765,44 +1022,80 @@ class ItineraryGA:
             )
         )
 
-        child: List[Optional[Dict[str, Any]]] = [
+        child = [
             None
-        ] * size
+            for _ in range(size)
+        ]
 
-        child[start:end] = copy.deepcopy(
-            parent_a[start:end]
+        child[start:end] = (
+            copy.deepcopy(
+                parent_a[start:end]
+            )
         )
 
         used_ids = {
             self._get_id(item)
-            for item in child[start:end]
+            for item in child
             if item is not None
         }
 
-        fill_items = [
-            item
-            for item in parent_b
-            if self._get_id(item)
-            not in used_ids
-        ]
+        insert_position = 0
 
-        fill_index = 0
+        for item in parent_b:
 
+            item_id = self._get_id(
+                item
+            )
+
+            if item_id in used_ids:
+                continue
+
+            while (
+                insert_position < size
+                and child[insert_position]
+                is not None
+            ):
+                insert_position += 1
+
+            if insert_position >= size:
+                break
+
+            child[
+                insert_position
+            ] = copy.deepcopy(
+                item
+            )
+
+            used_ids.add(
+                item_id
+            )
+
+        # Safety fallback.
         for index in range(size):
 
             if child[index] is None:
 
-                child[index] = copy.deepcopy(
-                    fill_items[fill_index]
-                )
+                for item in parent_a:
 
-                fill_index += 1
+                    item_id = self._get_id(
+                        item
+                    )
 
-        return [
-            item
-            for item in child
-            if item is not None
-        ]
+                    if item_id not in used_ids:
+
+                        child[index] = (
+                            copy.deepcopy(
+                                item
+                            )
+                        )
+
+                        used_ids.add(
+                            item_id
+                        )
+
+                        break
+
+        return child
 
     # ========================================================================
     # MUTATION
@@ -812,84 +1105,726 @@ class ItineraryGA:
         self,
         chromosome: List[Dict[str, Any]],
     ) -> List[Dict[str, Any]]:
+        """
+        Swap mutation.
+        """
 
         chromosome = copy.deepcopy(
             chromosome
         )
 
+        if len(chromosome) < 2:
+            return chromosome
+
         if (
-            len(chromosome) < 2
-            or self.random.random()
+            self.random.random()
             > self.mutation_rate
         ):
             return chromosome
 
-        mutation_type = self.random.choice(
-            [
-                "swap",
-                "reverse",
-                "move",
-            ]
+        index_a, index_b = (
+            self.random.sample(
+                range(
+                    len(chromosome)
+                ),
+                2,
+            )
         )
 
-        if mutation_type == "swap":
-
-            first, second = self.random.sample(
-                range(len(chromosome)),
-                2,
-            )
-
-            chromosome[first], chromosome[second] = (
-                chromosome[second],
-                chromosome[first],
-            )
-
-        elif mutation_type == "reverse":
-
-            first, second = sorted(
-                self.random.sample(
-                    range(len(chromosome)),
-                    2,
-                )
-            )
-
-            chromosome[first:second] = reversed(
-                chromosome[first:second]
-            )
-
-        elif mutation_type == "move":
-
-            first, second = self.random.sample(
-                range(len(chromosome)),
-                2,
-            )
-
-            item = chromosome.pop(first)
-
-            chromosome.insert(
-                second,
-                item,
-            )
+        chromosome[index_a], chromosome[index_b] = (
+            chromosome[index_b],
+            chromosome[index_a],
+        )
 
         return chromosome
 
     # ========================================================================
-    # OPTIMIZATION
+    # FITNESS
+    # ========================================================================
+
+    def _fitness(
+        self,
+        chromosome: List[Dict[str, Any]],
+        day_sizes: List[int],
+        requested_interests: Optional[
+            List[str]
+        ] = None,
+    ) -> float:
+        """
+        Calculate chromosome fitness.
+
+        Higher is better.
+        """
+
+        if not chromosome:
+            return 0.0
+
+        days = (
+            self._build_days_from_chromosome(
+                chromosome,
+                day_sizes,
+            )
+        )
+
+        requested = {
+            str(item).strip().lower()
+            for item in (
+                requested_interests or []
+            )
+            if str(item).strip()
+        }
+
+        total_score = 0.0
+
+        total_distance = 0.0
+
+        total_travel = 0.0
+
+        # ----------------------------------------------------
+        # Recommendation quality
+        # ----------------------------------------------------
+
+        recommendation_scores = [
+            self._get_score(item)
+            for item in chromosome
+        ]
+
+        average_score = (
+            sum(
+                recommendation_scores
+            )
+            / len(
+                recommendation_scores
+            )
+        )
+
+        total_score += (
+            average_score
+            * 40.0
+        )
+
+        # ----------------------------------------------------
+        # Interest coverage
+        # ----------------------------------------------------
+
+        if requested:
+
+            matched = set()
+
+            for item in chromosome:
+
+                matched.update(
+                    self._get_interests(
+                        item
+                    )
+                )
+
+            coverage = (
+                len(
+                    matched.intersection(
+                        requested
+                    )
+                )
+                / len(requested)
+            )
+
+            total_score += (
+                coverage
+                * 30.0
+            )
+
+        # ----------------------------------------------------
+        # Daily feasibility
+        # ----------------------------------------------------
+
+        for day in days:
+
+            visit_hours = (
+                self._daily_visit_hours(
+                    day
+                )
+            )
+
+            travel_hours = (
+                self._daily_travel_hours(
+                    day
+                )
+            )
+
+            distance = (
+                self._daily_distance(
+                    day
+                )
+            )
+
+            total_distance += distance
+
+            total_travel += travel_hours
+
+            # Too many attractions.
+            if (
+                len(day)
+                > DEFAULT_MAX_DAILY_ATTRACTIONS
+            ):
+
+                excess = (
+                    len(day)
+                    - DEFAULT_MAX_DAILY_ATTRACTIONS
+                )
+
+                total_score -= (
+                    excess
+                    * 15.0
+                )
+
+            # Too much visit time.
+            if (
+                visit_hours
+                > DEFAULT_MAX_DAILY_VISIT_HOURS
+            ):
+
+                excess = (
+                    visit_hours
+                    - DEFAULT_MAX_DAILY_VISIT_HOURS
+                )
+
+                total_score -= (
+                    excess
+                    * 15.0
+                )
+
+            # Too much travel.
+            if (
+                travel_hours
+                > DEFAULT_MAX_DAILY_TRAVEL_HOURS
+            ):
+
+                excess = (
+                    travel_hours
+                    - DEFAULT_MAX_DAILY_TRAVEL_HOURS
+                )
+
+                total_score -= (
+                    excess
+                    * 12.0
+                )
+
+            # ------------------------------------------------
+            # NEW:
+            # Total time must fit inside the day.
+            # ------------------------------------------------
+
+            available_hours = (
+                DEFAULT_END_HOUR
+                - DEFAULT_START_HOUR
+            )
+
+            required_hours = (
+                visit_hours
+                + travel_hours
+            )
+
+            if (
+                required_hours
+                > available_hours
+            ):
+
+                excess = (
+                    required_hours
+                    - available_hours
+                )
+
+                total_score -= (
+                    excess
+                    * 25.0
+                )
+
+        # ----------------------------------------------------
+        # Travel efficiency
+        # ----------------------------------------------------
+
+        travel_penalty = (
+            total_distance
+            * 0.35
+            +
+            total_travel
+            * 4.0
+        )
+
+        total_score -= (
+            travel_penalty
+        )
+
+        # ----------------------------------------------------
+        # Diversity
+        # ----------------------------------------------------
+
+        categories = []
+
+        for item in chromosome:
+
+            category = str(
+                item.get(
+                    "category",
+                    ""
+                )
+            ).strip().lower()
+
+            if category:
+                categories.append(
+                    category
+                )
+
+        unique_categories = len(
+            set(categories)
+        )
+
+        if unique_categories > 1:
+
+            total_score += (
+                min(
+                    unique_categories,
+                    5,
+                )
+                * 2.0
+            )
+
+        return float(
+            total_score
+        )
+
+    # ========================================================================
+    # FINAL SCHEDULE REBUILD
+    # ========================================================================
+
+    def _reschedule_day(
+        self,
+        items: List[Dict[str, Any]],
+        day: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """
+        Rebuild timestamps after GA changes attraction order.
+
+        This is the key fix for the original overlapping timestamp bug.
+        """
+
+        if not items:
+
+            return {
+                **day,
+                "items": [],
+                "total_attractions": 0,
+                "total_distance_km": 0.0,
+                "total_travel_time_hours": 0.0,
+                "total_visit_time_hours": 0.0,
+                "interests_covered": [],
+            }
+
+        start_location = day.get(
+            "start_location",
+            {},
+        )
+
+        current_location = {
+            "latitude": start_location.get(
+                "latitude"
+            ),
+            "longitude": start_location.get(
+                "longitude"
+            ),
+        }
+
+        current_time = (
+            DEFAULT_START_HOUR
+        )
+
+        scheduled_items = []
+
+        total_distance = 0.0
+
+        total_travel_time = 0.0
+
+        total_visit_time = 0.0
+
+        used_interests = set()
+
+        for item in items:
+
+            item = copy.deepcopy(
+                item
+            )
+
+            # ------------------------------------------------
+            # Current coordinates
+            # ------------------------------------------------
+
+            previous_lat = safe_float(
+                current_location.get(
+                    "latitude"
+                ),
+                None,
+            )
+
+            previous_lon = safe_float(
+                current_location.get(
+                    "longitude"
+                ),
+                None,
+            )
+
+            current_lat, current_lon = (
+                self._get_coordinates(
+                    item
+                )
+            )
+
+            # ------------------------------------------------
+            # Travel
+            # ------------------------------------------------
+
+            if (
+                previous_lat is not None
+                and previous_lon is not None
+                and current_lat is not None
+                and current_lon is not None
+            ):
+
+                distance_km = (
+                    haversine_distance_km(
+                        previous_lat,
+                        previous_lon,
+                        current_lat,
+                        current_lon,
+                    )
+                )
+
+            else:
+
+                distance_km = safe_float(
+                    item.get(
+                        "distance_from_previous_km"
+                    ),
+                    0.0,
+                )
+
+            travel_time = max(
+                distance_km
+                / DEFAULT_TRAVEL_SPEED_KMH,
+                DEFAULT_MIN_TRAVEL_TIME_HOURS,
+            )
+
+            # ------------------------------------------------
+            # Visit duration
+            # ------------------------------------------------
+
+            visit_duration = (
+                self._get_visit_duration(
+                    item
+                )
+            )
+
+            # ------------------------------------------------
+            # Lunch handling
+            # ------------------------------------------------
+
+            if (
+                current_time
+                >= DEFAULT_LUNCH_START
+                and current_time
+                < DEFAULT_LUNCH_END
+            ):
+
+                current_time = (
+                    DEFAULT_LUNCH_END
+                )
+
+            arrival_time = (
+                current_time
+                + travel_time
+            )
+
+            # If the activity would overlap
+            # the lunch period, move it after lunch.
+            if (
+                arrival_time
+                < DEFAULT_LUNCH_START
+                and
+                arrival_time
+                + visit_duration
+                > DEFAULT_LUNCH_START
+            ):
+
+                arrival_time = (
+                    DEFAULT_LUNCH_END
+                )
+
+            visit_start = (
+                arrival_time
+            )
+
+            visit_end = (
+                visit_start
+                + visit_duration
+            )
+
+            # ------------------------------------------------
+            # Day-end validation
+            # ------------------------------------------------
+
+            if (
+                visit_end
+                > DEFAULT_END_HOUR
+            ):
+
+                # Try again after lunch.
+                if (
+                    visit_start
+                    < DEFAULT_LUNCH_END
+                ):
+
+                    visit_start = (
+                        DEFAULT_LUNCH_END
+                    )
+
+                    visit_end = (
+                        visit_start
+                        + visit_duration
+                    )
+
+                if (
+                    visit_end
+                    > DEFAULT_END_HOUR
+                ):
+                    continue
+
+            # ------------------------------------------------
+            # Update item
+            # ------------------------------------------------
+
+            item["order"] = (
+                len(scheduled_items)
+                + 1
+            )
+
+            item[
+                "distance_from_previous_km"
+            ] = round(
+                distance_km,
+                2,
+            )
+
+            item[
+                "travel_time_hours"
+            ] = round(
+                travel_time,
+                2,
+            )
+
+            item[
+                "visit_duration_hours"
+            ] = round(
+                visit_duration,
+                2,
+            )
+
+            item["start_time"] = (
+                format_time(
+                    visit_start
+                )
+            )
+
+            item["end_time"] = (
+                format_time(
+                    visit_end
+                )
+            )
+
+            scheduled_items.append(
+                item
+            )
+
+            total_distance += (
+                distance_km
+            )
+
+            total_travel_time += (
+                travel_time
+            )
+
+            total_visit_time += (
+                visit_duration
+            )
+
+            used_interests.update(
+                self._get_interests(
+                    item
+                )
+            )
+
+            # CRITICAL:
+            # The next activity starts after
+            # the current activity finishes.
+            current_time = (
+                visit_end
+            )
+
+            current_location = {
+                "latitude": current_lat,
+                "longitude": current_lon,
+            }
+
+        return {
+            **day,
+
+            "items": scheduled_items,
+
+            "total_attractions": len(
+                scheduled_items
+            ),
+
+            "total_distance_km": round(
+                total_distance,
+                2,
+            ),
+
+            "total_travel_time_hours": round(
+                total_travel_time,
+                2,
+            ),
+
+            "total_visit_time_hours": round(
+                total_visit_time,
+                2,
+            ),
+
+            "interests_covered": sorted(
+                used_interests
+            ),
+        }
+
+    def _reschedule_optimized_itinerary(
+        self,
+        optimized_itinerary: Dict[str, Any],
+        optimized_days: List[
+            List[Dict[str, Any]]
+        ],
+    ) -> Dict[str, Any]:
+        """
+        Recalculate all timestamps and route metrics
+        after GA optimization.
+        """
+
+        output_days = (
+            self._get_days(
+                optimized_itinerary
+            )
+        )
+
+        rebuilt_days = []
+
+        for index, items in enumerate(
+            optimized_days
+        ):
+
+            if index >= len(
+                output_days
+            ):
+                break
+
+            day = output_days[
+                index
+            ]
+
+            rebuilt_day = (
+                self._reschedule_day(
+                    items=items,
+                    day=day,
+                )
+            )
+
+            rebuilt_days.append(
+                rebuilt_day
+            )
+
+        optimized_itinerary[
+            "days"
+        ] = rebuilt_days
+
+        # ----------------------------------------------------
+        # Recalculate overall totals
+        # ----------------------------------------------------
+
+        optimized_itinerary[
+            "total_attractions"
+        ] = sum(
+            day.get(
+                "total_attractions",
+                0,
+            )
+            for day in rebuilt_days
+        )
+
+        optimized_itinerary[
+            "total_distance_km"
+        ] = round(
+            sum(
+                day.get(
+                    "total_distance_km",
+                    0.0,
+                )
+                for day in rebuilt_days
+            ),
+            2,
+        )
+
+        optimized_itinerary[
+            "total_travel_time_hours"
+        ] = round(
+            sum(
+                day.get(
+                    "total_travel_time_hours",
+                    0.0,
+                )
+                for day in rebuilt_days
+            ),
+            2,
+        )
+
+        optimized_itinerary[
+            "total_visit_time_hours"
+        ] = round(
+            sum(
+                day.get(
+                    "total_visit_time_hours",
+                    0.0,
+                )
+                for day in rebuilt_days
+            ),
+            2,
+        )
+
+        return optimized_itinerary
+
+    # ========================================================================
+    # MAIN OPTIMIZATION
     # ========================================================================
 
     def optimize(
         self,
         itinerary: Any,
-        requested_interests: Optional[List[str]] = None,
+        requested_interests: Optional[
+            List[str]
+        ] = None,
     ) -> Dict[str, Any]:
         """
         Optimize a GreedyScheduler itinerary.
 
-        Returns a copy of the original itinerary with optimized days
-        and GA metadata.
+        The final schedule is rebuilt after GA optimization.
         """
 
-        original = copy.deepcopy(itinerary)
+        original = copy.deepcopy(
+            itinerary
+        )
 
         days = self._get_days(
             original
@@ -899,21 +1834,32 @@ class ItineraryGA:
 
             return {
                 "optimized": False,
-                "reason": "No itinerary days found.",
+                "reason": (
+                    "No itinerary days found."
+                ),
                 "itinerary": original,
             }
 
         attractions, day_sizes = (
-            self._flatten_itinerary(original)
+            self._flatten_itinerary(
+                original
+            )
         )
 
         if len(attractions) < 2:
 
             return {
                 "optimized": False,
-                "reason": "Not enough attractions for GA optimization.",
+                "reason": (
+                    "Not enough attractions "
+                    "for GA optimization."
+                ),
                 "itinerary": original,
             }
+
+        # ----------------------------------------------------
+        # Initial population
+        # ----------------------------------------------------
 
         population = (
             self._create_initial_population(
@@ -934,6 +1880,10 @@ class ItineraryGA:
 
         history = []
 
+        # ----------------------------------------------------
+        # Evolution
+        # ----------------------------------------------------
+
         for generation in range(
             self.generations
         ):
@@ -948,33 +1898,50 @@ class ItineraryGA:
             ]
 
             generation_best_index = max(
-                range(len(population)),
-                key=lambda index: fitnesses[index],
+                range(
+                    len(population)
+                ),
+                key=lambda index:
+                    fitnesses[index],
             )
 
             generation_best_fitness = (
-                fitnesses[generation_best_index]
+                fitnesses[
+                    generation_best_index
+                ]
             )
 
-            if generation_best_fitness > best_fitness:
+            if (
+                generation_best_fitness
+                > best_fitness
+            ):
 
                 best_fitness = (
                     generation_best_fitness
                 )
 
-                best_chromosome = copy.deepcopy(
-                    population[
-                        generation_best_index
-                    ]
+                best_chromosome = (
+                    copy.deepcopy(
+                        population[
+                            generation_best_index
+                        ]
+                    )
                 )
 
             history.append(
                 generation_best_fitness
             )
 
+            # ------------------------------------------------
+            # Elitism
+            # ------------------------------------------------
+
             ranked_indices = sorted(
-                range(len(population)),
-                key=lambda index: fitnesses[index],
+                range(
+                    len(population)
+                ),
+                key=lambda index:
+                    fitnesses[index],
                 reverse=True,
             )
 
@@ -987,7 +1954,14 @@ class ItineraryGA:
                 ]
             ]
 
-            while len(next_population) < self.population_size:
+            # ------------------------------------------------
+            # Generate children
+            # ------------------------------------------------
+
+            while (
+                len(next_population)
+                < self.population_size
+            ):
 
                 parent_a = (
                     self._tournament_selection(
@@ -1003,20 +1977,30 @@ class ItineraryGA:
                     )
                 )
 
-                child = self._crossover(
-                    parent_a,
-                    parent_b,
+                child = (
+                    self._crossover(
+                        parent_a,
+                        parent_b,
+                    )
                 )
 
-                child = self._mutate(
-                    child
+                child = (
+                    self._mutate(
+                        child
+                    )
                 )
 
                 next_population.append(
                     child
                 )
 
-            population = next_population
+            population = (
+                next_population
+            )
+
+        # ----------------------------------------------------
+        # Build optimized attraction groups
+        # ----------------------------------------------------
 
         optimized_days = (
             self._build_days_from_chromosome(
@@ -1025,371 +2009,230 @@ class ItineraryGA:
             )
         )
 
-        optimized_itinerary = copy.deepcopy(
-            original
-        )
-
-        output_days = (
-            self._get_days(
-                optimized_itinerary
+        optimized_itinerary = (
+            copy.deepcopy(
+                original
             )
         )
 
-        for index, items in enumerate(
-            optimized_days
-        ):
+        # ====================================================
+        # CRITICAL FIX
+        #
+        # GA changed attraction order.
+        #
+        # Therefore old timestamps are invalid.
+        #
+        # Rebuild the entire schedule.
+        # ====================================================
 
-            if index >= len(output_days):
-                break
-
-            day = output_days[index]
-
-            target_key = None
-
-            for key in (
-                "attractions",
-                "schedule",
-                "items",
-                "activities",
-                "places",
-                "visits",
-            ):
-
-                if isinstance(
-                    day.get(key),
-                    list,
-                ):
-                    target_key = key
-                    break
-
-            if target_key is not None:
-                day[target_key] = items
-
-        # --------------------------------------------------------------------
-        # Metadata
-        # --------------------------------------------------------------------
-
-        original_fitness = self._fitness(
-            attractions,
-            day_sizes,
-            requested_interests,
+        optimized_itinerary = (
+            self._reschedule_optimized_itinerary(
+                optimized_itinerary,
+                optimized_days,
+            )
         )
 
-        optimized_fitness = self._fitness(
-            best_chromosome,
-            day_sizes,
-            requested_interests,
+        # ----------------------------------------------------
+        # Fitness metadata
+        # ----------------------------------------------------
+
+        original_fitness = (
+            self._fitness(
+                attractions,
+                day_sizes,
+                requested_interests,
+            )
+        )
+
+        optimized_fitness = (
+            self._fitness(
+                best_chromosome,
+                day_sizes,
+                requested_interests,
+            )
         )
 
         optimized_itinerary[
             "ga_optimization"
         ] = {
-            "algorithm": "Genetic Algorithm",
-            "population_size": self.population_size,
-            "generations": self.generations,
-            "mutation_rate": self.mutation_rate,
-            "crossover_rate": self.crossover_rate,
-            "random_seed": 42,
-            "original_fitness": round(
-                original_fitness,
-                4,
-            ),
-            "optimized_fitness": round(
-                optimized_fitness,
-                4,
-            ),
-            "fitness_improvement": round(
-                optimized_fitness
-                - original_fitness,
-                4,
-            ),
-            "generations_completed": self.generations,
+
+            "algorithm":
+                "Genetic Algorithm",
+
+            "population_size":
+                self.population_size,
+
+            "generations":
+                self.generations,
+
+            "mutation_rate":
+                self.mutation_rate,
+
+            "crossover_rate":
+                self.crossover_rate,
+
+            "random_seed":
+                42,
+
+            "original_fitness":
+                round(
+                    original_fitness,
+                    4,
+                ),
+
+            "optimized_fitness":
+                round(
+                    optimized_fitness,
+                    4,
+                ),
+
+            "fitness_improvement":
+                round(
+                    optimized_fitness
+                    - original_fitness,
+                    4,
+                ),
+
+            "generations_completed":
+                self.generations,
+
             "history": [
-                round(value, 4)
+                round(
+                    value,
+                    4,
+                )
                 for value in history
             ],
         }
 
         return {
             "optimized": True,
-            "itinerary": optimized_itinerary,
-            "original_fitness": original_fitness,
-            "optimized_fitness": optimized_fitness,
+
+            "itinerary":
+                optimized_itinerary,
+
+            "original_fitness":
+                original_fitness,
+
+            "optimized_fitness":
+                optimized_fitness,
         }
 
     # ========================================================================
-    # REPORT
+    # COMPARISON REPORT
     # ========================================================================
 
     def print_comparison(
-    self,
-    original: Any,
-    optimized: Any,
-    requested_interests: Optional[List[str]] = None,
+        self,
+        original: Any,
+        optimized: Any,
+        requested_interests: Optional[
+            List[str]
+        ] = None,
     ) -> None:
-        """Print original vs optimized itinerary."""
+        """
+        Print original vs optimized itinerary.
+        """
 
-        original_days = self._get_days(
-            original
+        original_days = (
+            self._get_days(
+                original
+            )
         )
 
-        optimized_days = self._get_days(
-            optimized
-        )
-
-        print()
-        print("=" * 80)
-        print("ITINERARY GA - OPTIMIZATION RESULT")
-        print("=" * 80)
-
-        print(
-            f"Original days     : {len(original_days)}"
-        )
-
-        print(
-            f"Optimized days    : {len(optimized_days)}"
-        )
-
-        original_count = sum(
-            len(self._get_day_items(day))
-            for day in original_days
-        )
-
-        optimized_count = sum(
-            len(self._get_day_items(day))
-            for day in optimized_days
-        )
-
-        print(
-            f"Original attractions : {original_count}"
-        )
-
-        print(
-            f"Optimized attractions: {optimized_count}"
-        )
-
-        original_attractions, original_sizes = (
-            self._flatten_itinerary(original)
-        )
-
-        optimized_attractions, optimized_sizes = (
-            self._flatten_itinerary(optimized)
-        )
-
-        original_fitness = self._fitness(
-            original_attractions,
-            original_sizes,
-            requested_interests,
-        )
-
-        optimized_fitness = self._fitness(
-            optimized_attractions,
-            optimized_sizes,
-            requested_interests,
-        )
-
-        print(
-            f"Original fitness  : {original_fitness:.4f}"
-        )
-
-        print(
-            f"Optimized fitness : {optimized_fitness:.4f}"
-        )
-
-        print(
-            f"Improvement       : "
-            f"{optimized_fitness - original_fitness:.4f}"
+        optimized_days = (
+            self._get_days(
+                optimized
+            )
         )
 
         print()
-        print("-" * 80)
 
-        for day_number, day in enumerate(
+        print(
+            "=" * 80
+        )
+
+        print(
+            "ITINERARY GA - OPTIMIZATION RESULT"
+        )
+
+        print(
+            "=" * 80
+        )
+
+        print(
+            f"Original days     : "
+            f"{len(original_days)}"
+        )
+
+        print(
+            f"Optimized days    : "
+            f"{len(optimized_days)}"
+        )
+
+        print()
+
+        for index, day in enumerate(
             optimized_days,
             start=1,
         ):
 
-            print(
-                f"DAY {day_number}"
+            items = (
+                self._get_day_items(
+                    day
+                )
             )
 
-            print("-" * 80)
+            print(
+                f"Day {index}"
+            )
 
-            items = self._get_day_items(day)
+            print(
+                "-" * 60
+            )
 
-            for position, attraction in enumerate(
-                items,
-                start=1,
-            ):
+            for item in items:
 
-                # Normal scheduler attraction dictionary
-                if isinstance(attraction, dict):
+                print(
+                    f"{item.get('start_time', '')}"
+                    f" - "
+                    f"{item.get('end_time', '')}"
+                    f" | "
+                    f"{self._get_name(item)}"
+                )
 
-                    name = self._get_name(
-                        attraction
-                    )
-
-                    score = self._get_score(
-                        attraction
-                    )
-
-                    interests = self._get_interests(
-                        attraction
-                    )
-
-                    print(
-                        f"{position}. {name}"
-                    )
-
-                    if score > 0:
-                        print(
-                            f"   Score      : "
-                            f"{score:.4f}"
-                        )
-
-                    if interests:
-                        print(
-                            f"   Interests  : "
-                            f"{', '.join(interests)}"
-                        )
-
-                # Gracefully handle string values
-                else:
-
-                    print(
-                        f"{position}. "
-                        f"{str(attraction)}"
-                    )
-
-            print()
-
-        print("=" * 80)
+        print(
+            "=" * 80
+        )
 
 
 # ============================================================================
-# TEST
+# MANUAL TEST
 # ============================================================================
 
 if __name__ == "__main__":
 
-    print()
-    print("=" * 80)
-    print("SMARTTRIP AI - ITINERARY GENETIC ALGORITHM")
-    print("=" * 80)
-
-    # ------------------------------------------------------------------------
-    # Import the existing GreedyScheduler.
-    # ------------------------------------------------------------------------
-
-    from models.optimization.greedy_scheduler import (
-        GreedyScheduler,
+    print(
+        "=" * 80
     )
 
-    from models.recommendation.recommendation_ranker import (
-        RecommendationRanker,
-    )
-    # ------------------------------------------------------------------------
-    # Same test scenario already used by GreedyScheduler.
-    # ------------------------------------------------------------------------
-
-    test_interests = [
-        "culture",
-        "heritage",
-    ]
-
-    destination = "Lalitpur"
-
-    season = "autumn"
-
-    user_latitude = 27.6667
-    user_longitude = 85.3333
-
-    max_distance_km = 50
-
-    preferred_duration_hours = 2.0
-
-    number_of_days = 2
-
-    top_k = 20
-
-    # ------------------------------------------------------------------------
-    # Generate the base itinerary.
-    # ------------------------------------------------------------------------
-
-    print()
-    print("Generating base itinerary...")
-    print()
-
-    ranker = RecommendationRanker()
-
-    scheduler = GreedyScheduler()
-
-    ranked = ranker.rank(
-        interests=test_interests,
-        destination=destination,
-        season=season,
-        user_latitude=user_latitude,
-        user_longitude=user_longitude,
-        max_distance_km=max_distance_km,
-        preferred_duration_hours=preferred_duration_hours,
-        top_k=top_k,
+    print(
+        "SMARTTRIP AI - ITINERARY GENETIC ALGORITHM"
     )
 
-    itinerary = scheduler.schedule(
-        ranked_attractions=ranked,
-        number_of_days=number_of_days,
-        start_latitude=user_latitude,
-        start_longitude=user_longitude,
+    print(
+        "=" * 80
     )
 
-    # ------------------------------------------------------------------------
-    # Run GA.
-    # ------------------------------------------------------------------------
-
-    print()
-    print("Running itinerary genetic algorithm...")
-
-    ga = ItineraryGA(
-        population_size=40,
-        generations=80,
-        mutation_rate=0.15,
-        crossover_rate=0.85,
-        elite_size=4,
-        random_seed=42,
+    print(
+        "Module loaded successfully."
     )
 
-    result = ga.optimize(
-        itinerary=itinerary,
-        requested_interests=test_interests,
+    print(
+        "Run tests.test_full_itinerary "
+        "to test the complete pipeline."
     )
 
-    if not result.get("optimized"):
-
-        print()
-        print(
-            "GA optimization failed:"
-        )
-
-        print(
-            result.get("reason")
-        )
-
-        sys.exit(1)
-
-    optimized_itinerary = result[
-        "itinerary"
-    ]
-
-    # ------------------------------------------------------------------------
-    # Display result.
-    # ------------------------------------------------------------------------
-
-    ga.print_comparison(
-        original=itinerary,
-        optimized=optimized_itinerary,
-        requested_interests=test_interests,
+    print(
+        "=" * 80
     )
-
-    print("=" * 80)
-    print("ITINERARY GA COMPLETE")
-    print("=" * 80)

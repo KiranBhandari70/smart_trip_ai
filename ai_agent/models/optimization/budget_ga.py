@@ -448,18 +448,18 @@ class BudgetGA:
     def _get_attraction_cost(
         self,
         item: Any,
-    ) -> float:
+    ) -> Optional[float]:
         """
         Extract attraction/activity cost.
 
-        If the itinerary does not contain a cost field, zero is returned.
+        Returns None when no price is present; unknown fees are not free.
         """
 
         if not isinstance(
             item,
             dict,
         ):
-            return 0.0
+            return None
 
         for key in (
             "estimated_cost_npr",
@@ -482,7 +482,7 @@ class BudgetGA:
             if value >= 0:
                 return value
 
-        return DEFAULT_MIN_ATTRACTION_COST
+        return None
 
     def _get_destination(
         self,
@@ -845,7 +845,7 @@ class BudgetGA:
         miscellaneous_cost_per_person_per_day: Optional[float] = None,
         accommodation_result: Optional[Dict[str, Any]] = None,
         transportation_result: Optional[Dict[str, Any]] = None,
-    ) -> Dict[str, float]:
+    ) -> Dict[str, Any]:
         """
         Estimate the initial trip budget.
 
@@ -995,17 +995,21 @@ class BudgetGA:
         # ------------------------------------------------------------
 
         attractions = 0.0
+        unpriced_attractions = []
 
         for day in days:
 
             for item in self._get_day_items(day):
 
-                attractions += (
-                    self._get_attraction_cost(
-                        item
+                fee = self._get_attraction_cost(item)
+                if fee is None:
+                    unpriced_attractions.append(
+                        str(item.get("attraction_id", item.get("id", "unknown")))
+                        if isinstance(item, dict)
+                        else "unknown"
                     )
-                    * travelers
-                )
+                else:
+                    attractions += fee * travelers
 
         # ------------------------------------------------------------
         # Miscellaneous.
@@ -1041,6 +1045,12 @@ class BudgetGA:
             "attractions": attractions,
             "miscellaneous": miscellaneous,
             "total": total,
+            "attractions_cost_status": (
+                "unknown" if unpriced_attractions and attractions == 0
+                else "partial" if unpriced_attractions
+                else "known"
+            ),
+            "unpriced_attraction_ids": unpriced_attractions,
         }
 
     # ========================================================================
@@ -1618,6 +1628,18 @@ class BudgetGA:
             )
         )
 
+        fixed_costs = fixed_accommodation_cost + fixed_transport_cost
+        if fixed_costs > user_budget:
+            return {
+                "optimized": False,
+                "reason": (
+                    f"Source-backed fixed costs ({fixed_costs:.2f} NPR) "
+                    f"exceed the available budget ({user_budget:.2f} NPR)."
+                ),
+                "itinerary": copy.deepcopy(itinerary),
+                "baseline_budget": base_budget,
+            }
+
         # ------------------------------------------------------------
         # Population.
         # ------------------------------------------------------------
@@ -1659,6 +1681,9 @@ class BudgetGA:
                     user_budget,
                     fixed_accommodation_cost=(
                         fixed_accommodation_cost
+                    ),
+                    fixed_transport_cost=(
+                        fixed_transport_cost
                     ),
                 )
                 for chromosome in population
@@ -1752,15 +1777,29 @@ class BudgetGA:
             )
         )
 
+        # The chromosome is a proposed distribution, not evidence that
+        # optional costs will be incurred. Keep allocations bounded by
+        # the estimates and source-backed prices in the baseline.
         optimized_budget = {
-            category: (
-                allocation[index]
-                * base_budget["total"]
-            )
-            for index, category in enumerate(
-                self.CATEGORIES
-            )
+            category: max(0.0, safe_float(base_budget.get(category), 0.0))
+            for category in self.CATEGORIES
         }
+
+        if sum(optimized_budget.values()) > user_budget:
+            fixed_categories = set()
+            if fixed_accommodation_cost > 0:
+                fixed_categories.add("accommodation")
+            if fixed_transport_cost > 0:
+                fixed_categories.add("transport")
+            flexible = [
+                name for name in self.CATEGORIES
+                if name not in fixed_categories
+            ]
+            flexible_total = sum(optimized_budget[name] for name in flexible)
+            available = max(0.0, user_budget - fixed_costs)
+            scale = available / flexible_total if flexible_total else 0.0
+            for name in flexible:
+                optimized_budget[name] *= scale
 
         # ------------------------------------------------------------
         # IMPORTANT:
@@ -1782,63 +1821,6 @@ class BudgetGA:
                 "transport"
             ] = fixed_transport_cost
 
-        if (
-            fixed_accommodation_cost > 0
-            or fixed_transport_cost > 0
-        ):
-
-            # Only categories without real source-backed fixed costs
-            # remain flexible.
-            fixed_categories = set()
-
-            if fixed_accommodation_cost > 0:
-                fixed_categories.add("accommodation")
-
-            if fixed_transport_cost > 0:
-                fixed_categories.add("transport")
-
-            flexible_categories = [
-                category
-                for category in self.CATEGORIES
-                if category not in fixed_categories
-            ]
-
-            flexible_original_total = sum(
-                optimized_budget.get(
-                    category,
-                    0.0,
-                )
-                for category in flexible_categories
-            )
-
-            fixed_total = (
-                fixed_accommodation_cost
-                + fixed_transport_cost
-            )
-
-            available_flexible_budget = max(
-                0.0,
-                user_budget - fixed_total,
-            )
-
-            if flexible_original_total > 0:
-
-                scale = (
-                    available_flexible_budget
-                    / flexible_original_total
-                )
-
-                for category in flexible_categories:
-
-                    optimized_budget[
-                        category
-                    ] = (
-                        optimized_budget[
-                            category
-                        ]
-                        * scale
-                    )
-
         optimized_total = sum(
             optimized_budget.values()
         )
@@ -1855,6 +1837,46 @@ class BudgetGA:
         # Avoid tiny floating-point negative values.
         if abs(remaining_budget) < 0.005:
             remaining_budget = 0.0
+
+        food_price_source = (
+            "data/processed/food.csv average_cost_npr"
+            if not self.food_df.empty
+            and "average_cost_npr" in self.food_df.columns
+            else "configured food-cost default"
+        )
+        budget_semantics = {
+            "baseline": "estimated_cost",
+            "optimized": "estimate_bounded_budget_allocation",
+            "optimized_is_actual_spending": False,
+        }
+        price_sources = {
+            "accommodation": (
+                accommodation_info["price_source"]
+                if fixed_accommodation_cost > 0
+                else None
+            ),
+            "transport": (
+                transportation_result.get("source_type", "dotm_official_fare")
+                if fixed_transport_cost > 0
+                else None
+            ),
+            "food_estimate": food_price_source,
+            "attraction_fees": (
+                "No source-backed attraction price fields were available; "
+                "fees are unknown and excluded from the estimate."
+                if base_budget["attractions"] == 0
+                else "Selected activity price fields in the recommendation data"
+            ),
+            "miscellaneous_estimate": (
+                "Configured default rate, not a quoted market price"
+            ),
+        }
+        price_sources["attraction_fee_status"] = base_budget[
+            "attractions_cost_status"
+        ]
+        price_sources["unpriced_attraction_ids"] = base_budget[
+            "unpriced_attraction_ids"
+        ]
 
         # ------------------------------------------------------------
         # Result.
@@ -1890,6 +1912,7 @@ class BudgetGA:
                 for key, value in (
                     base_budget.items()
                 )
+                if isinstance(value, (int, float))
             },
 
             "optimized_budget": {
@@ -1932,6 +1955,9 @@ class BudgetGA:
                 )
                 for category in self.CATEGORIES
             },
+
+            "budget_semantics": budget_semantics,
+            "price_sources": price_sources,
 
             "history": [
                 round(
@@ -2048,6 +2074,8 @@ class BudgetGA:
             "optimized_budget": optimized_budget,
             "remaining_budget": remaining_budget,
             "fitness": best_fitness,
+            "budget_semantics": budget_semantics,
+            "price_sources": price_sources,
         }
 
     # ========================================================================

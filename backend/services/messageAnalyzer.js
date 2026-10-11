@@ -54,7 +54,9 @@ export const analyzeMessage = async (userInput, currentPreferences) => {
     RETURN ONLY JSON:
     {
       "preferences": {
+         "origin": String or null,
          "destination": String or null,
+         "season": String or null,
          "budget": { "amount": Number or null, "currency": "NPR" },
          "duration": { "value": Number or null, "unit": "days" },
          "travelers": Number or null,

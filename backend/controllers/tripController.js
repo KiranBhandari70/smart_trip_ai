@@ -1,4 +1,17 @@
 import Trip from "../models/tripModel.js";
+import { generateAndSaveTrip } from "../services/tripGenerationService.js";
+
+export const createGenerateTripController = (generate = generateAndSaveTrip) =>
+  async (req, res, next) => {
+    try {
+      const trip = await generate(req.user.id, req.body);
+      res.status(201).json({ success: true, data: trip });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+export const generateTrip = createGenerateTripController();
 
 /**
  * Save a newly generated or existing trip

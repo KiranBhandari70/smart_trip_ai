@@ -21,6 +21,26 @@ preferences: {
     default: null,
   },
 
+  origin: {
+    type: String,
+    default: null,
+  },
+
+  season: {
+    type: String,
+    default: null,
+  },
+
+  lat: {
+    type: Number,
+    default: null,
+  },
+
+  lon: {
+    type: Number,
+    default: null,
+  },
+
   budget: {
     amount: {
       type: Number,

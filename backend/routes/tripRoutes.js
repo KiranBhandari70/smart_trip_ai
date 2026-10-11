@@ -3,7 +3,8 @@ import {
     saveTrip,
     getUserTrips,
     updateTrip,
-    deleteTrip
+    deleteTrip,
+    generateTrip,
 } from '../controllers/tripController.js';
 import { protect } from '../middlewares/authMiddleware.js';
 
@@ -14,6 +15,8 @@ router.use(protect); // Ensure all trip routes are protected
 router.route('/')
   .get(getUserTrips)
   .post(saveTrip);
+
+router.post('/generate', generateTrip);
 
 router.route('/:id')
   .put(updateTrip)

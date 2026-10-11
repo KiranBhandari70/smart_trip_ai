@@ -1,8 +1,8 @@
 const errorHandler = (err, req, res, next) => {
-  const statusCode = res.statusCode === 200 ? 500 : res.statusCode;
+  const statusCode = Number.isInteger(err.statusCode) ? err.statusCode : 500;
   res.status(statusCode).json({
     success: false,
-    message: err.message || 'Internal Server Error',
+    message: statusCode >= 500 ? 'The request could not be completed.' : err.message,
   });
 };
 

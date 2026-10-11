@@ -288,6 +288,12 @@ class ItineraryService:
             transportation_result=transportation_result,
         )
 
+        if budget_result.get("optimized") is False:
+            raise RuntimeError(
+                "Budget constraints cannot be satisfied: "
+                + str(budget_result.get("reason", "unknown budget constraint"))
+            )
+
         # ---------------------------------------------------------
         # 5. BUILD FINAL ITINERARY
         # ---------------------------------------------------------

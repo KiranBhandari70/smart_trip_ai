@@ -18,4 +18,6 @@ export const config = {
   openWeatherApiKey: process.env.OPENWEATHER_API_KEY,
   geminiApiKey: process.env.GEMINI_API_KEY,
   groqApiKey: process.env.GROQ_API_KEY,
+  pythonAiBaseUrl: process.env.PYTHON_AI_BASE_URL,
+  pythonAiTimeoutMs: Number(process.env.PYTHON_AI_TIMEOUT_MS || 120000),
 };

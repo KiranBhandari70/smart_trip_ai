@@ -10,10 +10,12 @@ export const reasonNextStep = (nluResult) => {
   }
 
   // All 6 mandatory fields
-  const mandatoryFields = ["destination", "budget", "duration", "travelers", "travelType", "interests"];
+  const mandatoryFields = ["origin", "destination", "season", "budget", "duration", "travelers", "travelType", "interests"];
   const missing = [];
 
   if (!preferences.destination) missing.push("destination");
+  if (!preferences.origin) missing.push("origin");
+  if (!preferences.season) missing.push("season");
   if (!preferences.budget?.amount) missing.push("budget");
   if (!preferences.duration?.value) missing.push("duration");
   if (!preferences.travelers) missing.push("travelers");
@@ -56,7 +58,9 @@ export const generateAiResponse = (reasoning) => {
   }
 
   const questions = {
+    origin: "Where will you be traveling from?",
     destination: "Where are you dreaming of going? 🌏",
+    season: "Which season will you travel in?",
     duration: "How many days will your journey last? 📅",
     travelers: "How many people will be traveling in total? 👨‍👩‍👧‍👦",
     travelType: "Is this a Solo, Couple, Family, or Friends trip? ✈️",

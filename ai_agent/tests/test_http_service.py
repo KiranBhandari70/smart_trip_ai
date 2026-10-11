@@ -1,0 +1,101 @@
+import unittest
+from http.server import ThreadingHTTPServer
+from threading import Thread
+from urllib.request import urlopen
+import json
+
+from http_service import ItineraryHandler, dispatch, generate_itinerary, validate_payload
+
+
+VALID = {
+    "origin": "Kathmandu",
+    "destination": "Pokhara",
+    "interests": ["nature", "culture"],
+    "season": "autumn",
+    "number_of_days": 3,
+    "travelers": 2,
+    "budget": 30000,
+    "user_latitude": 28.2096,
+    "user_longitude": 83.9856,
+}
+
+
+class FakeItineraryService:
+    def generate_full_itinerary(self, **kwargs):
+        self.kwargs = kwargs
+        return {
+            "input": kwargs,
+            "final_itinerary": {"days": []},
+            "budget_optimization": {
+                "baseline_budget": {"total": 10},
+                "optimized_budget": {"total": 10},
+                "budget_semantics": {"optimized_is_actual_spending": False},
+                "price_sources": {
+                    "attraction_fee_status": "unknown",
+                    "unpriced_attraction_ids": ["a1"],
+                },
+            },
+            "scalar": __import__("numpy").int64(2),
+        }
+
+
+class HttpServiceTests(unittest.TestCase):
+    def test_health(self):
+        status, response = dispatch("GET", "/health")
+        self.assertEqual(status, 200)
+        self.assertEqual(response["status"], "ok")
+
+    def test_health_http_endpoint(self):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), ItineraryHandler)
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with urlopen(f"http://127.0.0.1:{server.server_port}/health") as response:
+                self.assertEqual(response.status, 200)
+                self.assertEqual(json.load(response)["service"], "smarttrip-itinerary")
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+
+    def test_request_maps_to_existing_itinerary_service(self):
+        fake = FakeItineraryService()
+        result = generate_itinerary(
+            {**VALID, "rooms": 1, "fare_type": "deluxe"},
+            service_factory=lambda: fake,
+        )
+        self.assertEqual(fake.kwargs["number_of_days"], 3)
+        self.assertEqual(fake.kwargs["user_latitude"], 28.2096)
+        self.assertEqual(fake.kwargs["fare_type"], "deluxe")
+        self.assertEqual(result["scalar"], 2)
+        self.assertEqual(result["budget_optimization"]["price_sources"]["attraction_fee_status"], "unknown")
+
+    def test_invalid_request_is_rejected(self):
+        with self.assertRaises(ValueError):
+            validate_payload({**VALID, "travelers": 0})
+        status, response = dispatch("POST", "/generate-itinerary", {**VALID, "interests": []})
+        self.assertEqual(status, 422)
+        self.assertIn("interests", response["error"])
+
+    def test_pipeline_feasibility_errors_are_controlled(self):
+        class InfeasibleService:
+            def generate_full_itinerary(self, **kwargs):
+                raise RuntimeError("No official DoTM transportation route found.")
+
+        status, response = dispatch(
+            "POST", "/generate-itinerary", VALID,
+            service_factory=InfeasibleService,
+        )
+        self.assertEqual(status, 422)
+        self.assertIn("transportation route is unavailable", response["error"])
+
+    def test_budget_semantics_and_unknown_prices_are_preserved(self):
+        result = generate_itinerary(VALID, service_factory=FakeItineraryService)
+        budget = result["budget_optimization"]
+        self.assertFalse(budget["budget_semantics"]["optimized_is_actual_spending"])
+        self.assertEqual(budget["price_sources"]["attraction_fee_status"], "unknown")
+        self.assertEqual(budget["price_sources"]["unpriced_attraction_ids"], ["a1"])
+
+
+if __name__ == "__main__":
+    unittest.main()

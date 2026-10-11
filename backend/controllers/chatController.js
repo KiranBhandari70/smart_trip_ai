@@ -1,7 +1,6 @@
 import { processAgentMessage, getOrCreateConversation } from '../services/conversationService.js';
-import * as tripService from '../services/tripGenerationService.js';
+import { generateAndSaveTrip } from '../services/tripGenerationService.js';
 import Conversation from '../models/conversationModel.js';
-import Trip from '../models/tripModel.js';
 
 /**
  * Handle incoming chat messages (ChatGPT-style multiple sessions)
@@ -15,37 +14,18 @@ export const handleChatMessage = async (req, res, next) => {
     const result = await processAgentMessage(userId, message, conversationId);
 
     if (result.status === "READY_FOR_GENERATION") {
-      const itineraryResponse = await tripService.generateItinerary(result.preferences);
-
-      if (!itineraryResponse.success) {
-        return res.status(500).json({ success: false, message: "AI failed to generate itinerary" });
-      }
-
-      const itineraryData = itineraryResponse.data;
-
-      // Auto-save Trip
-      let newTrip;
-      try {
-        newTrip = await Trip.create({
-          userId,
-          title: itineraryData.title || `Trip to ${result.preferences.destination || 'New Destination'}`,
-          destination: result.preferences.destination,
-          summary: itineraryData.summary,
-          estimatedBudget: result.preferences.budget?.amount,
-          budgetBreakdown: itineraryData.budgetBreakdown,
-          totalDays: result.preferences.duration?.value,
-          preferences: result.preferences,
-          days: Array.isArray(itineraryData.days) ? itineraryData.days : [],
-          status: 'saved'
-        });
-
-      } catch (dbError) {
-        return res.status(200).json({
-          success: true,
-          type: 'itinerary',
-          data: { ...itineraryData, _id: null }
-        });
-      }
+      const preferences = result.preferences;
+      const newTrip = await generateAndSaveTrip(userId, {
+        origin: preferences.origin,
+        destination: preferences.destination,
+        number_of_days: preferences.duration?.value,
+        travelers: preferences.travelers,
+        budget: preferences.budget?.amount,
+        interests: preferences.interests,
+        season: preferences.season,
+        user_latitude: preferences.lat,
+        user_longitude: preferences.lon,
+      });
 
       // Mark conversation as completed but link the itinerary
       await Conversation.updateOne(

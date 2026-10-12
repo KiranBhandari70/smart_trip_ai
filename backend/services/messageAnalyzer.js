@@ -1,139 +1,136 @@
-import { GoogleGenAI } from "@google/genai";
-import axios from "axios";
-import { config } from "../config/env.js";
+import { generateAssistantText } from "./llmService.js";
+import { extractSupportedDestination, TRAINED_DISTRICTS } from "../data/trainedDistricts.js";
 
-const client = new GoogleGenAI({ apiKey: config.geminiApiKey });
-
-/**
- * AI-Agent Module: Message Analyzer with Groq Fallback
- * Primary: Gemini 2.0 Flash
- * Secondary: Groq (Llama 3.3 70B)
- */
-export const analyzeMessage = async (userInput, currentPreferences) => {
-  const prompt = `
-    You are the "NLU Brain" for Smart Trip AI.
-    Extract travel parameters from the user message and merge with memory.
-
-    CRITICAL RULES:
-    1. DO NOT assume, invent, or default values. If a detail is missing from the USER MESSAGE, set it to null unless it exists in memory.
-    2. Do NOT guess the duration.
-    3. Do NOT guess the number of travelers.
-    4. Infer travelType ONLY from specific keywords.
-    5. Understand shorthand budget values:
-       - 25K = 25000
-       - 30K = 30000
-       - 1.5K = 1500
-    6. Unless explicitly specified otherwise, interpret the budget as NPR.
-    7. Extract the user's original budget amount accurately. Do NOT modify the budget amount by adding or subtracting NPR 20,000.
-    8. The NPR 20,000 flexibility is only for the later itinerary generation and budget calculation stage.
-
-    BUDGET RULES:
-    1. The user's budget is flexible by up to NPR 20,000 above or below the stated budget.
-    2. Try to keep the total estimated trip cost as close as possible to the user's original budget.
-    3. Recommend 2–3 suitable hotels/accommodations near the planned activities.
-    4. Include hotel name and estimated price per night.
-    5. Recommend 2–3 nearby restaurants relevant to the itinerary.
-    6. Include restaurant name, cuisine type, and estimated cost per person/meal.
-    7. Prioritize hotels and restaurants near planned destinations to reduce transportation costs.
-    8. Consider accommodation, food, transportation, activities, and miscellaneous expenses when calculating the total budget.
-
-    Detailed Daily Itinerary Rule:
-    1. Generate a **detailed day-by-day itinerary covering the entire day from morning until late night**.
-    2. For each day, organize the itinerary chronologically with **specific approximate times**.
-    3. Include activities for **morning, late morning, afternoon, evening, dinner time, and late night** where appropriate.
-    4. For each activity, provide the **activity name, estimated time/duration, location, and a brief description**.
-    5. Include realistic **travel time between locations** and recommend suitable transportation methods.
-    6. Include **breakfast, lunch, snacks, and dinner** with nearby restaurant recommendations where appropriate.
-    7. Do not leave large unexplained gaps in the daily schedule unless the user has requested free time or relaxation.
-    8. Ensure the schedule is **realistic and not overcrowded**, allowing sufficient time for travel, meals, rest, and unexpected delays.
-    9. The itinerary should provide a **complete morning-to-late-night travel experience for every day**, while adapting the schedule to the destination, user's interests, trip duration, and budget.
-
-    USER MESSAGE: "${userInput}"
-    EXISTING MEMORY: ${JSON.stringify(currentPreferences)}
-
-    RETURN ONLY JSON:
-    {
-      "preferences": {
-         "origin": String or null,
-         "destination": String or null,
-         "season": String or null,
-         "budget": { "amount": Number or null, "currency": "NPR" },
-         "duration": { "value": Number or null, "unit": "days" },
-         "travelers": Number or null,
-         "travelType": String or null,
-         "interests": String[]
-      },
-      "isGeneralQuestion": Boolean,
-      "questionTopic": String or null,
-      "userIntent": "planning" | "questioning" | "greeting" | "updating"
-    }
-  `;
-
-  // 1. Try Gemini (Primary)
-  try {
-    const result = await client.models.generateContent({
-      model: "gemini-2.0-flash",
-      contents: [{ role: 'user', parts: [{ text: prompt }] }]
-    });
-
-    const text = result.text || "";
-    return extractJson(text);
-
-  } catch (error) {
-    console.warn(`⚠️ Gemini NLU Failed: ${error.message}. Attempting Groq Fallback...`);
-
-    // 2. Try Groq (Secondary)
-    if (config.groqApiKey) {
-      try {
-        console.log("🔄 Calling Groq for NLU Analysis...");
-        const groqResponse = await axios.post(
-          "https://api.groq.com/openai/v1/chat/completions",
-          {
-            model: "llama-3.3-70b-versatile",
-            messages: [
-              { role: "system", content: "You are a travel data extractor that returns ONLY valid JSON. No conversation." },
-              { role: "user", content: prompt }
-            ],
-            response_format: { type: "json_object" },
-            temperature: 0
-          },
-          {
-            headers: {
-              "Authorization": `Bearer ${config.groqApiKey}`,
-              "Content-Type": "application/json"
-            }
-          }
-        );
-
-        const text = groqResponse.data.choices[0].message.content;
-        console.log("✅ Groq Fallback NLU Successful");
-        return extractJson(text);
-      } catch (groqError) {
-        console.error("❌ Groq Fallback NLU failed:", groqError.response?.data || groqError.message);
-      }
-    } else {
-      console.error("❌ Groq Fallback skipped: GROQ_API_KEY is not defined in backend config");
-    }
-
-    // Fallback to current memory if both fail
-    return {
-      preferences: currentPreferences,
-      isGeneralQuestion: false,
-      userIntent: "unknown"
-    };
-  }
+const plainObject = (value) => {
+  if (value && typeof value.toObject === "function") return value.toObject();
+  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
 };
 
-/**
- * Helper to clean and parse JSON from LLM output
- */
-const extractJson = (text) => {
+const keepExistingWhenMissing = (next, previous) =>
+  next === undefined || next === null || next === "" ? previous : next;
+
+const mergePreferences = (extracted, current) => {
+  const old = plainObject(current);
+  const next = plainObject(extracted);
+  const oldBudget = plainObject(old.budget);
+  const newBudget = plainObject(next.budget);
+  const oldDuration = plainObject(old.duration);
+  const newDuration = plainObject(next.duration);
+
+  return {
+    ...old,
+    ...next,
+    origin: keepExistingWhenMissing(next.origin, old.origin) ?? null,
+    destination: keepExistingWhenMissing(next.destination, old.destination) ?? null,
+    season: keepExistingWhenMissing(next.season, old.season) ?? null,
+    travelers: keepExistingWhenMissing(next.travelers, old.travelers) ?? null,
+    travelType: keepExistingWhenMissing(next.travelType, old.travelType) ?? null,
+    lat: keepExistingWhenMissing(next.lat, old.lat) ?? null,
+    lon: keepExistingWhenMissing(next.lon, old.lon) ?? null,
+    budget: {
+      ...oldBudget,
+      ...newBudget,
+      amount: keepExistingWhenMissing(newBudget.amount, oldBudget.amount) ?? null,
+      currency: "NPR",
+    },
+    duration: {
+      ...oldDuration,
+      ...newDuration,
+      value: keepExistingWhenMissing(newDuration.value, oldDuration.value) ?? null,
+      unit: "days",
+    },
+    interests: Array.isArray(next.interests) && next.interests.length
+      ? next.interests.filter((value) => typeof value === "string" && value.trim()).map((value) => value.trim())
+      : Array.isArray(old.interests) ? old.interests : [],
+  };
+};
+
+const parseBudget = (message) => {
+  const match = message.match(/(?:npr|rs\.?|rupees?)\s*([\d,]+(?:\.\d+)?)\s*(k)?\b|\b([\d,]+(?:\.\d+)?)(\s*k)\b/i);
+  if (!match) return null;
+  const amount = Number((match[1] ?? match[3]).replaceAll(",", ""));
+  return Number.isFinite(amount) ? amount * ((match[2] ?? match[4]) ? 1000 : 1) : null;
+};
+
+const parseDuration = (message) => {
+  const text = message.toLowerCase();
+  const week = text.match(/\b(?:(\d+)\s+weeks?|a\s+week|one\s+week|1\s+week)\b/i);
+  if (week) return { value: Number(week[1] ?? 1) * 7, unit: "days" };
+  const days = text.match(/\b(\d{1,2})\s+days?\b/i);
+  return days ? { value: Number(days[1]), unit: "days" } : null;
+};
+
+const deterministicExtraction = (message, currentPreferences) => {
+  const text = message.toLowerCase();
+  const preferences = plainObject(currentPreferences);
+  const changes = {};
+  const placeMention = extractSupportedDestination(message);
+  if (placeMention) changes.destination = placeMention;
+
+  const origin = message.match(/\bfrom\s+([a-z][a-z .'-]+?)(?=\s+(?:to|for|in|during|with)\b|[,.;]|$)/i);
+  if (origin) changes.origin = origin[1].trim();
+
+  const duration = parseDuration(text);
+  if (duration) changes.duration = duration;
+  const travelers = text.match(/\b(\d{1,2})\s+(?:people|persons|travelers|travellers|adults|friends|of\s+(?:us|them))\b/i);
+  if (travelers) changes.travelers = Number(travelers[1]);
+  const budget = parseBudget(text);
+  if (budget !== null) changes.budget = { amount: budget, currency: "NPR" };
+
+  const season = ["spring", "summer", "autumn", "fall", "winter", "monsoon"].find((word) =>
+    new RegExp(`\\b${word}\\b`, "i").test(text),
+  );
+  if (season) changes.season = season === "fall" ? "autumn" : season;
+
+  const knownInterests = ["nature", "culture", "adventure", "food", "history", "wildlife", "trekking", "hiking", "photography", "relaxation"];
+  const interests = knownInterests.filter((interest) => text.includes(interest));
+  if (interests.length) changes.interests = interests;
+
+  const merged = mergePreferences(changes, preferences);
+  return {
+    preferences: merged,
+    explicitChanges: changes,
+    isGeneralQuestion: /\b(what|how|why|can|could|where|when|is)\b/i.test(text) && text.includes("?"),
+    questionTopic: null,
+    userIntent: Object.keys(changes).length ? "planning" : "questioning",
+  };
+};
+
+export const analyzeMessage = async (userInput, currentPreferences = {}, { generateText = generateAssistantText } = {}) => {
+  const fallback = deterministicExtraction(userInput, currentPreferences);
+  const prompt = `You extract trip-planning details for SmartTrip AI, whose trained destination data covers only: ${TRAINED_DISTRICTS.map(({ name }) => name).join(", ")} (Pokhara is in Kaski; Patan/Yala are in Lalitpur; Sauraha is in Chitwan; Jomsom and Lo Manthang are in Mustang).
+
+When the user names a specific supported place such as Pokhara, Patan, Sauraha, Jomsom, or Lo Manthang, preserve that exact place as preferences.destination. Do not replace it with its containing district: the route and transport services need the user's place name. Use the district list only to constrain which trained recommendations may be returned.
+
+Merge the user's new details with existing memory. Never replace a known value with null. Do not invent missing values. Only return valid JSON with this shape:
+{"preferences":{"origin":string|null,"destination":string|null,"season":string|null,"budget":{"amount":number|null,"currency":"NPR"},"duration":{"value":number|null,"unit":"days"},"travelers":number|null,"travelType":string|null,"interests":string[]},"isGeneralQuestion":boolean,"questionTopic":string|null,"userIntent":"planning"|"questioning"|"greeting"|"updating"}
+
+USER MESSAGE: ${JSON.stringify(userInput)}
+EXISTING MEMORY: ${JSON.stringify(plainObject(currentPreferences))}`;
+
   try {
-    const start = text.indexOf('{');
-    const end = text.lastIndexOf('}');
-    if (start === -1 || end === -1) throw new Error("No JSON found");
-    return JSON.parse(text.substring(start, end + 1));
-  } catch (e) {
-    throw new Error("Invalid JSON structure: " + e.message);
+    const parsed = JSON.parse(await generateText(prompt, { json: true }));
+    const preferences = mergePreferences(parsed.preferences, fallback.preferences);
+    // Exact values parsed from the user's words win over an LLM normalization.
+    // This prevents e.g. "50K" becoming NPR 50 or "a week" becoming a default.
+    for (const [field, value] of Object.entries(fallback.explicitChanges ?? {})) {
+      if (field === "budget" || field === "duration") {
+        preferences[field] = { ...plainObject(preferences[field]), ...value };
+      } else {
+        preferences[field] = value;
+      }
+    }
+    // Keep an explicitly named supported city/alias for route and transport lookup,
+    // even when the LLM normalizes it to the containing trained district.
+    const explicitDestination = extractSupportedDestination(userInput);
+    if (explicitDestination) preferences.destination = explicitDestination;
+    return {
+      preferences,
+      isGeneralQuestion: parsed.isGeneralQuestion === true,
+      questionTopic: typeof parsed.questionTopic === "string" ? parsed.questionTopic : null,
+      userIntent: typeof parsed.userIntent === "string" ? parsed.userIntent : "planning",
+    };
+  } catch {
+    return fallback;
   }
 };

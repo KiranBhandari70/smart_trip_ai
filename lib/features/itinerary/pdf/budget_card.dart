@@ -7,6 +7,15 @@ import 'footer.dart';
 
 pw.Page buildBudgetPage(Map<String, dynamic> itinerary) {
   final budget = itinerary["budgetBreakdown"] ?? {};
+  final allocation = itinerary["budgetAllocation"] ?? {};
+  final aiResult = itinerary["aiResult"];
+  final budgetResult = aiResult is Map ? aiResult["budget_optimization"] : null;
+  final priceSources = budgetResult is Map
+      ? budgetResult["price_sources"]
+      : null;
+  final unpricedIds = priceSources is Map
+      ? priceSources["unpriced_attraction_ids"]
+      : null;
 
   return pw.Page(
     pageTheme: pw.PageTheme(
@@ -17,11 +26,7 @@ pw.Page buildBudgetPage(Map<String, dynamic> itinerary) {
       return pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.start,
         children: [
-
-          pw.Text(
-            "Budget Breakdown",
-            style: PdfTheme.title(),
-          ),
+          pw.Text("Budget Breakdown", style: PdfTheme.title()),
 
           pw.SizedBox(height: 25),
 
@@ -32,24 +37,37 @@ pw.Page buildBudgetPage(Map<String, dynamic> itinerary) {
 
           pw.SizedBox(height: 15),
 
-          _budgetCard(
-            "Food",
-            budget["food"]?.toString() ?? "-",
-          ),
+          _budgetCard("Food", budget["food"]?.toString() ?? "-"),
 
           pw.SizedBox(height: 15),
 
           _budgetCard(
             "Transportation",
-            budget["transport"]?.toString() ?? "-",
+            (budget["transport"] ?? budget["transportation"])?.toString() ??
+                "-",
           ),
 
           pw.SizedBox(height: 15),
 
           _budgetCard(
             "Activities",
-            budget["activities"]?.toString() ?? "-",
+            (budget["attractions"] ?? budget["activities"])?.toString() ?? "-",
           ),
+
+          pw.SizedBox(height: 15),
+
+          _budgetCard(
+            "Miscellaneous",
+            budget["miscellaneous"]?.toString() ?? "-",
+          ),
+
+          if (unpricedIds is List && unpricedIds.isNotEmpty) ...[
+            pw.SizedBox(height: 12),
+            pw.Text(
+              "Attraction entry prices are unknown for ${unpricedIds.length} attraction(s); they are not treated as free.",
+              style: PdfTheme.caption(),
+            ),
+          ],
 
           pw.Spacer(),
 
@@ -58,16 +76,11 @@ pw.Page buildBudgetPage(Map<String, dynamic> itinerary) {
           buildFooter(context),
 
           pw.Row(
-            mainAxisAlignment:
-            pw.MainAxisAlignment.spaceBetween,
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
             children: [
-
               pw.Text(
                 "Estimated Total",
-                style: pw.TextStyle(
-                  font: PdfAssets.bold,
-                  fontSize: 18,
-                ),
+                style: pw.TextStyle(font: PdfAssets.bold, fontSize: 18),
               ),
 
               pw.Text(
@@ -78,19 +91,22 @@ pw.Page buildBudgetPage(Map<String, dynamic> itinerary) {
                   fontSize: 20,
                 ),
               ),
-
             ],
           ),
+          if (allocation is Map && allocation["total"] != null) ...[
+            pw.SizedBox(height: 10),
+            pw.Text(
+              "GA budget allocation (not actual spending): NPR ${allocation["total"]}",
+              style: PdfTheme.caption(),
+            ),
+          ],
         ],
       );
     },
   );
 }
 
-pw.Widget _budgetCard(
-    String title,
-    String value,
-    ) {
+pw.Widget _budgetCard(String title, String value) {
   return pw.Container(
     width: double.infinity,
     padding: const pw.EdgeInsets.all(18),
@@ -98,15 +114,10 @@ pw.Widget _budgetCard(
     decoration: PdfTheme.cardDecoration(),
 
     child: pw.Row(
-      mainAxisAlignment:
-      pw.MainAxisAlignment.spaceBetween,
+      mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
 
       children: [
-
-        pw.Text(
-          title,
-          style: PdfTheme.heading(),
-        ),
+        pw.Text(title, style: PdfTheme.heading()),
 
         pw.Text(
           "NPR $value",
@@ -116,7 +127,6 @@ pw.Widget _budgetCard(
             color: PdfTheme.primary,
           ),
         ),
-
       ],
     ),
   );

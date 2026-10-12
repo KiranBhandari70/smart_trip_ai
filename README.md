@@ -15,3 +15,28 @@ A few resources to get you started if this is your first Flutter project:
 For help getting started with Flutter development, view the
 [online documentation](https://docs.flutter.dev/), which offers tutorials,
 samples, guidance on mobile development, and a full API reference.
+
+## Local application services
+
+Start the Python AI HTTP service from `ai_agent` with `python -m http_service`;
+it listens on `127.0.0.1:8001` by default. Start Express from `backend` with
+`npm run dev`, using the actual `PORT`, MongoDB, JWT, and Python URL values in
+the backend environment. For a local backend, set `PYTHON_AI_BASE_URL` to
+`http://127.0.0.1:8001` as described by `backend/.env.example`.
+
+Run Flutter from the repository root with the Android Emulator default:
+
+```sh
+flutter run --dart-define=API_BASE_URL=http://10.0.2.2:5000/api
+```
+
+For a physical Android device, use the development computer's reachable LAN IP
+in `API_BASE_URL`. The template is in `flutter.env.example`; this setting is
+the Express URL, never the Python service URL. Trip generation calls the
+authenticated `POST /api/trips/generate` endpoint. Express geocodes the
+destination when coordinates are not supplied.
+
+The existing trip list and update screens use `GET /api/trips` and
+`PUT /api/trips/:id`. Chat history uses the existing `/api/chat` routes. There
+is no trip-detail GET or trip-regeneration endpoint, so those capabilities are
+not exposed by the frontend.

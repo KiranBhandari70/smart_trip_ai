@@ -18,49 +18,78 @@ class ChatProvider extends ChangeNotifier {
   String? get activeConversationId => _activeConversationId;
 
   Future<void> sendMessage(String text, String token) async {
-    _messages.add(MessageModel(
-      text: text,
-      sender: MessageSender.user,
-      timestamp: DateTime.now(),
-    ));
+    _messages.add(
+      MessageModel(
+        text: text,
+        sender: MessageSender.user,
+        timestamp: DateTime.now(),
+      ),
+    );
     _isLoading = true;
     notifyListeners();
 
     try {
       final url = Uri.parse("${ApiConstants.baseUrl}${ApiConstants.chat}");
-      
-      final response = await http.post(
-        url,
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": "Bearer $token"
-        },
-        body: jsonEncode({
-          "message": text,
-          "conversationId": _activeConversationId
-        }),
-      ).timeout(const Duration(seconds: 120));
+
+      final response = await http
+          .post(
+            url,
+            headers: {
+              "Content-Type": "application/json",
+              "Authorization": "Bearer $token",
+            },
+            body: jsonEncode({
+              "message": text,
+              "conversationId": _activeConversationId,
+            }),
+          )
+          .timeout(const Duration(seconds: 120));
 
       final dynamic data = jsonDecode(response.body);
 
-      if (data is Map && data['success'] == true) {
-        if (data['type'] == 'chat') {
-          _messages.add(MessageModel(
+      if (response.statusCode < 200 ||
+          response.statusCode >= 300 ||
+          data is! Map ||
+          data['success'] != true) {
+        final message = data is Map && data['message'] != null
+            ? data['message'].toString()
+            : 'The trip assistant could not complete that request.';
+        throw Exception(message);
+      }
+
+      if (data['type'] == 'chat') {
+        _messages.add(
+          MessageModel(
             text: data['message']?.toString() ?? "AI didn't provide a response",
             sender: MessageSender.ai,
             timestamp: DateTime.now(),
-          ));
-        } else if (data['type'] == 'itinerary') {
-          _currentItinerary = data['data'];
-          _messages.add(MessageModel(
-            text: "I've generated your perfect itinerary! ✨",
+          ),
+        );
+      } else if (data['type'] == 'itinerary') {
+        _currentItinerary = data['data'];
+        _messages.add(
+          MessageModel(
+            text: data['assistantMessage']?.toString().trim().isNotEmpty == true
+                ? data['assistantMessage'].toString()
+                : "I’ve created your itinerary from the trained destination recommendations. ✨",
             sender: MessageSender.ai,
             timestamp: DateTime.now(),
-          ));
-        }
+          ),
+        );
       }
     } catch (e) {
-      debugPrint("ChatProvider Error: $e");
+      final message = e.toString().replaceFirst('Exception: ', '');
+      _messages.add(
+        MessageModel(
+          text:
+              message.contains('SocketException') ||
+                  message.contains('TimeoutException')
+              ? 'Could not reach the trip assistant. Check your connection and try again.'
+              : message,
+          sender: MessageSender.ai,
+          timestamp: DateTime.now(),
+        ),
+      );
     } finally {
       _isLoading = false;
       notifyListeners();
@@ -71,10 +100,12 @@ class ChatProvider extends ChangeNotifier {
     _isLoading = true;
     notifyListeners();
     try {
-      final response = await http.get(
-        Uri.parse("${ApiConstants.baseUrl}/chat/sessions"),
-        headers: {"Authorization": "Bearer $token"},
-      );
+      final response = await http
+          .get(
+            Uri.parse("${ApiConstants.baseUrl}/chat/sessions"),
+            headers: {"Authorization": "Bearer $token"},
+          )
+          .timeout(const Duration(seconds: 30));
       final data = jsonDecode(response.body);
       if (data['success'] == true) {
         _chatSessions = data['data'];
@@ -95,10 +126,12 @@ class ChatProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final response = await http.get(
-        Uri.parse("${ApiConstants.baseUrl}/chat/history/$sessionId"),
-        headers: {"Authorization": "Bearer $token"},
-      );
+      final response = await http
+          .get(
+            Uri.parse("${ApiConstants.baseUrl}/chat/history/$sessionId"),
+            headers: {"Authorization": "Bearer $token"},
+          )
+          .timeout(const Duration(seconds: 30));
 
       final data = jsonDecode(response.body);
       if (data['success'] == true) {
@@ -121,10 +154,12 @@ class ChatProvider extends ChangeNotifier {
     _isLoading = true;
     notifyListeners();
     try {
-      final response = await http.post(
-        Uri.parse("${ApiConstants.baseUrl}/chat/reset"),
-        headers: {"Authorization": "Bearer $token"},
-      );
+      final response = await http
+          .post(
+            Uri.parse("${ApiConstants.baseUrl}/chat/reset"),
+            headers: {"Authorization": "Bearer $token"},
+          )
+          .timeout(const Duration(seconds: 30));
 
       final data = jsonDecode(response.body);
       if (data['success'] == true) {
@@ -149,17 +184,21 @@ class ChatProvider extends ChangeNotifier {
     _isLoading = true;
     notifyListeners();
     try {
-      final response = await http.get(
-        Uri.parse("${ApiConstants.baseUrl}/chat/sessions"),
-        headers: {"Authorization": "Bearer $token"},
-      );
+      final response = await http
+          .get(
+            Uri.parse("${ApiConstants.baseUrl}/chat/sessions"),
+            headers: {"Authorization": "Bearer $token"},
+          )
+          .timeout(const Duration(seconds: 30));
       final data = jsonDecode(response.body);
-      if (data['success'] == true && data['data'] != null && (data['data'] as List).isNotEmpty) {
+      if (data['success'] == true &&
+          data['data'] != null &&
+          (data['data'] as List).isNotEmpty) {
         final sessions = data['data'] as List;
         // Try to find the latest collecting session, otherwise just the latest one
         final active = sessions.firstWhere(
-          (s) => s['status'] == 'collecting', 
-          orElse: () => sessions[0]
+          (s) => s['status'] == 'collecting',
+          orElse: () => sessions[0],
         );
         await loadSpecificSession(active['_id'], token);
       } else {

@@ -5,7 +5,10 @@ import '../../../core/constants/pdf_theme.dart';
 import 'footer.dart';
 
 pw.Page buildHotelPage(Map<String, dynamic> itinerary) {
-  final hotel = itinerary["hotel"];
+  final aiResult = itinerary["aiResult"];
+  final hotel =
+      itinerary["hotel"] ??
+      (aiResult is Map ? aiResult["accommodation"] : null);
 
   return pw.Page(
     pageTheme: pw.PageTheme(
@@ -16,11 +19,7 @@ pw.Page buildHotelPage(Map<String, dynamic> itinerary) {
       return pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.start,
         children: [
-
-          pw.Text(
-            "Recommended Accommodation",
-            style: PdfTheme.title(),
-          ),
+          pw.Text("Recommended Accommodation", style: PdfTheme.title()),
 
           pw.SizedBox(height: 25),
 
@@ -32,12 +31,8 @@ pw.Page buildHotelPage(Map<String, dynamic> itinerary) {
           else
             _hotelCard(hotel),
           buildFooter(context),
-
         ],
-
-
       );
-
     },
   );
 }
@@ -50,54 +45,47 @@ pw.Widget _hotelCard(Map<String, dynamic> hotel) {
     child: pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.start,
       children: [
-
         pw.Text(
-          hotel["name"] ?? "Unknown Hotel",
-          style: pw.TextStyle(
-            font: PdfAssets.bold,
-            fontSize: 20,
-          ),
+          hotel["name"] ?? hotel["hotel_name"] ?? "Recommended accommodation",
+          style: pw.TextStyle(font: PdfAssets.bold, fontSize: 20),
         ),
 
         pw.SizedBox(height: 15),
 
         _infoRow(
           "Rating",
-          hotel["rating"]?.toString() ?? "-",
+          (hotel["rating"] ?? hotel["rating_score"])?.toString() ?? "-",
         ),
 
         _infoRow(
           "Price",
-          "NPR ${hotel["price_per_night"] ?? "-"} / night",
+          "NPR ${hotel["price_per_night"] ?? hotel["price_per_night_npr"] ?? "-"} / night",
         ),
 
-        _infoRow(
-          "Address",
-          hotel["address"] ?? "-",
-        ),
+        _infoRow("Address", hotel["address"] ?? hotel["location"] ?? "-"),
 
-        _infoRow(
-          "Distance",
-          "${hotel["distance_km"] ?? "-"} km",
-        ),
+        _infoRow("Distance", "${hotel["distance_km"] ?? "-"} km"),
+
+        if (hotel["room_name"] != null)
+          _infoRow("Room", hotel["room_name"].toString()),
+        if (hotel["total_cost_npr"] != null)
+          _infoRow(
+            "Stay total",
+            "NPR ${hotel["total_cost_npr"]} for ${hotel["nights"] ?? ""} nights",
+          ),
+        if (hotel["price_source"] != null)
+          _infoRow("Price source", hotel["price_source"].toString()),
 
         pw.SizedBox(height: 20),
 
-        pw.Text(
-          "Amenities",
-          style: PdfTheme.heading(),
-        ),
+        pw.Text("Amenities", style: PdfTheme.heading()),
 
         pw.SizedBox(height: 10),
 
-        ...(hotel["amenities"] as List<dynamic>? ?? [])
-            .map(
-              (item) => pw.Padding(
+        ...(hotel["amenities"] as List<dynamic>? ?? []).map(
+          (item) => pw.Padding(
             padding: const pw.EdgeInsets.only(bottom: 4),
-            child: pw.Text(
-              "• $item",
-              style: PdfTheme.body(),
-            ),
+            child: pw.Text("• $item", style: PdfTheme.body()),
           ),
         ),
       ],
@@ -111,21 +99,12 @@ pw.Widget _infoRow(String title, String value) {
     child: pw.Row(
       crossAxisAlignment: pw.CrossAxisAlignment.start,
       children: [
-
         pw.SizedBox(
           width: 90,
-          child: pw.Text(
-            title,
-            style: PdfTheme.heading(),
-          ),
+          child: pw.Text(title, style: PdfTheme.heading()),
         ),
 
-        pw.Expanded(
-          child: pw.Text(
-            value,
-            style: PdfTheme.body(),
-          ),
-        ),
+        pw.Expanded(child: pw.Text(value, style: PdfTheme.body())),
       ],
     ),
   );

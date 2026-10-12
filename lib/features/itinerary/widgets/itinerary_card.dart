@@ -23,74 +23,83 @@ class ItineraryCard extends StatelessWidget {
       child: Container(
         width: double.infinity,
         padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha:0.9),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.indigo.shade100, width: 1.5),
-        boxShadow: const [
-          BoxShadow(
-            color: Colors.black12,
-            blurRadius: 10,
-            offset: Offset(0, 4),
-          )
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-              Row(
-                children: [
-                  const Text("✨", style: TextStyle(fontSize: 22)),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      data['title']?.toString() ?? "Your Trip Itinerary",
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.indigo.shade800,
-                      ),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.9),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: Colors.indigo.shade100, width: 1.5),
+          boxShadow: const [
+            BoxShadow(
+              color: Colors.black12,
+              blurRadius: 10,
+              offset: Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Text("✨", style: TextStyle(fontSize: 22)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    data['title']?.toString() ?? "Your Trip Itinerary",
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.indigo.shade800,
                     ),
                   ),
-                  ElevatedButton.icon(
-                    onPressed: () async {
-                      await PdfService.saveTripPdf(context, data);
-                    },
-                    icon: const Icon(Icons.download),
-                    label: const Text("PDF"),
-                  ),
-                ],
-              ),
+                ),
+                ElevatedButton.icon(
+                  onPressed: () async {
+                    await PdfService.saveTripPdf(context, data);
+                  },
+                  icon: const Icon(Icons.download),
+                  label: const Text("PDF"),
+                ),
+              ],
+            ),
 
-          const Divider(height: 20),
-          Text(
-            data['summary']?.toString() ?? "",
-            style: const TextStyle(fontSize: 13, color: Colors.black54),
-          ),
-          if (data['budgetBreakdown'] != null) ...[
-            const SizedBox(height: 12),
-            _buildBudgetSummary(data['budgetBreakdown']),
-          ],
-          const SizedBox(height: 16),
-
-          for (var day in days) _buildDaySection(day),
-          const Divider(height: 24),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                "Estimated Total:",
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.indigo.shade900),
-              ),
-              Text(
-                "NPR ${data['estimatedBudget'] ?? 'N/A'}",
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: Colors.teal.shade800),
-              ),
+            const Divider(height: 20),
+            Text(
+              data['summary']?.toString() ?? "",
+              style: const TextStyle(fontSize: 13, color: Colors.black54),
+            ),
+            if (data['budgetBreakdown'] != null) ...[
+              const SizedBox(height: 12),
+              _buildBudgetSummary(data['budgetBreakdown']),
             ],
-          ),
-        ],
+            const SizedBox(height: 16),
+
+            for (var day in days) _buildDaySection(day),
+            const Divider(height: 24),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  "Estimated Total:",
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.indigo.shade900,
+                  ),
+                ),
+                Text(
+                  "NPR ${data['estimatedBudget'] ?? 'N/A'}",
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w900,
+                    color: Colors.teal.shade800,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
-    ));
+    );
   }
 
   Widget _buildBudgetSummary(Map<String, dynamic> breakdown) {
@@ -105,6 +114,8 @@ class ItineraryCard extends StatelessWidget {
           _budgetRow("🏨 Hotel", breakdown['accommodation']),
           _budgetRow("🍕 Food", breakdown['food']),
           _budgetRow("🚗 Transport", breakdown['transport']),
+          _budgetRow("🎟️ Attractions", breakdown['attractions']),
+          _budgetRow("Other", breakdown['miscellaneous']),
         ],
       ),
     );
@@ -116,8 +127,14 @@ class ItineraryCard extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label, style: const TextStyle(fontSize: 11, color: Colors.indigo)),
-          Text(value?.toString() ?? "-", style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+          Text(
+            label,
+            style: const TextStyle(fontSize: 11, color: Colors.indigo),
+          ),
+          Text(
+            value?.toString() ?? "-",
+            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+          ),
         ],
       ),
     );
@@ -136,44 +153,66 @@ class ItineraryCard extends StatelessWidget {
             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
           ),
         ),
-        ...activities.map((act) => Padding(
-          padding: const EdgeInsets.only(left: 8, bottom: 8),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const Icon(Icons.circle, size: 8, color: Colors.indigo),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      "${act['startTime']?.toString() ?? ''} - ${act['title']?.toString() ?? ''}",
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+        ...activities
+            .map(
+              (act) => Padding(
+                padding: const EdgeInsets.only(left: 8, bottom: 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.circle, size: 8, color: Colors.indigo),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            "${act['startTime']?.toString() ?? ''}${act['endTime'] == null ? '' : '–${act['endTime']}'} - ${act['title']?.toString() ?? ''}",
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-
-                ],
-              ),
-              Padding(
-                padding: const EdgeInsets.only(left: 16),
-                child: Text(
-                  act['description']?.toString() ?? "",
-                  style: const TextStyle(fontSize: 12, color: Colors.black54),
+                    Padding(
+                      padding: const EdgeInsets.only(left: 16),
+                      child: Text(
+                        act['description']?.toString() ?? "",
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Colors.black54,
+                        ),
+                      ),
+                    ),
+                    if (act['travelInfo'] != null)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 16, top: 4),
+                        child: Text(
+                          "🚕 ${act['travelInfo']}",
+                          style: const TextStyle(
+                            fontSize: 10,
+                            fontStyle: FontStyle.italic,
+                            color: Colors.teal,
+                          ),
+                        ),
+                      ),
+                    if (act['attractionFeeStatus'] == 'unknown')
+                      const Padding(
+                        padding: EdgeInsets.only(left: 16, top: 3),
+                        child: Text(
+                          'Entry fee unknown',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: Colors.deepOrange,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
-              if (act['travelInfo'] != null)
-                Padding(
-                  padding: const EdgeInsets.only(left: 16, top: 4),
-                  child: Text(
-                    "🚕 ${act['travelInfo']}",
-                    style: const TextStyle(fontSize: 10, fontStyle: FontStyle.italic, color: Colors.teal),
-                  ),
-                ),
-
-
-            ],
-          ),
-        )).toList(),
+            )
+            .toList(),
       ],
     );
   }

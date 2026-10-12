@@ -5,6 +5,7 @@ import '../authentication/providers/auth_provider.dart';
 import '../chat/models/message_model.dart';
 import '../chat/providers/chat_provider.dart';
 import '../itinerary/widgets/itinerary_card.dart';
+import '../itinerary/presentation/generate_trip_screen.dart';
 
 class HomeDashboard extends StatefulWidget {
   const HomeDashboard({super.key});
@@ -13,7 +14,8 @@ class HomeDashboard extends StatefulWidget {
   State<HomeDashboard> createState() => _HomeDashboardState();
 }
 
-class _HomeDashboardState extends State<HomeDashboard> with TickerProviderStateMixin {
+class _HomeDashboardState extends State<HomeDashboard>
+    with TickerProviderStateMixin {
   final TextEditingController _inputController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   late AnimationController _typingController;
@@ -21,7 +23,7 @@ class _HomeDashboardState extends State<HomeDashboard> with TickerProviderStateM
   @override
   void initState() {
     super.initState();
-    
+
     _typingController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1200),
@@ -30,7 +32,10 @@ class _HomeDashboardState extends State<HomeDashboard> with TickerProviderStateM
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final auth = Provider.of<AuthProvider>(context, listen: false);
       if (auth.token != null) {
-        Provider.of<ChatProvider>(context, listen: false).fetchLatestActiveSession(auth.token!);
+        Provider.of<ChatProvider>(
+          context,
+          listen: false,
+        ).fetchLatestActiveSession(auth.token!);
       }
     });
   }
@@ -57,10 +62,10 @@ class _HomeDashboardState extends State<HomeDashboard> with TickerProviderStateM
 
   void _handleSendMessage(String text) {
     if (text.trim().isEmpty) return;
-    
+
     final auth = Provider.of<AuthProvider>(context, listen: false);
     final chat = Provider.of<ChatProvider>(context, listen: false);
-    
+
     if (auth.token == null) {
       debugPrint("Token is NULL, cannot send message");
       ScaffoldMessenger.of(context).showSnackBar(
@@ -75,8 +80,6 @@ class _HomeDashboardState extends State<HomeDashboard> with TickerProviderStateM
     _scrollToBottom();
   }
 
-
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -89,23 +92,23 @@ class _HomeDashboardState extends State<HomeDashboard> with TickerProviderStateM
         child: Column(
           children: [
             _buildAppBar(context),
-            
+
             Expanded(
               child: chatProvider.isLoading && messages.isEmpty
                   ? const Center(child: CircularProgressIndicator())
-                  : messages.isEmpty 
-                      ? _buildWelcomeHub() 
-                      : _buildConversationView(messages),
+                  : messages.isEmpty
+                  ? _buildWelcomeHub()
+                  : _buildConversationView(messages),
             ),
 
-            if (chatProvider.isLoading && messages.isNotEmpty) _buildTypingIndicator(),
+            if (chatProvider.isLoading && messages.isNotEmpty)
+              _buildTypingIndicator(),
 
             _buildBottomInputBar(theme, chatProvider.isLoading),
           ],
         ),
       ),
     );
-
   }
 
   Widget _buildAppBar(BuildContext context) {
@@ -129,6 +132,17 @@ class _HomeDashboardState extends State<HomeDashboard> with TickerProviderStateM
                 onPressed: () => Scaffold.of(context).openDrawer(),
                 icon: const Icon(Icons.menu_rounded, color: Colors.indigo),
               ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Plan a trip',
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const GenerateTripScreen()),
+            ),
+            icon: const Icon(
+              Icons.add_location_alt_outlined,
+              color: Colors.indigo,
             ),
           ),
           const Spacer(),
@@ -162,6 +176,15 @@ class _HomeDashboardState extends State<HomeDashboard> with TickerProviderStateM
             style: TextStyle(fontSize: 14, color: Colors.black54),
           ),
           const SizedBox(height: 40),
+          FilledButton.icon(
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const GenerateTripScreen()),
+            ),
+            icon: const Icon(Icons.map_outlined),
+            label: const Text('Plan with trip details'),
+          ),
+          const SizedBox(height: 18),
           _buildPromptGrid(),
         ],
       ),
@@ -193,7 +216,7 @@ class _HomeDashboardState extends State<HomeDashboard> with TickerProviderStateM
           child: Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha:0.5),
+              color: Colors.white.withValues(alpha: 0.5),
               borderRadius: BorderRadius.circular(16),
               border: Border.all(color: Colors.white54),
             ),
@@ -202,7 +225,10 @@ class _HomeDashboardState extends State<HomeDashboard> with TickerProviderStateM
               children: [
                 Text(item["icon"]!, style: const TextStyle(fontSize: 20)),
                 const Spacer(),
-                Text(item["title"]!, style: const TextStyle(fontWeight: FontWeight.bold)),
+                Text(
+                  item["title"]!,
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
               ],
             ),
           ),
@@ -230,29 +256,45 @@ class _HomeDashboardState extends State<HomeDashboard> with TickerProviderStateM
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: Column(
-        crossAxisAlignment: isUser ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+        crossAxisAlignment: isUser
+            ? CrossAxisAlignment.end
+            : CrossAxisAlignment.start,
         children: [
           Row(
-            mainAxisAlignment: isUser ? MainAxisAlignment.end : MainAxisAlignment.start,
+            mainAxisAlignment: isUser
+                ? MainAxisAlignment.end
+                : MainAxisAlignment.start,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (!isUser) const CircleAvatar(radius: 14, child: Icon(Icons.smart_toy, size: 16)),
+              if (!isUser)
+                const CircleAvatar(
+                  radius: 14,
+                  child: Icon(Icons.smart_toy, size: 16),
+                ),
               const SizedBox(width: 8),
               Flexible(
                 child: Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: isUser ? Colors.indigo : Colors.white.withValues(alpha:0.8),
+                    color: isUser
+                        ? Colors.indigo
+                        : Colors.white.withValues(alpha: 0.8),
                     borderRadius: BorderRadius.circular(16),
                   ),
                   child: Text(
                     message.text,
-                    style: TextStyle(color: isUser ? Colors.white : Colors.black87),
+                    style: TextStyle(
+                      color: isUser ? Colors.white : Colors.black87,
+                    ),
                   ),
                 ),
               ),
               const SizedBox(width: 8),
-              if (isUser) const CircleAvatar(radius: 14, child: Icon(Icons.person, size: 16)),
+              if (isUser)
+                const CircleAvatar(
+                  radius: 14,
+                  child: Icon(Icons.person, size: 16),
+                ),
             ],
           ),
           if (!isUser && isLast && chatProvider.currentItinerary != null)
@@ -269,7 +311,10 @@ class _HomeDashboardState extends State<HomeDashboard> with TickerProviderStateM
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
       alignment: Alignment.centerLeft,
-      child: const Text("AI is thinking...", style: TextStyle(fontSize: 12, color: Colors.indigo)),
+      child: const Text(
+        "AI is thinking...",
+        style: TextStyle(fontSize: 12, color: Colors.indigo),
+      ),
     );
   }
 
@@ -286,14 +331,19 @@ class _HomeDashboardState extends State<HomeDashboard> with TickerProviderStateM
                 hintText: "Where to?",
                 filled: true,
                 fillColor: Colors.white.withValues(alpha: 0.8),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(24),
+                  borderSide: BorderSide.none,
+                ),
               ),
               onSubmitted: isLoading ? null : _handleSendMessage,
             ),
           ),
           const SizedBox(width: 8),
           IconButton(
-            onPressed: isLoading ? null : () => _handleSendMessage(_inputController.text),
+            onPressed: isLoading
+                ? null
+                : () => _handleSendMessage(_inputController.text),
             icon: const Icon(Icons.send, color: Colors.indigo),
           ),
         ],

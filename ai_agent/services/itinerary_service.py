@@ -8,6 +8,8 @@ from models.optimization.itinerary_ga import ItineraryGA
 from typing import Any, Dict, List, Optional
 from services.accommodation_service import AccommodationService
 from models.optimization.budget_ga import BudgetGA
+from services.destination_scope import validate_trained_destination
+
 
 class ItineraryService:
     """
@@ -61,6 +63,7 @@ class ItineraryService:
             raise ValueError("number_of_days must be greater than 0.")
 
         ranker = RecommendationRanker()
+        validate_trained_destination(ranker, destination)
 
         ranked_recommendations = ranker.rank(
             interests=interests,

@@ -3,8 +3,10 @@ from http.server import ThreadingHTTPServer
 from threading import Thread
 from urllib.request import urlopen
 import json
+import pandas as pd
 
 from http_service import ItineraryHandler, dispatch, generate_itinerary, validate_payload
+from services.destination_scope import UnsupportedDestinationError
 
 
 VALID = {
@@ -39,6 +41,19 @@ class FakeItineraryService:
         }
 
 
+class FakeRanker:
+    def __init__(self, resolves=True):
+        self.districts = pd.DataFrame([
+            {"district_id": "D007", "district_name": "Ilam"},
+        ])
+        self.resolves = resolves
+
+    def get_requested_destination(self, destination):
+        if not self.resolves:
+            return None
+        return {"district_id": "D007", "name": destination}
+
+
 class HttpServiceTests(unittest.TestCase):
     def test_health(self):
         status, response = dispatch("GET", "/health")
@@ -57,6 +72,24 @@ class HttpServiceTests(unittest.TestCase):
             server.shutdown()
             server.server_close()
             thread.join(timeout=2)
+
+    def test_destination_validator_accepts_a_place_in_trained_district_data(self):
+        status, response = dispatch(
+            "POST", "/validate-destination", {"destination": "Sandakpur"},
+            ranker_factory=FakeRanker,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(response["district_id"], "D007")
+        self.assertTrue(response["supported"])
+
+    def test_destination_validator_returns_a_specific_out_of_scope_error(self):
+        status, response = dispatch(
+            "POST", "/validate-destination", {"destination": "Paris"},
+            ranker_factory=lambda: FakeRanker(resolves=False),
+        )
+        self.assertEqual(status, 422)
+        self.assertIn("outside SmartTrip's seven trained districts", response["error"])
+
 
     def test_request_maps_to_existing_itinerary_service(self):
         fake = FakeItineraryService()
@@ -88,6 +121,17 @@ class HttpServiceTests(unittest.TestCase):
         )
         self.assertEqual(status, 422)
         self.assertIn("transportation route is unavailable", response["error"])
+
+    def test_out_of_scope_generation_error_stays_specific(self):
+        class UnsupportedService:
+            def generate_full_itinerary(self, **kwargs):
+                raise UnsupportedDestinationError(
+                    "Requested destination is outside SmartTrip's seven trained districts or destination data."
+                )
+
+        status, response = dispatch("POST", "/generate-itinerary", VALID, service_factory=UnsupportedService)
+        self.assertEqual(status, 422)
+        self.assertIn("outside SmartTrip's seven trained districts", response["error"])
 
     def test_budget_semantics_and_unknown_prices_are_preserved(self):
         result = generate_itinerary(VALID, service_factory=FakeItineraryService)

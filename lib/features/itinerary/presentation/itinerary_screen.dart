@@ -29,7 +29,10 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
 
     if (auth.token == null) return;
 
-    final result = await tripProvider.saveGeneratedTrip(_currentItinerary, auth.token!);
+    final result = await tripProvider.saveGeneratedTrip(
+      _currentItinerary,
+      auth.token!,
+    );
 
     if (mounted) {
       if (result['success'] == true) {
@@ -66,7 +69,8 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
                 final updated = await Navigator.push(
                   context,
                   MaterialPageRoute(
-                    builder: (context) => EditItineraryScreen(itinerary: _currentItinerary),
+                    builder: (context) =>
+                        EditItineraryScreen(itinerary: _currentItinerary),
                   ),
                 );
                 if (updated != null && mounted) {
@@ -80,7 +84,13 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
             TextButton.icon(
               onPressed: _handleSave,
               icon: const Icon(Icons.save, color: Colors.indigo),
-              label: const Text("Save", style: TextStyle(color: Colors.indigo, fontWeight: FontWeight.bold)),
+              label: const Text(
+                "Save",
+                style: TextStyle(
+                  color: Colors.indigo,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
             ),
           const SizedBox(width: 10),
         ],
@@ -104,20 +114,89 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
                     children: [
                       const Text(
                         "Trip Summary",
-                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                       const SizedBox(height: 10),
                       Text(
                         _currentItinerary['summary']?.toString() ?? "",
-                        style: const TextStyle(fontSize: 14, color: Colors.black87),
+                        style: const TextStyle(
+                          fontSize: 14,
+                          color: Colors.black87,
+                        ),
                       ),
+                      if (_aiSection('transportation') != null ||
+                          _aiSection('accommodation') != null) ...[
+                        const Divider(height: 24),
+                        if (_aiSection('transportation') != null)
+                          _recommendationBlock(
+                            'Transportation',
+                            _aiSection('transportation'),
+                          ),
+                        if (_aiSection('accommodation') != null)
+                          _recommendationBlock(
+                            'Accommodation',
+                            _aiSection('accommodation'),
+                          ),
+                      ],
                       const Divider(height: 30),
-                      _buildInfoRow(Icons.calendar_today, "Duration", "${_currentItinerary['totalDays'] ?? _currentItinerary['duration']?['value'] ?? '?'} Days"),
+                      _buildInfoRow(
+                        Icons.calendar_today,
+                        "Duration",
+                        "${_currentItinerary['totalDays'] ?? _currentItinerary['duration']?['value'] ?? '?'} Days",
+                      ),
                       const SizedBox(height: 10),
-                      _buildInfoRow(Icons.account_balance_wallet, "Budget", "NPR ${_currentItinerary['estimatedBudget']}"),
+                      _buildInfoRow(
+                        Icons.account_balance_wallet,
+                        "Budget",
+                        "NPR ${_currentItinerary['estimatedBudget']}",
+                      ),
                       if (_currentItinerary['budgetBreakdown'] != null) ...[
                         const Divider(height: 20),
-                        _buildDetailedBudget(_currentItinerary['budgetBreakdown']),
+                        _buildDetailedBudget(
+                          _currentItinerary['budgetBreakdown'],
+                        ),
+                      ],
+                      if (_currentItinerary['budgetAllocation'] is Map) ...[
+                        const Divider(height: 20),
+                        const Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            'GA budget allocation (not actual spending)',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.deepOrange,
+                            ),
+                          ),
+                        ),
+                        _buildDetailedBudget(
+                          Map<String, dynamic>.from(
+                            _currentItinerary['budgetAllocation'] as Map,
+                          ),
+                        ),
+                      ],
+                      if (_unpricedAttractionIds().isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          'Entry fees are unpriced for ${_unpricedAttractionIds().length} attraction(s); they are not assumed free.',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Colors.deepOrange,
+                          ),
+                        ),
+                      ],
+                      if (_priceSources().isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          'Price sources: ${_priceSources().join(', ')}',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: Colors.black54,
+                          ),
+                        ),
                       ],
                     ],
                   ),
@@ -125,7 +204,11 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
                 const SizedBox(height: 30),
                 const Text(
                   "Daily Schedule",
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.indigo),
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.indigo,
+                  ),
                 ),
                 const SizedBox(height: 15),
                 for (var day in days) _buildDayCard(day),
@@ -148,15 +231,94 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
     );
   }
 
+  dynamic _aiSection(String key) {
+    final result = _currentItinerary['aiResult'];
+    if (result is Map) return result[key];
+    return null;
+  }
+
+  Widget _recommendationBlock(String title, dynamic value) {
+    final entries = value is Map
+        ? value.entries.toList()
+        : value is List && value.isNotEmpty && value.first is Map
+        ? (value.first as Map).entries.toList()
+        : <MapEntry<dynamic, dynamic>>[];
+    final display = entries
+        .where(
+          (entry) =>
+              entry.value != null &&
+              entry.value is! Map &&
+              entry.value is! List,
+        )
+        .take(5);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: const TextStyle(
+              fontWeight: FontWeight.bold,
+              color: Colors.indigo,
+            ),
+          ),
+          for (final entry in display)
+            Text(
+              '${entry.key.toString().replaceAll('_', ' ')}: ${entry.value}',
+              style: const TextStyle(fontSize: 12, color: Colors.black87),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildDetailedBudget(Map<String, dynamic> breakdown) {
     return Column(
       children: [
         _budgetDetailRow("🏨 Accommodation", breakdown['accommodation']),
         _budgetDetailRow("🍝 Food & Dining", breakdown['food']),
         _budgetDetailRow("🚕 Local Transport", breakdown['transport']),
-        _budgetDetailRow("🎟️ Activities", breakdown['activities']),
+        _budgetDetailRow(
+          "🎟️ Attraction fees",
+          breakdown['attractions'] ?? breakdown['activities'],
+        ),
+        _budgetDetailRow("Other", breakdown['miscellaneous']),
+        if (breakdown['total'] != null)
+          _budgetDetailRow("Total", breakdown['total']),
       ],
     );
+  }
+
+  List<String> _unpricedAttractionIds() {
+    final aiResult = _currentItinerary['aiResult'];
+    if (aiResult is! Map) return const [];
+    final sources = aiResult['price_sources'];
+    final budget = aiResult['budget_optimization'];
+    final budgetSources = budget is Map ? budget['price_sources'] : null;
+    final ids =
+        (sources is Map ? sources['unpriced_attraction_ids'] : null) ??
+        (budgetSources is Map
+            ? budgetSources['unpriced_attraction_ids']
+            : null);
+    return ids is List ? ids.map((id) => id.toString()).toList() : const [];
+  }
+
+  List<String> _priceSources() {
+    final aiResult = _currentItinerary['aiResult'];
+    if (aiResult is! Map) return const [];
+    final sources = aiResult['sources'];
+    if (sources is Map) {
+      return sources.values.map((source) => source.toString()).toSet().toList();
+    }
+    final priceSources = aiResult['price_sources'];
+    if (priceSources is Map) {
+      return priceSources.values
+          .map((source) => source.toString())
+          .toSet()
+          .toList();
+    }
+    return const [];
   }
 
   Widget _budgetDetailRow(String label, dynamic value) {
@@ -165,8 +327,14 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label, style: const TextStyle(fontSize: 13, color: Colors.indigo)),
-          Text(value?.toString() ?? "-", style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+          Text(
+            label,
+            style: const TextStyle(fontSize: 13, color: Colors.indigo),
+          ),
+          Text(
+            value?.toString() ?? "-",
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+          ),
         ],
       ),
     );
@@ -179,7 +347,7 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
       margin: const EdgeInsets.only(bottom: 20),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha:0.8),
+        color: Colors.white.withValues(alpha: 0.8),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: Colors.indigo.shade50),
       ),
@@ -211,12 +379,15 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
             children: [
               Text(
                 act['startTime']?.toString() ?? "",
-                style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold),
+                style: const TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
               Container(
                 width: 2,
                 height: 40,
-                color: Colors.indigo.withValues(alpha:0.2),
+                color: Colors.indigo.withValues(alpha: 0.2),
               ),
             ],
           ),
@@ -227,8 +398,21 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
               children: [
                 Text(
                   act['title']?.toString() ?? "",
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 14,
+                  ),
                 ),
+                if (act['endTime'] != null)
+                  Text(
+                    'Until ${act['endTime']}',
+                    style: const TextStyle(fontSize: 10, color: Colors.black54),
+                  ),
+                if (act['visitDurationHours'] != null)
+                  Text(
+                    'Visit: ${act['visitDurationHours']} hours',
+                    style: const TextStyle(fontSize: 10, color: Colors.black54),
+                  ),
                 const SizedBox(height: 4),
                 Text(
                   act['description']?.toString() ?? "",
@@ -238,9 +422,19 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
                   const SizedBox(height: 4),
                   Row(
                     children: [
-                      const Icon(Icons.location_on, size: 12, color: Colors.redAccent),
+                      const Icon(
+                        Icons.location_on,
+                        size: 12,
+                        color: Colors.redAccent,
+                      ),
                       const SizedBox(width: 4),
-                      Text(act['location'], style: const TextStyle(fontSize: 11, color: Colors.black45)),
+                      Text(
+                        act['location'],
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: Colors.black45,
+                        ),
+                      ),
                     ],
                   ),
                 ],
@@ -248,12 +442,28 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
                   const SizedBox(height: 4),
                   Row(
                     children: [
-                      const Icon(Icons.directions_car, size: 12, color: Colors.teal),
+                      const Icon(
+                        Icons.directions_car,
+                        size: 12,
+                        color: Colors.teal,
+                      ),
                       const SizedBox(width: 4),
-                      Text(act['travelInfo'], style: const TextStyle(fontSize: 11, fontStyle: FontStyle.italic, color: Colors.teal)),
+                      Text(
+                        act['travelInfo'],
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontStyle: FontStyle.italic,
+                          color: Colors.teal,
+                        ),
+                      ),
                     ],
                   ),
                 ],
+                if (act['attractionFeeStatus'] == 'unknown')
+                  const Text(
+                    'Entry fee unknown',
+                    style: TextStyle(fontSize: 11, color: Colors.deepOrange),
+                  ),
               ],
             ),
           ),

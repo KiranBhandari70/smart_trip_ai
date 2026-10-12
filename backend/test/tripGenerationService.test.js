@@ -13,7 +13,7 @@ import {
   mapAiResultToTrip,
   validateTripRequest,
 } from "../services/tripGenerationService.js";
-import { requestItinerary } from "../services/pythonAiClient.js";
+import { requestItinerary, validateDestination } from "../services/pythonAiClient.js";
 import { config } from "../config/env.js";
 import Trip from "../models/tripModel.js";
 import User from "../models/userModel.js";
@@ -127,6 +127,43 @@ test("AI HTTP adapter posts to configured URL and returns JSON result", async (t
   t.after(() => { config.pythonAiBaseUrl = previousUrl; });
   const result = await requestItinerary({ destination: "Pokhara" });
   assert.equal(result.final_itinerary.days.length, 3);
+});
+
+test("destination scope adapter calls Python's trained-data validator", async (t) => {
+  const server = http.createServer((req, res) => {
+    assert.equal(req.url, "/validate-destination");
+    let body = "";
+    req.on("data", (chunk) => { body += chunk; });
+    req.on("end", () => {
+      assert.equal(JSON.parse(body).destination, "Sandakpur");
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ supported: true, destination: "Sandakpur", district_id: "d007" }));
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const previousUrl = config.pythonAiBaseUrl;
+  config.pythonAiBaseUrl = `http://127.0.0.1:${server.address().port}`;
+  t.after(() => { config.pythonAiBaseUrl = previousUrl; });
+  const result = await validateDestination("Sandakpur");
+  assert.equal(result.district_id, "d007");
+});
+
+test("destination scope adapter preserves Python's controlled out-of-scope error", async (t) => {
+  const server = http.createServer((req, res) => {
+    res.writeHead(422, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ error: "Requested destination is outside SmartTrip's seven trained districts or destination data." }));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const previousUrl = config.pythonAiBaseUrl;
+  config.pythonAiBaseUrl = `http://127.0.0.1:${server.address().port}`;
+  t.after(() => { config.pythonAiBaseUrl = previousUrl; });
+  await assert.rejects(validateDestination("Paris"), (error) => {
+    assert.equal(error.statusCode, 422);
+    assert.match(error.message, /outside SmartTrip's seven trained districts/);
+    return true;
+  });
 });
 
 test("existing trip routes still require authentication", async (t) => {

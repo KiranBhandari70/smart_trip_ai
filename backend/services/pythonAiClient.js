@@ -2,12 +2,47 @@ import axios from "axios";
 import { config } from "../config/env.js";
 
 const SAFE_AI_ERRORS = new Set([
+  "Requested destination is outside SmartTrip's seven trained districts or destination data.",
   "A transportation route is unavailable for the requested origin and destination.",
   "Accommodation is unavailable for the selected destination and preferences.",
   "Source-backed fixed trip costs exceed the available budget.",
   "The selected activities cannot be scheduled within the requested daily constraints.",
   "Itinerary generation is infeasible for the provided trip preferences.",
 ]);
+
+export const validateDestination = async (destination) => {
+  if (!config.pythonAiBaseUrl) {
+    const error = new Error("Python itinerary service is not configured.");
+    error.statusCode = 503;
+    throw error;
+  }
+  try {
+    const response = await axios.post(
+      `${config.pythonAiBaseUrl.replace(/\/$/, "")}/validate-destination`,
+      { destination },
+      { timeout: config.pythonAiTimeoutMs, headers: { "Content-Type": "application/json" } },
+    );
+    if (response.data?.supported !== true || typeof response.data?.district_id !== "string") {
+      const error = new Error("Python destination validation returned malformed data.");
+      error.statusCode = 502;
+      throw error;
+    }
+    return response.data;
+  } catch (cause) {
+    if (cause.statusCode) throw cause;
+    const pythonMessage = cause.response?.data?.error;
+    const message = SAFE_AI_ERRORS.has(pythonMessage)
+      ? pythonMessage
+      : cause.code === "ECONNABORTED"
+        ? "Python itinerary service timed out."
+        : cause.response?.status === 422
+          ? "Python service rejected destination validation."
+          : "Python itinerary service is unavailable.";
+    const error = new Error(message);
+    error.statusCode = cause.code === "ECONNABORTED" ? 504 : cause.response?.status === 422 ? 422 : 503;
+    throw error;
+  }
+};
 
 export const requestItinerary = async (payload) => {
   if (!config.pythonAiBaseUrl) {

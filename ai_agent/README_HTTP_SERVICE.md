@@ -26,3 +26,10 @@ Install the AI agent's declared dependencies from `ai_agent/requirements.txt`
 before starting the service. The Python process executes the existing
 `ItineraryService.generate_full_itinerary()` pipeline without moving its
 recommendation, scheduling, transportation, accommodation, or budget logic.
+
+Express may call the internal `POST /validate-destination` endpoint with
+`{"destination":"Sandakpur"}` before collecting the remaining trip choices.
+It resolves the name using the same trained destination/district catalog as the
+recommendation ranker. A place that cannot be mapped to a trained district gets
+a controlled `422`; this prevents an unknown destination from falling through
+to unfiltered recommendations.

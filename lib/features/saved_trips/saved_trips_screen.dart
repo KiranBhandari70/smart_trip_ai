@@ -31,10 +31,7 @@ class _SavedTripsScreenState extends State<SavedTripsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text("Your Saved Trips"),
-        centerTitle: true,
-      ),
+      appBar: AppBar(title: const Text("Your Saved Trips"), centerTitle: true),
       body: Consumer<TripProvider>(
         builder: (context, provider, child) {
           if (provider.isLoading) {
@@ -46,9 +43,26 @@ class _SavedTripsScreenState extends State<SavedTripsScreen> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(Icons.map_outlined, size: 64, color: Colors.grey.shade400),
+                  Icon(
+                    provider.errorMessage == null
+                        ? Icons.map_outlined
+                        : Icons.cloud_off,
+                    size: 64,
+                    color: Colors.grey.shade400,
+                  ),
                   const SizedBox(height: 16),
-                  const Text("No saved trips yet. Start a chat to plan one!"),
+                  Text(
+                    provider.errorMessage ??
+                        "No saved trips yet. Start planning a trip!",
+                  ),
+                  if (provider.errorMessage != null) ...[
+                    const SizedBox(height: 12),
+                    OutlinedButton.icon(
+                      onPressed: _loadTrips,
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Try again'),
+                    ),
+                  ],
                 ],
               ),
             );

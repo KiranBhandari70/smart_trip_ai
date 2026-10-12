@@ -30,6 +30,24 @@ class RequestValidationError(ValueError):
     pass
 
 
+def validate_destination(payload: Any, ranker_factory=None) -> dict:
+    if not isinstance(payload, dict):
+        raise RequestValidationError("Request body must be a JSON object.")
+    destination = payload.get("destination")
+    if not isinstance(destination, str) or not destination.strip():
+        raise RequestValidationError("destination must be a non-empty string.")
+    if ranker_factory is None:
+        from models.recommendation.recommendation_ranker import RecommendationRanker
+        ranker_factory = RecommendationRanker
+    from services.destination_scope import validate_trained_destination
+    resolved = validate_trained_destination(ranker_factory(), destination.strip())
+    return {
+        "supported": True,
+        "destination": str(resolved.get("name") or destination.strip()),
+        "district_id": str(resolved.get("district_id")),
+    }
+
+
 def validate_payload(payload: Any) -> dict:
     if not isinstance(payload, dict):
         raise RequestValidationError("Request body must be a JSON object.")
@@ -120,9 +138,19 @@ def generate_itinerary(payload: dict, service_factory=None) -> dict:
     return safe_result
 
 
-def dispatch(method: str, path: str, body: Any = None, service_factory=None):
+def dispatch(method: str, path: str, body: Any = None, service_factory=None, ranker_factory=None):
     if method == "GET" and path == "/health":
         return 200, {"status": "ok", "service": "smarttrip-itinerary"}
+    if method == "POST" and path == "/validate-destination":
+        try:
+            return 200, validate_destination(body, ranker_factory=ranker_factory)
+        except RequestValidationError as exc:
+            return 422, {"error": str(exc)}
+        except Exception as exc:
+            from services.destination_scope import UnsupportedDestinationError
+            if isinstance(exc, UnsupportedDestinationError):
+                return 422, {"error": str(exc)}
+            return 500, {"error": "Destination validation failed."}
     if method != "POST" or path != "/generate-itinerary":
         return 404, {"error": "Not found."}
     try:
@@ -133,7 +161,9 @@ def dispatch(method: str, path: str, body: Any = None, service_factory=None):
         # Return controlled domain failures without leaking arbitrary exception
         # text, local paths, or implementation details.
         message = str(exc).lower()
-        if "transportation route" in message or "dotm" in message:
+        if "outside smarttrip's seven trained districts" in message:
+            error = "Requested destination is outside SmartTrip's seven trained districts or destination data."
+        elif "transportation route" in message or "dotm" in message:
             error = "A transportation route is unavailable for the requested origin and destination."
         elif "accommodation" in message:
             error = "Accommodation is unavailable for the selected destination and preferences."

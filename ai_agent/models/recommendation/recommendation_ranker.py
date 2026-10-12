@@ -18,6 +18,7 @@ if AI_AGENT_DIR not in sys.path:
     sys.path.insert(0, AI_AGENT_DIR)
 
 from models.recommendation.attraction_knn import AttractionKNN
+from services.destination_scope import ERROR_MESSAGE, UnsupportedDestinationError
 
 
 # =========================================================
@@ -1570,6 +1571,11 @@ class RecommendationRanker:
             if destination
             else None
         )
+
+        if destination and requested_destination is None:
+            # Never leave KNN results unfiltered for an unknown requested
+            # place: that could return attractions from unrelated districts.
+            raise UnsupportedDestinationError(ERROR_MESSAGE)
 
         # =================================================
         # 4. ADD DESTINATION METADATA

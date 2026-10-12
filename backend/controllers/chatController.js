@@ -1,6 +1,52 @@
 import { processAgentMessage, getOrCreateConversation } from '../services/conversationService.js';
 import { generateAndSaveTrip } from '../services/tripGenerationService.js';
 import Conversation from '../models/conversationModel.js';
+import { createItineraryNarrative } from '../services/itineraryNarrativeService.js';
+import { TRAINED_DISTRICT_NAMES } from '../data/trainedDistricts.js';
+
+const appendAssistantReply = async (conversationId, userId, text, { trip = null, complete = false } = {}) => {
+  try {
+    const conversation = await Conversation.findOne({ _id: conversationId, userId });
+    if (!conversation) return;
+    conversation.messages.push({ sender: 'ai', text: text || 'I’m here to help plan your Nepal trip.' });
+    if (trip) conversation.lastItinerary = trip;
+    if (complete) conversation.status = 'completed';
+    await conversation.save();
+  } catch (error) {
+    console.error('Could not save the assistant conversation reply:', error.message);
+  }
+};
+
+const UNSUPPORTED_DESTINATION = "Requested destination is outside SmartTrip's seven trained districts or destination data.";
+
+export const buildGenerationFailureMessage = (error, preferences = {}) => {
+  const destination = preferences.destination || "that destination";
+  if (error.message === UNSUPPORTED_DESTINATION) {
+    return `I can only create itineraries for places inside these trained districts: ${TRAINED_DISTRICT_NAMES.join(', ')}. Please choose a destination within one of them.`;
+  }
+  if (error.message === "Source-backed fixed trip costs exceed the available budget.") {
+    const amount = Number(preferences.budget?.amount);
+    const budget = Number.isFinite(amount) ? `NPR ${amount.toLocaleString("en-IN")}` : "the budget you gave me";
+    const days = preferences.duration?.value;
+    const travelers = preferences.travelers;
+    const tripShape = [days ? `${days} days` : null, travelers ? `for ${travelers} travelers` : null]
+      .filter(Boolean).join(" ");
+    return `The source-backed fixed cost estimates for ${tripShape || destination} are above ${budget}. Please increase the budget or shorten the trip, and I’ll recalculate it.`;
+  }
+  if (error.message === "A transportation route is unavailable for the requested origin and destination.") {
+    return `I couldn’t find a sourced transport route from ${preferences.origin || "your starting point"} to ${destination}. Try another starting point and I’ll check again.`;
+  }
+  if (error.message === "Accommodation is unavailable for the selected destination and preferences.") {
+    return `I couldn’t find matching accommodation for ${destination} with those trip details. Try a different budget or trip length.`;
+  }
+  if (error.message === "The selected activities cannot be scheduled within the requested daily constraints.") {
+    return `The available activities for ${destination} don’t fit the daily schedule constraints for this trip. Try a longer trip or different interests.`;
+  }
+  if (error.statusCode === 422) {
+    return `I couldn’t complete an itinerary for ${destination} with the available trained data and requested constraints. You can try different interests or trip details.`;
+  }
+  return "I have your trip details, but the itinerary service couldn’t finish this request just now. Your chat details are still here—please try again shortly.";
+};
 
 /**
  * Handle incoming chat messages (ChatGPT-style multiple sessions)
@@ -15,28 +61,40 @@ export const handleChatMessage = async (req, res, next) => {
 
     if (result.status === "READY_FOR_GENERATION") {
       const preferences = result.preferences;
-      const newTrip = await generateAndSaveTrip(userId, {
-        origin: preferences.origin,
-        destination: preferences.destination,
-        number_of_days: preferences.duration?.value,
-        travelers: preferences.travelers,
-        budget: preferences.budget?.amount,
-        interests: preferences.interests,
-        season: preferences.season,
-        user_latitude: preferences.lat,
-        user_longitude: preferences.lon,
-      });
+      let newTrip;
+      try {
+        newTrip = await generateAndSaveTrip(userId, {
+          origin: preferences.origin,
+          destination: preferences.destination,
+          number_of_days: preferences.duration?.value,
+          travelers: preferences.travelers,
+          budget: preferences.budget?.amount,
+          interests: preferences.interests,
+          season: preferences.season,
+          user_latitude: preferences.lat,
+          user_longitude: preferences.lon,
+        });
+      } catch (generationError) {
+        const message = buildGenerationFailureMessage(generationError, preferences);
+        await appendAssistantReply(result.conversationId, userId, message);
+        return res.status(generationError.statusCode === 422 ? 422 : 503).json({
+          success: false,
+          message,
+          supportedDistricts: TRAINED_DISTRICT_NAMES,
+        });
+      }
 
-      // Mark conversation as completed but link the itinerary
-      await Conversation.updateOne(
-        { userId, status: 'collecting' },
-        { status: 'completed', lastItinerary: newTrip }
-      );
+      const assistantMessage = await createItineraryNarrative(newTrip);
+      await appendAssistantReply(result.conversationId, userId, assistantMessage, {
+        trip: newTrip,
+        complete: true,
+      });
 
       return res.status(200).json({
         success: true,
         type: 'itinerary',
-        data: newTrip
+        data: newTrip,
+        assistantMessage,
       });
     }
 

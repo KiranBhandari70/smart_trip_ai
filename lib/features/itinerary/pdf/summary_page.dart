@@ -7,23 +7,20 @@ import 'footer.dart';
 
 pw.Page buildSummaryPage(Map<String, dynamic> itinerary) {
   final destination =
-      itinerary["destination"] ??
-          itinerary["title"] ??
-          "Unknown";
+      itinerary["destination"] ?? itinerary["title"] ?? "Unknown";
 
-  final duration =
-      itinerary["days"]?.length ??
-          itinerary["duration"] ??
-          0;
+  final duration = itinerary["days"]?.length ?? itinerary["duration"] ?? 0;
 
-  final budget =
-      itinerary["estimatedBudget"] ??
-          itinerary["budget"] ??
-          "-";
+  final budget = itinerary["estimatedBudget"] ?? itinerary["budget"] ?? "-";
 
-  final travelType =
-      itinerary["travelType"] ??
-          "General";
+  final travelType = itinerary["travelType"] ?? "General";
+  final aiResult = itinerary["aiResult"];
+  final transport = aiResult is Map ? aiResult["transportation"] : null;
+  final route = transport is List && transport.isNotEmpty
+      ? transport.first
+      : transport;
+  final sources = aiResult is Map ? aiResult["sources"] : null;
+  final transportSource = sources is Map ? sources["transportation"] : null;
 
   return pw.Page(
     pageTheme: pw.PageTheme(
@@ -34,11 +31,7 @@ pw.Page buildSummaryPage(Map<String, dynamic> itinerary) {
       return pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.start,
         children: [
-
-          pw.Text(
-            "Trip Overview",
-            style: PdfTheme.title(),
-          ),
+          pw.Text("Trip Overview", style: PdfTheme.title()),
 
           pw.SizedBox(height: 25),
 
@@ -46,58 +39,59 @@ pw.Page buildSummaryPage(Map<String, dynamic> itinerary) {
             spacing: 15,
             runSpacing: 15,
             children: [
+              _infoCard("Destination", destination),
 
-              _infoCard(
-                "Destination",
-                destination,
-              ),
+              _infoCard("Duration", "$duration Days"),
 
-              _infoCard(
-                "Duration",
-                "$duration Days",
-              ),
+              _infoCard("Travel Type", travelType),
 
-              _infoCard(
-                "Travel Type",
-                travelType,
-              ),
-
-              _infoCard(
-                "Budget",
-                "NPR $budget",
-              ),
-
+              _infoCard("Budget", "NPR $budget"),
             ],
           ),
 
           pw.SizedBox(height: 35),
 
-          pw.Text(
-            "Trip Summary",
-            style: PdfTheme.heading(),
-          ),
+          pw.Text("Trip Summary", style: PdfTheme.heading()),
 
           pw.SizedBox(height: 10),
 
           pw.Text(
-            itinerary["summary"] ??
-                "No summary available.",
+            itinerary["summary"] ?? "No summary available.",
             style: PdfTheme.body(),
           ),
 
+          if (route is Map) ...[
+            pw.SizedBox(height: 22),
+            pw.Text("Transportation", style: PdfTheme.heading()),
+            if (transportSource != null)
+              pw.Text(
+                "Fare source: $transportSource",
+                style: PdfTheme.caption(),
+              ),
+            ...route.entries
+                .where(
+                  (entry) =>
+                      entry.value != null &&
+                      entry.value is! Map &&
+                      entry.value is! List,
+                )
+                .take(5)
+                .map(
+                  (entry) => pw.Text(
+                    "${entry.key.toString().replaceAll('_', ' ')}: ${entry.value}",
+                    style: PdfTheme.body(),
+                  ),
+                ),
+          ],
+
           buildFooter(context),
-
-
         ],
       );
     },
   );
 }
 
-pw.Widget _infoCard(
-    String title,
-    String value,
-    ) {
+pw.Widget _infoCard(String title, String value) {
   return pw.Container(
     width: 220,
     padding: const pw.EdgeInsets.all(16),
@@ -105,26 +99,14 @@ pw.Widget _infoCard(
     decoration: PdfTheme.cardDecoration(),
 
     child: pw.Column(
-      crossAxisAlignment:
-      pw.CrossAxisAlignment.start,
+      crossAxisAlignment: pw.CrossAxisAlignment.start,
 
       children: [
-
-        pw.Text(
-          title,
-          style: PdfTheme.caption(),
-        ),
+        pw.Text(title, style: PdfTheme.caption()),
 
         pw.SizedBox(height: 8),
 
-        pw.Text(
-          value,
-          style: pw.TextStyle(
-            font: PdfAssets.bold,
-            fontSize: 16,
-          ),
-        ),
-
+        pw.Text(value, style: pw.TextStyle(font: PdfAssets.bold, fontSize: 16)),
       ],
     ),
   );

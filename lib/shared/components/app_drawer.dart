@@ -22,9 +22,7 @@ class AppDrawer extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               child: Row(
                 children: [
-                  const SizedBox(
-                    child: AppLogo(width: 50),
-                  ),
+                  const SizedBox(child: AppLogo(width: 50)),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
@@ -47,13 +45,16 @@ class AppDrawer extends StatelessWidget {
                         ),
                       ],
                     ),
-                  )
+                  ),
                 ],
               ),
             ),
             const Divider(),
             ListTile(
-              leading: const Icon(Icons.chat_bubble_outline, color: Colors.indigo),
+              leading: const Icon(
+                Icons.chat_bubble_outline,
+                color: Colors.indigo,
+              ),
               title: const Text("New Chat"),
               onTap: () {
                 final auth = Provider.of<AuthProvider>(context, listen: false);
@@ -72,7 +73,9 @@ class AppDrawer extends StatelessWidget {
                 Navigator.pop(context);
                 Navigator.push(
                   context,
-                  MaterialPageRoute(builder: (context) => const HistoryScreen()),
+                  MaterialPageRoute(
+                    builder: (context) => const HistoryScreen(),
+                  ),
                 );
               },
             ),
@@ -83,7 +86,9 @@ class AppDrawer extends StatelessWidget {
                 Navigator.pop(context);
                 Navigator.push(
                   context,
-                  MaterialPageRoute(builder: (context) => const SavedTripsScreen()),
+                  MaterialPageRoute(
+                    builder: (context) => const SavedTripsScreen(),
+                  ),
                 );
               },
             ),
@@ -95,20 +100,27 @@ class AppDrawer extends StatelessWidget {
                 Navigator.pop(context);
                 Navigator.push(
                   context,
-                  MaterialPageRoute(builder: (context) => const ProfileScreen()),
+                  MaterialPageRoute(
+                    builder: (context) => const ProfileScreen(),
+                  ),
                 );
               },
             ),
             const Spacer(),
             const Divider(),
             ListTile(
-              leading: const Icon(Icons.settings_outlined, color: Colors.indigo),
+              leading: const Icon(
+                Icons.settings_outlined,
+                color: Colors.indigo,
+              ),
               title: const Text("Settings"),
               onTap: () {
                 Navigator.pop(context);
                 Navigator.push(
                   context,
-                  MaterialPageRoute(builder: (context) => const SettingsScreen()),
+                  MaterialPageRoute(
+                    builder: (context) => const SettingsScreen(),
+                  ),
                 );
               },
             ),
@@ -119,6 +131,7 @@ class AppDrawer extends StatelessWidget {
                 style: TextStyle(color: Colors.redAccent),
               ),
               onTap: () {
+                Provider.of<AuthProvider>(context, listen: false).logout();
                 Navigator.pop(context);
                 Navigator.pushAndRemoveUntil(
                   context,

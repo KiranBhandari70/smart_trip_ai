@@ -453,6 +453,30 @@ class RecommendationRanker:
         if not destination_name:
             return None
 
+        def contained_match(frame, name_column, id_column, result_type):
+            """Match 'Pokhara, Nepal' to trained name 'Pokhara' (longest first)."""
+            best = None
+            best_length = 0
+            for _, row in frame.iterrows():
+                trained_name = normalize_text(row.get(name_column, ""))
+                if not trained_name or len(trained_name) < 3:
+                    continue
+                if trained_name == destination_name or trained_name in destination_name:
+                    if len(trained_name) > best_length:
+                        best = row
+                        best_length = len(trained_name)
+            if best is None:
+                return None
+            return {
+                "type": result_type,
+                "destination": best if result_type == "destination" else None,
+                "district_id": normalize_text(best.get(id_column, "")),
+                "name": best.get(
+                    "destination_name" if result_type == "destination" else "district_name",
+                    destination_name,
+                ),
+            }
+
         # =================================================
         # 1. EXACT DESTINATION MATCH
         # =================================================
@@ -602,6 +626,28 @@ class RecommendationRanker:
                     destination_name,
                 ),
             }
+
+        # =================================================
+        # 5. CONTAINED TRAINED-NAME MATCH
+        # =================================================
+        # Geocoders often return "Pokhara, Gandaki Province, Nepal".
+        contained_destination = contained_match(
+            self.destinations,
+            "destination_name_normalized",
+            "district_id",
+            "destination",
+        )
+        if contained_destination:
+            return contained_destination
+
+        contained_district = contained_match(
+            self.districts,
+            "district_name_normalized",
+            "district_id",
+            "district",
+        )
+        if contained_district:
+            return contained_district
 
         return None
 

@@ -2,8 +2,9 @@ import { analyzeMessage } from "./messageAnalyzer.js";
 import { reasonNextStep, generateAiResponse } from "./reasoningEngine.js";
 import { getCoordinates } from "./APIServices/geocodingService.js";
 import { config } from "../config/env.js";
-import { validateDestination } from "./pythonAiClient.js";
+import { getTravelCatalog, validateDestination } from "./pythonAiClient.js";
 import { TRAINED_DISTRICT_NAMES } from "../data/trainedDistricts.js";
+import { generateAssistantText, looksLikeRefusal } from "./llmService.js";
 import Conversation from "../models/conversationModel.js";
 
 const seasonForDate = (date) => {
@@ -14,16 +15,50 @@ const seasonForDate = (date) => {
   return "winter";
 };
 
+const asFiniteNumber = (value) => {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  const multiplier = /k$/i.test(trimmed) ? 1000 : 1;
+  const parsed = Number(trimmed.replaceAll(",", "").replace(/k$/i, "").trim());
+  return Number.isFinite(parsed) ? parsed * multiplier : null;
+};
+
+const asBoundedInt = (value, minimum, maximum) => {
+  const parsed = asFiniteNumber(value);
+  if (parsed === null) return null;
+  const rounded = Math.round(parsed);
+  return rounded >= minimum && rounded <= maximum ? rounded : null;
+};
+
+export const coerceTripPreferences = (preferences = {}) => {
+  const next = { ...preferences };
+  const travelers = asBoundedInt(next.travelers, 1, 20);
+  if (travelers !== null) next.travelers = travelers;
+  const days = asBoundedInt(next.duration?.value, 1, 30);
+  if (days !== null) next.duration = { ...next.duration, value: days, unit: "days" };
+  const budgetAmount = asFiniteNumber(next.budget?.amount);
+  if (budgetAmount !== null && budgetAmount > 0) {
+    next.budget = { ...next.budget, amount: budgetAmount, currency: "NPR" };
+  }
+  const lat = asFiniteNumber(next.lat);
+  const lon = asFiniteNumber(next.lon);
+  if (lat !== null) next.lat = lat;
+  if (lon !== null) next.lon = lon;
+  return next;
+};
+
 export const applyAgentDefaults = (preferences = {}, { now = new Date() } = {}) => {
   const configuredDays = Number.isInteger(config.defaultTripDays) && config.defaultTripDays >= 1 && config.defaultTripDays <= 30
     ? config.defaultTripDays
     : 3;
+  const coerced = coerceTripPreferences(preferences);
   return {
-    ...preferences,
-    origin: preferences.origin || config.defaultTripOrigin || "Kathmandu",
-    season: preferences.season || seasonForDate(now),
-    duration: preferences.duration?.value
-      ? preferences.duration
+    ...coerced,
+    origin: coerced.origin || config.defaultTripOrigin || "Kathmandu",
+    season: coerced.season || seasonForDate(now),
+    duration: coerced.duration?.value
+      ? coerced.duration
       : { value: configuredDays, unit: "days" },
   };
 };
@@ -98,16 +133,15 @@ export const processAgentMessage = async (userId, userMessage, conversationId = 
 
   // 3. Data Validation & Enrichment
   if (nluResult.preferences.destination && nluResult.preferences.destination !== conv.preferences.destination) {
-    const coords = await getCoordinates(nluResult.preferences.destination);
+    const requestedDestination = nluResult.preferences.destination;
+    const coords = await getCoordinates(requestedDestination);
     if (coords) {
-      // Store real-world coordinates and normalized name in memory
+      // Keep the trained/catalog place name. Photon labels like
+      // "Pokhara, Nepal" break DoTM routes and destination matching.
       nluResult.preferences.lat = coords.latitude;
       nluResult.preferences.lon = coords.longitude;
-      // Optionally update name to the official one from geocoding
-      nluResult.preferences.destination = coords.name;
-
-      // Update Chat Title
-      conv.title = `Trip to ${coords.name}`;
+      nluResult.preferences.destination = requestedDestination;
+      conv.title = `Trip to ${requestedDestination}`;
     }
   }
 
@@ -116,12 +150,46 @@ export const processAgentMessage = async (userId, userMessage, conversationId = 
 
   conv.messages.push({ sender: 'user', text: userMessage });
 
+  // Answer informational questions from the same complete catalog used by
+  // recommendation and itinerary generation. Questions must not accidentally
+  // trigger itinerary generation just because earlier trip details are complete.
+  if (nluResult.isGeneralQuestion || nluResult.userIntent === "questioning") {
+    let aiReply = "I can answer questions about the trained Nepal destinations and attractions. What would you like to know?";
+    try {
+      const catalog = await getTravelCatalog();
+      const prompt = `You are SmartTrip AI. Answer the user's travel question using only the complete trained catalog below and the conversation preferences. The catalog includes every supported district, destination, and attraction. Use relevant entries accurately, explain district relationships, and name attractions with their destination. Do not invent facts, prices, or places. If the question asks for a broad overview, summarize across the catalog. Keep the answer direct and conversational.\n\nUSER QUESTION: ${JSON.stringify(userMessage)}\nTRIP MEMORY: ${JSON.stringify(conv.preferences)}\nCOMPLETE TRAINED CATALOG: ${JSON.stringify(catalog)}`;
+      const answer = await generateAssistantText(prompt);
+      if (answer && !looksLikeRefusal(answer)) aiReply = answer;
+    } catch (error) {
+      console.error("Could not answer from the travel catalog:", error.message);
+    }
+    conv.messages.push({ sender: "ai", text: aiReply });
+    await conv.save();
+    return {
+      status: "ANSWERED_QUESTION",
+      aiReply,
+      preferences: conv.preferences,
+      conversationId: conv._id,
+    };
+  }
+
   // 5. Reasoning Engine: Evaluate state
   const reasoning = reasonNextStep(nluResult);
 
-  // 6. Response Generator: Contextual follow-up
+  // 6. Response Generator: LLM wording grounded in trained districts,
+  // falling back to the deterministic question list if the model refuses.
   const draftReply = generateAiResponse(reasoning);
-  const aiReply = draftReply;
+  let aiReply = draftReply;
+  if (reasoning.status !== "READY_FOR_GENERATION") {
+    try {
+      const polished = await generateAssistantText(
+        `You are SmartTrip AI. Rewrite this follow-up as a short, warm chat message. Ask only for the missing details already listed. Do not invent places, prices, or itineraries. Allowed destinations are only: ${TRAINED_DISTRICT_NAMES.join(", ")} and places inside those districts. Never say you cannot help plan a trip.\n\nBASE REPLY: ${draftReply}`,
+      );
+      if (polished && !looksLikeRefusal(polished)) aiReply = polished;
+    } catch {
+      aiReply = draftReply;
+    }
+  }
 
   if (reasoning.status !== "READY_FOR_GENERATION") {
     conv.messages.push({ sender: 'ai', text: aiReply || "Tell me which of the seven supported districts you’d like to explore." });

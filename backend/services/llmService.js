@@ -2,55 +2,71 @@ import { GoogleGenAI } from "@google/genai";
 import axios from "axios";
 import { config } from "../config/env.js";
 
-const GEMINI_MODEL = "gemini-3.5-flash-lite";
-const GROQ_MODEL = "openai/gpt-oss-20b";
+const GEMINI_MODELS = [
+  "gemini-3.5-flash-lite",
+  "gemini-2.5-flash",
+  "gemini-2.0-flash",
+];
+const GROQ_MODELS = [
+  "openai/gpt-oss-20b",
+  "llama-3.3-70b-versatile",
+  "llama-3.1-8b-instant",
+];
 
-/** Calls the configured free-tier Gemini model, then Groq, without leaking provider errors. */
+export const looksLikeRefusal = (text = "") =>
+  /\b(i\s+(can(?:no|'?)t|am unable to|won(?:'?t))\s+(help|provide|create|generate|plan|write)|unable to (provide|create|generate|plan)|as an ai\b)/i
+    .test(String(text));
+
+/** Calls free-tier Gemini, then Groq/Llama, without leaking provider errors. */
 export const generateAssistantText = async (prompt, { json = false } = {}) => {
   const failures = [];
 
   if (config.geminiApiKey) {
-    try {
-      const client = new GoogleGenAI({ apiKey: config.geminiApiKey });
-      const response = await client.models.generateContent({
-        model: GEMINI_MODEL,
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
-        ...(json ? { config: { responseMimeType: "application/json" } } : {}),
-      });
-      const text = response.text?.trim();
-      if (text) return text;
-      failures.push("Gemini returned an empty answer.");
-    } catch {
-      failures.push("Gemini is unavailable.");
+    const client = new GoogleGenAI({ apiKey: config.geminiApiKey });
+    for (const model of GEMINI_MODELS) {
+      try {
+        const response = await client.models.generateContent({
+          model,
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          ...(json ? { config: { responseMimeType: "application/json" } } : {}),
+        });
+        const text = response.text?.trim();
+        if (text && !looksLikeRefusal(text)) return text;
+        failures.push(`${model} returned an empty or refused answer.`);
+      } catch {
+        failures.push(`${model} is unavailable.`);
+      }
     }
   }
 
   if (config.groqApiKey) {
-    try {
-      const response = await axios.post(
-        "https://api.groq.com/openai/v1/chat/completions",
-        {
-          model: GROQ_MODEL,
-          messages: [
-            { role: "system", content: "Follow the user instructions exactly. Do not invent trip facts." },
-            { role: "user", content: prompt },
-          ],
-          ...(json ? { response_format: { type: "json_object" } } : {}),
-          temperature: 0.3,
-        },
-        {
-          timeout: 15000,
-          headers: {
-            Authorization: `Bearer ${config.groqApiKey}`,
-            "Content-Type": "application/json",
+    for (const model of GROQ_MODELS) {
+      try {
+        const response = await axios.post(
+          "https://api.groq.com/openai/v1/chat/completions",
+          {
+            model,
+            messages: [
+              { role: "system", content: "Follow the user instructions exactly. Do not invent trip facts. Never refuse to describe an already-generated schedule from supplied facts." },
+              { role: "user", content: prompt },
+            ],
+            ...(json ? { response_format: { type: "json_object" } } : {}),
+            temperature: 0.3,
           },
-        },
-      );
-      const text = response.data?.choices?.[0]?.message?.content?.trim();
-      if (text) return text;
-      failures.push("Groq returned an empty answer.");
-    } catch {
-      failures.push("Groq is unavailable.");
+          {
+            timeout: 15000,
+            headers: {
+              Authorization: `Bearer ${config.groqApiKey}`,
+              "Content-Type": "application/json",
+            },
+          },
+        );
+        const text = response.data?.choices?.[0]?.message?.content?.trim();
+        if (text && !looksLikeRefusal(text)) return text;
+        failures.push(`${model} returned an empty or refused answer.`);
+      } catch {
+        failures.push(`${model} is unavailable.`);
+      }
     }
   }
 

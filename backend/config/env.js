@@ -20,6 +20,6 @@ export const config = {
   groqApiKey: process.env.GROQ_API_KEY,
   defaultTripOrigin: process.env.DEFAULT_TRIP_ORIGIN || "Kathmandu",
   defaultTripDays: Number(process.env.DEFAULT_TRIP_DAYS || 3),
-  pythonAiBaseUrl: process.env.PYTHON_AI_BASE_URL,
+  pythonAiBaseUrl: process.env.PYTHON_AI_BASE_URL || "http://127.0.0.1:8001",
   pythonAiTimeoutMs: Number(process.env.PYTHON_AI_TIMEOUT_MS || 120000),
 };

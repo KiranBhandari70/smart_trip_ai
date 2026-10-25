@@ -81,20 +81,23 @@ export const handleChatMessage = async (req, res, next) => {
           success: false,
           message,
           supportedDistricts: TRAINED_DISTRICT_NAMES,
+          conversationId: result.conversationId,
         });
       }
 
-      const assistantMessage = await createItineraryNarrative(newTrip);
+      const tripJson = typeof newTrip.toObject === "function" ? newTrip.toObject() : newTrip;
+      const assistantMessage = await createItineraryNarrative(tripJson);
       await appendAssistantReply(result.conversationId, userId, assistantMessage, {
-        trip: newTrip,
+        trip: tripJson,
         complete: true,
       });
 
       return res.status(200).json({
         success: true,
         type: 'itinerary',
-        data: newTrip,
+        data: tripJson,
         assistantMessage,
+        conversationId: result.conversationId,
       });
     }
 
@@ -103,7 +106,8 @@ export const handleChatMessage = async (req, res, next) => {
       success: true,
       type: 'chat',
       message: result.aiReply,
-      preferences: result.preferences
+      preferences: result.preferences,
+      conversationId: result.conversationId,
     });
 
   } catch (error) {

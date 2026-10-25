@@ -15,6 +15,19 @@ const fail = (message, statusCode = 400) => {
   throw error;
 };
 
+const asPositiveInt = (value, minimum, maximum) => {
+  const parsed = typeof value === "number" ? value : Number(String(value ?? "").replaceAll(",", ""));
+  if (!Number.isFinite(parsed)) return null;
+  const rounded = Math.round(parsed);
+  return rounded >= minimum && rounded <= maximum ? rounded : null;
+};
+
+const asPositiveNumber = (value) => {
+  const parsed = typeof value === "number" ? value : Number(String(value ?? "").replaceAll(",", "").replace(/k$/i, ""));
+  if (!Number.isFinite(parsed) || parsed <= 0) return null;
+  return /k$/i.test(String(value).trim()) ? parsed * 1000 : parsed;
+};
+
 export const validateTripRequest = (body = {}) => {
   const requiredStrings = ["origin", "destination", "season"];
   for (const field of requiredStrings) {
@@ -22,15 +35,21 @@ export const validateTripRequest = (body = {}) => {
       fail(`${field} is required.`);
     }
   }
-  if (!Number.isInteger(body.number_of_days) || body.number_of_days < 1 || body.number_of_days > 30) {
+  const numberOfDays = asPositiveInt(body.number_of_days, 1, 30);
+  if (numberOfDays === null) {
     fail("number_of_days must be an integer from 1 to 30.");
   }
-  if (!Number.isInteger(body.travelers) || body.travelers < 1 || body.travelers > 20) {
+  const travelers = asPositiveInt(body.travelers, 1, 20);
+  if (travelers === null) {
     fail("travelers must be an integer from 1 to 20.");
   }
-  if (typeof body.budget !== "number" || !Number.isFinite(body.budget) || body.budget <= 0) {
+  const budget = asPositiveNumber(body.budget);
+  if (budget === null) {
     fail("budget must be a positive number in NPR.");
   }
+  body.number_of_days = numberOfDays;
+  body.travelers = travelers;
+  body.budget = budget;
   if (!Array.isArray(body.interests) || body.interests.length === 0 ||
       body.interests.some((interest) => typeof interest !== "string" || !interest.trim())) {
     fail("interests must be a non-empty array of strings.");
@@ -67,9 +86,6 @@ export const buildAiRequest = async (body, coordinateResolver = getCoordinates) 
     }
     latitude = coordinates.latitude;
     longitude = coordinates.longitude;
-    if (typeof coordinates.name === "string" && coordinates.name.trim()) {
-      resolvedDestination = coordinates.name.trim();
-    }
   }
 
   const payload = {

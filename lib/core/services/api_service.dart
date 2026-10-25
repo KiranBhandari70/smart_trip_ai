@@ -105,10 +105,10 @@ class ApiService {
   }) async {
     try {
       final response = await http.post(
-        Uri.parse("${ApiConstants.baseUrl}/auth/google-login"),
+        Uri.parse("${ApiConstants.baseUrl}${ApiConstants.googleLogin}"),
         headers: {"Content-Type": "application/json"},
         body: jsonEncode({"name": name, "email": email, "googleId": googleId}),
-      );
+      ).timeout(const Duration(seconds: 30));
       return jsonDecode(response.body);
     } catch (e) {
       return {"success": false, "message": "Connection failed: $e"};

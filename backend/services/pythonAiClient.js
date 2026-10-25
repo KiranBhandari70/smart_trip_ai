@@ -44,6 +44,32 @@ export const validateDestination = async (destination) => {
   }
 };
 
+export const getTravelCatalog = async () => {
+  if (!config.pythonAiBaseUrl) {
+    const error = new Error("Python itinerary service is not configured.");
+    error.statusCode = 503;
+    throw error;
+  }
+  try {
+    const response = await axios.get(
+      `${config.pythonAiBaseUrl.replace(/\/$/, "")}/catalog`,
+      { timeout: config.pythonAiTimeoutMs },
+    );
+    const catalog = response.data;
+    if (!catalog || !Array.isArray(catalog.districts) || !Array.isArray(catalog.destinations) || !Array.isArray(catalog.attractions)) {
+      const error = new Error("Python travel catalog returned malformed data.");
+      error.statusCode = 502;
+      throw error;
+    }
+    return catalog;
+  } catch (cause) {
+    if (cause.statusCode) throw cause;
+    const error = new Error("Python travel catalog is unavailable.");
+    error.statusCode = cause.code === "ECONNABORTED" ? 504 : 503;
+    throw error;
+  }
+};
+
 export const requestItinerary = async (payload) => {
   if (!config.pythonAiBaseUrl) {
     const error = new Error("Python itinerary service is not configured.");

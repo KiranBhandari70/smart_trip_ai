@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
 import '../../../core/constants/api_constants.dart';
+import '../../itinerary/models/trip_model.dart';
 import '../models/message_model.dart';
 
 class ChatProvider extends ChangeNotifier {
@@ -47,6 +48,10 @@ class ChatProvider extends ChangeNotifier {
 
       final dynamic data = jsonDecode(response.body);
 
+      if (data is Map && data['conversationId'] != null) {
+        _activeConversationId = data['conversationId'].toString();
+      }
+
       if (response.statusCode < 200 ||
           response.statusCode >= 300 ||
           data is! Map ||
@@ -66,7 +71,10 @@ class ChatProvider extends ChangeNotifier {
           ),
         );
       } else if (data['type'] == 'itinerary') {
-        _currentItinerary = data['data'];
+        final itinerary = data['data'];
+        _currentItinerary = itinerary is Map
+            ? TripModel.fromJson(Map<String, dynamic>.from(itinerary)).data
+            : null;
         _messages.add(
           MessageModel(
             text: data['assistantMessage']?.toString().trim().isNotEmpty == true
@@ -140,7 +148,10 @@ class ChatProvider extends ChangeNotifier {
             _messages.add(MessageModel.fromJson(m));
           }
         }
-        _currentItinerary = data['itinerary'];
+        final itinerary = data['itinerary'];
+        _currentItinerary = itinerary is Map
+            ? TripModel.fromJson(Map<String, dynamic>.from(itinerary)).data
+            : null;
       }
     } catch (e) {
       debugPrint("Load Specific Session Error: $e");

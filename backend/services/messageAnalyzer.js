@@ -90,9 +90,13 @@ const deterministicExtraction = (message, currentPreferences) => {
   return {
     preferences: merged,
     explicitChanges: changes,
-    isGeneralQuestion: /\b(what|how|why|can|could|where|when|is)\b/i.test(text) && text.includes("?"),
+    isGeneralQuestion: ( /\b(what|which|how|why|can|could|where|when|is|are)\b/i.test(text) && text.includes("?") ) ||
+      /\b(tell me|show me|list|recommend|suggest|give me)\b.*\b(destinations?|attractions?|districts?|places?|things to do)\b/i.test(text),
     questionTopic: null,
-    userIntent: Object.keys(changes).length ? "planning" : "questioning",
+    userIntent: Object.keys(changes).length && !(
+      ( /\b(what|which|how|why|can|could|where|when|is|are)\b/i.test(text) && text.includes("?") ) ||
+      /\b(tell me|show me|list|recommend|suggest|give me)\b.*\b(destinations?|attractions?|districts?|places?|things to do)\b/i.test(text)
+    ) ? "planning" : "questioning",
   };
 };
 

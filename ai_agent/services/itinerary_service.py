@@ -11,6 +11,47 @@ from models.optimization.budget_ga import BudgetGA
 from services.destination_scope import validate_trained_destination
 
 
+MAX_ATTRACTIONS_PER_DAY = 6
+
+
+def _empty_day(day_number: int) -> dict:
+    return {
+        "day": day_number,
+        "items": [],
+        "total_attractions": 0,
+        "total_distance_km": 0.0,
+        "total_travel_time_hours": 0.0,
+        "total_visit_time_hours": 0.0,
+        "interests_covered": [],
+    }
+
+
+def _ensure_day_count(itinerary: Any, number_of_days: int) -> dict:
+    """Keep a day-wise schedule aligned with the requested trip length."""
+    if not isinstance(itinerary, dict):
+        itinerary = {}
+    days = itinerary.get("days") or itinerary.get("itinerary") or []
+    if not isinstance(days, list):
+        days = []
+    normalized = [day if isinstance(day, dict) else {} for day in days]
+    while len(normalized) < number_of_days:
+        normalized.append(_empty_day(len(normalized) + 1))
+    normalized = normalized[:number_of_days]
+    for index, day in enumerate(normalized, start=1):
+        day["day"] = index
+        items = day.get("items")
+        if not isinstance(items, list):
+            activities = day.get("activities")
+            day["items"] = activities if isinstance(activities, list) else []
+        day["total_attractions"] = len(day["items"])
+    itinerary["days"] = normalized
+    itinerary["number_of_days"] = number_of_days
+    itinerary["total_attractions"] = sum(
+        len(day.get("items") or []) for day in normalized
+    )
+    return itinerary
+
+
 class ItineraryService:
     """
     Main service responsible for constructing a Smart Trip itinerary.
@@ -65,6 +106,9 @@ class ItineraryService:
         ranker = RecommendationRanker()
         validate_trained_destination(ranker, destination)
 
+        capacity = max(1, number_of_days * MAX_ATTRACTIONS_PER_DAY)
+        effective_top_k = min(int(top_k), capacity)
+
         ranked_recommendations = ranker.rank(
             interests=interests,
             destination=destination,
@@ -73,7 +117,7 @@ class ItineraryService:
             user_longitude=user_longitude,
             max_distance_km=max_distance_km,
             preferred_duration_hours=preferred_duration_hours,
-            top_k=top_k,
+            top_k=effective_top_k,
         )
 
         if not ranked_recommendations:
@@ -82,14 +126,40 @@ class ItineraryService:
             )
 
         scheduler = GreedyScheduler(
-            max_attractions_per_day=6,
+            max_attractions_per_day=MAX_ATTRACTIONS_PER_DAY,
         )
 
-        scheduled_itinerary = scheduler.schedule(
-            ranked_attractions=ranked_recommendations,
-            number_of_days=number_of_days,
-            start_latitude=user_latitude,
-            start_longitude=user_longitude,
+        candidates = list(ranked_recommendations)
+        scheduled_itinerary = None
+        last_error: Optional[Exception] = None
+        while candidates:
+            try:
+                scheduled_itinerary = scheduler.schedule(
+                    ranked_attractions=candidates,
+                    number_of_days=number_of_days,
+                    start_latitude=user_latitude,
+                    start_longitude=user_longitude,
+                )
+                if scheduled_itinerary.get("success") is False:
+                    raise RuntimeError(
+                        scheduled_itinerary.get("message")
+                        or "Scheduling failed."
+                    )
+                break
+            except (ValueError, RuntimeError) as exc:
+                last_error = exc
+                candidates = candidates[:-1]
+
+        if scheduled_itinerary is None:
+            raise RuntimeError(
+                str(last_error)
+                if last_error
+                else f"No activity recommendations found for {destination}."
+            )
+
+        scheduled_itinerary = _ensure_day_count(
+            scheduled_itinerary,
+            number_of_days,
         )
 
         itinerary_ga = ItineraryGA(
@@ -106,28 +176,24 @@ class ItineraryService:
             requested_interests=interests,
         )
 
-        if not optimization_result.get("optimized", False):
-            raise RuntimeError(
-                "Itinerary GA failed: "
-                + str(
-                    optimization_result.get(
-                        "reason",
-                        "Unknown reason.",
-                    )
-                )
+        if optimization_result.get("optimized"):
+            optimized_itinerary = _ensure_day_count(
+                optimization_result.get("itinerary") or scheduled_itinerary,
+                number_of_days,
             )
-
-        optimized_itinerary = optimization_result["itinerary"]
+        else:
+            # A single attraction, or a GA timeout, must still yield a trip.
+            optimized_itinerary = scheduled_itinerary
 
         return {
             "destination": destination,
             "interests": interests,
             "season": season,
             "number_of_days": number_of_days,
-            "recommendations": ranked_recommendations,
+            "recommendations": candidates or ranked_recommendations,
             "scheduled_itinerary": scheduled_itinerary,
             "optimized_itinerary": optimized_itinerary,
-            "recommendation_count": len(ranked_recommendations),
+            "recommendation_count": len(candidates or ranked_recommendations),
         }
 
     # ------------------------------------------------------------------
@@ -206,6 +272,8 @@ class ItineraryService:
         if rooms is None:
             rooms = max(1, (travelers + 1) // 2)
 
+        nights = max(1, number_of_days - 1)
+
         # ---------------------------------------------------------
         # 1. ACTIVITY / ITINERARY GENERATION
         # ---------------------------------------------------------
@@ -231,7 +299,7 @@ class ItineraryService:
             latitude=user_latitude,
             longitude=user_longitude,
             travelers=travelers,
-            nights=max(0, number_of_days - 1),
+            nights=nights,
             max_price_npr=hotel_max_price_per_night,
             top_k=1,
             max_distance_km=max_distance_km,
@@ -319,15 +387,20 @@ class ItineraryService:
         final_itinerary["transportation"] = transportation_result
         final_itinerary["accommodation"] = selected_accommodation
 
-        final_itinerary["days"] = activity_result[
-            "optimized_itinerary"
-        ].get(
-            "days",
-            activity_result["optimized_itinerary"].get(
-                "itinerary",
-                []
-            ),
+        padded = _ensure_day_count(
+            {
+                "days": activity_result["optimized_itinerary"].get(
+                    "days",
+                    activity_result["optimized_itinerary"].get(
+                        "itinerary",
+                        [],
+                    ),
+                )
+            },
+            number_of_days,
         )
+        final_itinerary["days"] = padded["days"]
+        final_itinerary["total_attractions"] = padded["total_attractions"]
 
         # ---------------------------------------------------------
         # 6. SOURCE METADATA

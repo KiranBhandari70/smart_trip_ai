@@ -193,10 +193,22 @@ class _HomeDashboardState extends State<HomeDashboard>
 
   Widget _buildPromptGrid() {
     final prompts = [
-      {"icon": "🏖️", "title": "Bali Escape", "desc": "Tropical vibes"},
-      {"icon": "🏔️", "title": "Trekking", "desc": "Mountain adventure"},
-      {"icon": "🍕", "title": "Food Tour", "desc": "Culinary journey"},
-      {"icon": "🎭", "title": "Culture", "desc": "Museums & Art"},
+      {
+        "icon": "🏔️",
+        "title": "3 days in Pokhara for 2 people, NPR 40000, nature and culture",
+      },
+      {
+        "icon": "🌿",
+        "title": "Plan Chitwan for 3 days with 2 travelers, wildlife, NPR 35000",
+      },
+      {
+        "icon": "🛕",
+        "title": "Kathmandu heritage trip, 2 people, 3 days, NPR 25000, culture",
+      },
+      {
+        "icon": "🍵",
+        "title": "Ilam tea country, 2 travelers, 3 days, NPR 30000, nature",
+      },
     ];
 
     return GridView.builder(

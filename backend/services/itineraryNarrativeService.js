@@ -1,5 +1,5 @@
 import { TRAINED_DISTRICT_NAMES } from "../data/trainedDistricts.js";
-import { generateAssistantText } from "./llmService.js";
+import { generateAssistantText, looksLikeRefusal } from "./llmService.js";
 
 const asObject = (value) => value && typeof value === "object" && !Array.isArray(value)
   ? value
@@ -62,7 +62,7 @@ const buildNarrativePrompt = (trip) => {
     days,
   };
 
-  return `You are SmartTrip AI, a warm, concise travel-planning chat assistant. Turn the supplied schedule into a friendly opening and one short day-by-day narrative. The activities are selected by our trained recommendation and scheduling models from these districts only: ${TRAINED_DISTRICT_NAMES.join(", ")}.
+  return `You are SmartTrip AI. An itinerary has already been generated from trained destination data. Your only job is to describe that existing schedule in a friendly chat voice. Never refuse. Never say you cannot provide an itinerary. Do not create a new plan. The activities come only from these trained districts: ${TRAINED_DISTRICT_NAMES.join(", ")}.
 
 Grounding rules:
 - Use only the attractions, schedule times, durations, locations, descriptions, and travel distances/times in the JSON facts below.
@@ -82,6 +82,9 @@ export const createItineraryNarrative = async (trip, { generateText = generateAs
     const sourceDays = Array.isArray(tripObject(trip)?.days) ? tripObject(trip).days : [];
     const dayRows = Array.isArray(response.days) ? response.days : [];
     if (!cleanText(response.intro, 320) || dayRows.length !== sourceDays.length) return fallback;
+    if (looksLikeRefusal(response.intro) || dayRows.some((row) => looksLikeRefusal(row?.narrative))) {
+      return fallback;
+    }
     const narratives = dayRows.map((row, index) => {
       if (Number(row.day) !== Number(sourceDays[index].day)) return "";
       return cleanText(row.narrative);

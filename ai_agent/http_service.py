@@ -22,7 +22,7 @@ OPTIONAL_DEFAULTS = {
     "hotel_max_price_per_night": 6000.0,
     "max_distance_km": 50.0,
     "preferred_duration_hours": 2.0,
-    "top_k": 20,
+    "top_k": 12,
 }
 
 
@@ -46,6 +46,29 @@ def validate_destination(payload: Any, ranker_factory=None) -> dict:
         "destination": str(resolved.get("name") or destination.strip()),
         "district_id": str(resolved.get("district_id")),
     }
+
+
+def get_catalog():
+    """Return the complete trained Nepal travel catalog for grounded chat."""
+    import pandas as pd
+    from models.recommendation.recommendation_ranker import RecommendationRanker
+    ranker = RecommendationRanker()
+    destinations = ranker.destinations.merge(
+        ranker.districts[["district_id", "district_name"]], on="district_id", how="left"
+    )
+    attractions_path = os.path.join(os.path.dirname(__file__), "data", "processed", "attractions.csv")
+    attractions = pd.read_csv(attractions_path)
+    attractions["destination_id"] = attractions["destination_id"].astype(str).str.strip().str.lower()
+    attractions = attractions.merge(
+        destinations[["destination_id", "destination_name", "district_name"]],
+        on="destination_id", how="left",
+    )
+    columns = lambda frame, names: [name for name in names if name in frame.columns]
+    return to_json_safe({
+        "districts": ranker.districts[columns(ranker.districts, ["district_id", "district_name", "province", "description"])].to_dict("records"),
+        "destinations": destinations[columns(destinations, ["destination_id", "destination_name", "destination_type", "description", "district_name", "recommended_days"])].to_dict("records"),
+        "attractions": attractions[columns(attractions, ["attraction_id", "attraction_name", "category", "description", "best_season", "estimated_visit_duration", "destination_name", "district_name"])].to_dict("records"),
+    })
 
 
 def validate_payload(payload: Any) -> dict:
@@ -151,6 +174,11 @@ def dispatch(method: str, path: str, body: Any = None, service_factory=None, ran
             if isinstance(exc, UnsupportedDestinationError):
                 return 422, {"error": str(exc)}
             return 500, {"error": "Destination validation failed."}
+    if method == "GET" and path == "/catalog":
+        try:
+            return 200, get_catalog()
+        except Exception:
+            return 500, {"error": "Travel catalog is unavailable."}
     if method != "POST" or path != "/generate-itinerary":
         return 404, {"error": "Not found."}
     try:

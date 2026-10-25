@@ -73,7 +73,8 @@ class ItineraryCard extends StatelessWidget {
             ],
             const SizedBox(height: 16),
 
-            for (var day in days) _buildDaySection(day),
+            for (final day in days)
+              if (day is Map) _buildDaySection(Map<String, dynamic>.from(day)),
             const Divider(height: 24),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -141,7 +142,12 @@ class ItineraryCard extends StatelessWidget {
   }
 
   Widget _buildDaySection(Map<String, dynamic> dayData) {
-    final activities = dayData['activities'] as List<dynamic>? ?? [];
+    final activities = (dayData['activities'] is List
+            ? dayData['activities'] as List
+            : const [])
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .toList();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -212,7 +218,7 @@ class ItineraryCard extends StatelessWidget {
                 ),
               ),
             )
-            .toList(),
+            ,
       ],
     );
   }

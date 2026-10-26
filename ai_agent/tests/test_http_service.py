@@ -4,8 +4,9 @@ from threading import Thread
 from urllib.request import urlopen
 import json
 import pandas as pd
+from unittest.mock import patch
 
-from http_service import ItineraryHandler, dispatch, generate_itinerary, validate_payload
+from http_service import ItineraryHandler, dispatch, generate_itinerary, get_catalog, validate_payload
 from services.destination_scope import UnsupportedDestinationError
 
 
@@ -55,10 +56,41 @@ class FakeRanker:
 
 
 class HttpServiceTests(unittest.TestCase):
+    def test_catalog_includes_every_data_family_needed_by_backend_sync(self):
+        catalog = get_catalog()
+        expected = {
+            "districts", "destinations", "attractions", "activities", "food",
+            "experiences", "seasonality", "transportation", "accommodations", "rooms",
+        }
+        self.assertEqual(set(catalog), expected)
+        id_fields = {
+            "districts": "district_id", "destinations": "destination_id",
+            "attractions": "attraction_id", "activities": "activity_id",
+            "food": "food_id", "experiences": "experience_id",
+            "seasonality": "seasonality_id", "transportation": "dotm_route_id",
+            "accommodations": "hotel_id", "rooms": "room_id",
+        }
+        for collection, id_field in id_fields.items():
+            self.assertTrue(catalog[collection], collection)
+            self.assertTrue(all(item.get(id_field) is not None for item in catalog[collection]), collection)
+
     def test_health(self):
         status, response = dispatch("GET", "/health")
         self.assertEqual(status, 200)
         self.assertEqual(response["status"], "ok")
+
+    def test_health_reports_missing_runtime_packages(self):
+        with patch("http_service.missing_runtime_dependencies", return_value=["pandas"]):
+            status, response = dispatch("GET", "/health")
+        self.assertEqual(status, 503)
+        self.assertEqual(response["missing_dependencies"], ["pandas"])
+        self.assertIn(".venv", response["install_command"])
+
+    def test_server_startup_fails_fast_with_virtualenv_instructions(self):
+        with patch("http_service.missing_runtime_dependencies", return_value=["pandas"]):
+            with self.assertRaisesRegex(SystemExit, "\\.venv.*requirements.txt"):
+                import http_service
+                http_service.main()
 
     def test_health_http_endpoint(self):
         server = ThreadingHTTPServer(("127.0.0.1", 0), ItineraryHandler)

@@ -19,6 +19,7 @@ class _HomeDashboardState extends State<HomeDashboard>
   final TextEditingController _inputController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   late AnimationController _typingController;
+  int _lastObservedMessageCount = -1;
 
   @override
   void initState() {
@@ -85,6 +86,10 @@ class _HomeDashboardState extends State<HomeDashboard>
     final theme = Theme.of(context);
     final chatProvider = Provider.of<ChatProvider>(context);
     final messages = chatProvider.messages;
+    if (messages.length != _lastObservedMessageCount) {
+      _lastObservedMessageCount = messages.length;
+      _scrollToBottom();
+    }
 
     return Scaffold(
       drawer: const AppDrawer(),
@@ -218,7 +223,8 @@ class _HomeDashboardState extends State<HomeDashboard>
         crossAxisCount: 2,
         crossAxisSpacing: 12,
         mainAxisSpacing: 12,
-        childAspectRatio: 1.5,
+        // Keep enough vertical room for long prompt labels on narrow phones.
+        childAspectRatio: 1.2,
       ),
       itemCount: prompts.length,
       itemBuilder: (context, index) {
@@ -232,14 +238,21 @@ class _HomeDashboardState extends State<HomeDashboard>
               borderRadius: BorderRadius.circular(16),
               border: Border.all(color: Colors.white54),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Text(item["icon"]!, style: const TextStyle(fontSize: 20)),
-                const Spacer(),
-                Text(
-                  item["title"]!,
-                  style: const TextStyle(fontWeight: FontWeight.bold),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    item["title"]!,
+                    maxLines: 5,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
                 ),
               ],
             ),

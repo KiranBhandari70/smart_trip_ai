@@ -1,6 +1,3 @@
-import { TRAINED_DISTRICT_NAMES } from "../data/trainedDistricts.js";
-import { generateAssistantText, looksLikeRefusal } from "./llmService.js";
-
 const asObject = (value) => value && typeof value === "object" && !Array.isArray(value)
   ? value
   : {};
@@ -27,71 +24,98 @@ const relevantActivity = (activity) => ({
 export const buildFallbackItineraryMessage = (trip) => {
   const data = asObject(tripObject(trip));
   const days = Array.isArray(data.days) ? data.days : [];
-  const lines = [`Here’s your ${data.totalDays ?? days.length}-day ${data.destination ?? "Nepal"} plan, shaped around places in SmartTrip’s trained destination data.`];
+  const preferences = asObject(data.preferences);
+  const budget = asObject(data.budgetBreakdown);
+  const aiResult = asObject(data.aiResult);
+  const transportation = asObject(aiResult.transportation ?? data.transportation);
+  const accommodation = asObject(aiResult.accommodation ?? data.accommodation);
+  const interests = Array.isArray(preferences.interests) ? preferences.interests : [];
+  const travelers = data.travelers ?? preferences.travelers;
+  const requestedBudget = Number(preferences.budget);
+  const estimatedBudget = Number(data.estimatedBudget ?? budget.total);
+  const formatNpr = (value) => Number.isFinite(Number(value))
+    ? `NPR ${Math.round(Number(value)).toLocaleString("en-IN")}`
+    : "not available";
+  const lines = [
+    `TRIP ITINERARY: ${data.destination ?? "Nepal"}`,
+    `${data.totalDays ?? days.length} days · ${travelers ?? "Group size unavailable"} travelers${interests.length ? ` · Interests: ${interests.join(", ")}` : ""}`,
+  ];
+
+  if (Number.isFinite(requestedBudget) && requestedBudget > 0) {
+    const difference = Number.isFinite(estimatedBudget) ? estimatedBudget - requestedBudget : null;
+    lines.push(`Budget: ${formatNpr(requestedBudget)} requested · ${formatNpr(estimatedBudget)} estimated${difference !== null ? ` · ${difference > 0 ? `${formatNpr(difference)} over` : `${formatNpr(Math.abs(difference))} under`}` : ""}`);
+  } else if (Number.isFinite(estimatedBudget)) {
+    lines.push(`Estimated budget: ${formatNpr(estimatedBudget)}`);
+  }
+
+  if (transportation.origin || transportation.destination) {
+    const route = Array.isArray(transportation.locations) && transportation.locations.length
+      ? transportation.locations.join(" → ")
+      : `${transportation.origin ?? preferences.origin ?? "Origin"} → ${transportation.destination ?? data.destination ?? "Destination"}`;
+    const fare = formatNpr(transportation.total_fare_npr);
+    const estimateLabel = transportation.estimated ? " (dataset-based estimate; verify before travel)" : "";
+    lines.push(`Transport: ${route} · ${fare} per traveler${estimateLabel}`);
+  }
+
+  if (accommodation.hotel_name) {
+    const nights = accommodation.nights ? ` · ${accommodation.nights} nights` : "";
+    lines.push(`Stay: ${accommodation.hotel_name}${nights} · ${formatNpr(accommodation.total_cost_npr)} total`);
+  }
 
   for (const day of days) {
     const activities = Array.isArray(day.activities) ? day.activities : [];
     const items = activities.map(relevantActivity).filter((item) => item.name);
-    if (!items.length) continue;
-    const itineraryLine = items.map((item) => {
-      const time = item.start && item.end ? ` (${item.start}–${item.end})` : item.start ? ` (${item.start})` : "";
-      const description = cleanText(item.sourceDescription, 220);
-      return `**${item.name}**${time}${description ? ` — ${description}` : ""}`;
-    }).join(" → ");
-    lines.push(`**Day ${day.day}:** ${itineraryLine}`);
-  }
-
-  const estimate = Number(data.estimatedBudget);
-  if (Number.isFinite(estimate)) {
-    lines.push(`The source-backed estimated trip cost is NPR ${estimate.toLocaleString("en-IN")}.`);
-  }
-  return lines.join("\n\n").trim() || "I’m here to help plan a Nepal trip. Tell me which district you’d like to explore.";
-};
-
-const buildNarrativePrompt = (trip) => {
-  const data = asObject(tripObject(trip));
-  const days = Array.isArray(data.days) ? data.days.map((day) => ({
-    day: day.day,
-    activities: (Array.isArray(day.activities) ? day.activities : []).map(relevantActivity),
-  })) : [];
-  const facts = {
-    destination: data.destination,
-    totalDays: data.totalDays,
-    budgetCurrency: data.budgetCurrency ?? "NPR",
-    estimatedBudget: data.estimatedBudget,
-    days,
-  };
-
-  return `You are SmartTrip AI. An itinerary has already been generated from trained destination data. Your only job is to describe that existing schedule in a friendly chat voice. Never refuse. Never say you cannot provide an itinerary. Do not create a new plan. The activities come only from these trained districts: ${TRAINED_DISTRICT_NAMES.join(", ")}.
-
-Grounding rules:
-- Use only the attractions, schedule times, durations, locations, descriptions, and travel distances/times in the JSON facts below.
-- Do not add, rename, or recommend attractions, restaurants, hotels, fees, opening hours, or transport details.
-- Do not change any itinerary facts, prices, day counts, or activity order.
-- Relative descriptions may explain the supplied order or supplied distance; never claim a place is nearby unless the supplied distance supports it.
-- Treat unknown costs as unknown; the estimate is not an amount actually spent.
-- Return JSON only: {"intro":"short conversational welcome","days":[{"day":1,"narrative":"one or two grounded sentences"}]}. Include every supplied day exactly once, with a non-empty narrative.
-
-FACTS: ${JSON.stringify(facts)}`;
-};
-
-export const createItineraryNarrative = async (trip, { generateText = generateAssistantText } = {}) => {
-  const fallback = buildFallbackItineraryMessage(trip);
-  try {
-    const response = JSON.parse(await generateText(buildNarrativePrompt(trip), { json: true }));
-    const sourceDays = Array.isArray(tripObject(trip)?.days) ? tripObject(trip).days : [];
-    const dayRows = Array.isArray(response.days) ? response.days : [];
-    if (!cleanText(response.intro, 320) || dayRows.length !== sourceDays.length) return fallback;
-    if (looksLikeRefusal(response.intro) || dayRows.some((row) => looksLikeRefusal(row?.narrative))) {
-      return fallback;
+    lines.push(`\nDAY ${day.day}`);
+    if (!items.length) {
+      lines.push("  No dataset activity was scheduled for this day.");
+      continue;
     }
-    const narratives = dayRows.map((row, index) => {
-      if (Number(row.day) !== Number(sourceDays[index].day)) return "";
-      return cleanText(row.narrative);
-    });
-    if (narratives.some((text) => !text)) return fallback;
-    return [cleanText(response.intro, 320), ...narratives.map((text, index) => `**Day ${sourceDays[index].day}:** ${text}`)].join("\n\n");
+    for (const item of items) {
+      const time = item.start && item.end ? `${item.start}–${item.end}` : item.start || "Time not set";
+      const category = item.category ? ` · ${item.category}` : "";
+      const duration = item.visitHours !== null && item.visitHours !== undefined && Number.isFinite(Number(item.visitHours))
+        ? ` · ${item.visitHours} hours`
+        : "";
+      lines.push(`  ${time}  ${item.name}${category}${duration}`);
+      const description = cleanText(item.sourceDescription, 180);
+      if (description) lines.push(`    ${description}`);
+    }
+  }
+
+  if (Object.keys(budget).length) {
+    lines.push("\nESTIMATED COST BREAKDOWN");
+    for (const [label, key] of [["Accommodation", "accommodation"], ["Transport", "transport"], ["Food", "food"], ["Attractions", "attractions"], ["Other", "miscellaneous"]]) {
+      if (budget[key] !== undefined && budget[key] !== null) lines.push(`  ${label}: ${formatNpr(budget[key])}`);
+    }
+    if (budget.total !== undefined && budget.total !== null) lines.push(`  Total: ${formatNpr(budget.total)}`);
+  }
+  return lines.join("\n").trim();
+};
+
+// An itinerary is presented directly from generated, validated trip data. A
+// free-form model rewrite can make the answer vague or alter its exact facts.
+export const createItineraryNarrative = async (trip, options = {}) => {
+  const fallback = buildFallbackItineraryMessage(trip);
+  // Production chat uses a fixed, data-derived format. Keep injection support
+  // for callers that deliberately supply a narrator, but validate every day
+  // before accepting any model text.
+  if (typeof options.generateText !== "function") return fallback;
+  try {
+    const response = JSON.parse(await options.generateText("Describe only the supplied itinerary facts as JSON.", { json: true }));
+    const sourceDays = Array.isArray(tripObject(trip)?.days) ? tripObject(trip).days : [];
+    const rows = Array.isArray(response.days) ? response.days : [];
+    if (!cleanText(response.intro, 320) || rows.length !== sourceDays.length) return fallback;
+    if (looksLikeRefusal(response.intro) || rows.some((row) => looksLikeRefusal(row?.narrative))) return fallback;
+    const narratives = rows.map((row, index) =>
+      Number(row.day) === Number(sourceDays[index].day) ? cleanText(row.narrative) : "",
+    );
+    if (narratives.some((narrative) => !narrative)) return fallback;
+    return [cleanText(response.intro, 320), ...narratives.map((narrative, index) => `Day ${sourceDays[index].day}\n${narrative}`)].join("\n\n");
   } catch {
     return fallback;
   }
 };
+
+const looksLikeRefusal = (text = "") =>
+  /\b(i\s+(can(?:no|'?)t|am unable to|won(?:'?t))\s+(help|provide|create|generate|plan|write)|unable to (provide|create|generate|plan)|as an ai\b)/i
+    .test(String(text));

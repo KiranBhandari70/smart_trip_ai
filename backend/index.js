@@ -8,13 +8,22 @@ import authRoutes from './routes/authRoutes.js';
 import chatRoutes from './routes/chatRoutes.js';
 import errorHandler from './middlewares/errorMiddleware.js';
 import tripRoutes from './routes/tripRoutes.js';
+import { syncTravelCatalog } from './services/travelCatalogService.js';
 
 dotenv.config();
 
 const app = express();
 
-// Connect Database
-connectDB();
+// Connect Mongo before accepting requests, then refresh the AI catalog snapshot.
+connectDB().then(async () => {
+  if (!config.travelCatalogSyncOnStart) return;
+  try {
+    const result = await syncTravelCatalog();
+    console.info(`[travel-catalog] synced ${result.total} records across ${Object.keys(result.counts).length} collections`);
+  } catch (error) {
+    console.error(`[travel-catalog] startup sync failed: ${error.message}`);
+  }
+});
 
 // Middlewares
 app.use(cors());

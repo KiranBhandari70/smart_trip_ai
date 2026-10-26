@@ -9,6 +9,10 @@ const plainObject = (value) => {
 const keepExistingWhenMissing = (next, previous) =>
   next === undefined || next === null || next === "" ? previous : next;
 
+const isBudgetTravelerCountPhrase = (message) =>
+  /\b(?:budget|spend|cost|price)\b(?:\s+(?:of|is|around|about|approximately|approx\.?|for)\s*)[\d,]+(?:\.\d+)?\s*(?:people|persons|travelers|travellers|adults)\b/i
+    .test(String(message));
+
 const mergePreferences = (extracted, current) => {
   const old = plainObject(current);
   const next = plainObject(extracted);
@@ -46,6 +50,17 @@ const mergePreferences = (extracted, current) => {
 };
 
 const parseBudget = (message) => {
+  // A plain number is a budget when the user labels it as one (e.g. "budget
+  // of 50000"). Keep the contextual match first so duration/group numbers
+  // elsewhere in the same message cannot be mistaken for the budget.
+  const contextual = message.match(
+    /\b(?:budget|spend|cost|price)\b(?:\s+(?:of|is|around|about|approximately|approx\.?))?\s*(?:[:=]\s*)?(?:npr|rs\.?|rupees?)?\s*([\d,]+(?:\.\d+)?)\s*(k)?\b/i,
+  );
+  const budgetCountsPeople = isBudgetTravelerCountPhrase(message);
+  if (contextual && !budgetCountsPeople) {
+    const amount = Number(contextual[1].replaceAll(",", ""));
+    return Number.isFinite(amount) ? amount * (contextual[2] ? 1000 : 1) : null;
+  }
   const match = message.match(/(?:npr|rs\.?|rupees?)\s*([\d,]+(?:\.\d+)?)\s*(k)?\b|\b([\d,]+(?:\.\d+)?)(\s*k)\b/i);
   if (!match) return null;
   const amount = Number((match[1] ?? match[3]).replaceAll(",", ""));
@@ -60,6 +75,32 @@ const parseDuration = (message) => {
   return days ? { value: Number(days[1]), unit: "days" } : null;
 };
 
+const isExplicitItineraryRequest = (text) =>
+  /^(?:please\s+)?(?:plan|create|generate|build|make|design)\b[\s\S]{0,100}\b(?:itinerary|trip|travel plan|schedule|\d+\s+days?)\b/i.test(text.trim()) ||
+  /\b(?:create|generate|build|make)\b[\s\S]{0,60}\b(?:itinerary|trip|travel plan|schedule)\b/i.test(text) ||
+  /\b(?:can you|could you|help me|i want you to)\b[\s\S]{0,50}\b(?:plan|create|generate|build|make)\b[\s\S]{0,60}\b(?:itinerary|trip|travel plan|schedule)\b/i.test(text);
+
+const isItineraryRetry = (text = "") =>
+  /\b(?:can|could|would) you (?:please )?(?:try|retry|generate it|make it|do it)\b|\b(?:try again|retry|regenerate it|make the itinerary)\b/i
+    .test(String(text).trim());
+
+const hasCompleteTripPreferences = (preferences = {}) =>
+  Boolean(preferences.destination && Number(preferences.budget?.amount) > 0 &&
+    Number(preferences.travelers) > 0 && Array.isArray(preferences.interests) && preferences.interests.length);
+
+export const isInformationalTravelQuestion = (message = "") => {
+  const text = String(message).trim();
+  if (isItineraryRetry(text)) return false;
+  const asksForInformation = text.includes("?") ||
+    /^\s*(?:what|which|where|when|how|why|who|whose|is|are|do|does|can|could|would|should)\b/i.test(text) ||
+    /\b(?:tell me|show me|list|recommend|suggest|describe|compare|explain|i want to know|what about|find)\b/i.test(text) ||
+    /\b(?:all|available|supported|trained|list|show|name|give me)\b[\s\S]{0,80}\b(?:destinations?|districts?|attractions?|places to visit|things to do|activities)\b/i.test(text) ||
+    /\b(?:top|best|popular|famous|must see|must-see)\b[\s\S]{0,70}\b(?:destinations?|districts?|attractions?|places to visit|things to do|activities)\b/i.test(text) ||
+    /\b(?:destinations?|districts?|attractions?|places to visit|things to do|activities)\b[\s\S]{0,40}\b(?:in|at|near|around|across|of)\b/i.test(text) ||
+    /^\s*(?:destinations?|districts?|attractions?|places to visit|things to do|activities)\s*$/i.test(text);
+  return asksForInformation && !isExplicitItineraryRequest(text);
+};
+
 const deterministicExtraction = (message, currentPreferences) => {
   const text = message.toLowerCase();
   const preferences = plainObject(currentPreferences);
@@ -72,8 +113,10 @@ const deterministicExtraction = (message, currentPreferences) => {
 
   const duration = parseDuration(text);
   if (duration) changes.duration = duration;
-  const travelers = text.match(/\b(\d{1,2})\s+(?:people|persons|travelers|travellers|adults|friends|of\s+(?:us|them))\b/i);
-  if (travelers) changes.travelers = Number(travelers[1]);
+  const travelers = text.match(/\b(\d{1,2})\s+(?:people|persons|travelers|travellers|adults)\b|\b(\d{1,2})\s+of\s+(?:us|them)\b/i);
+  const friends = text.match(/\b(?:with\s+(?:my\s+)?|me\s+and\s+)(\d{1,2})\s+friends?\b/i);
+  if (travelers) changes.travelers = Number(travelers[1] ?? travelers[2]);
+  else if (friends) changes.travelers = Number(friends[1]) + 1;
   const budget = parseBudget(text);
   if (budget !== null) changes.budget = { amount: budget, currency: "NPR" };
 
@@ -87,21 +130,27 @@ const deterministicExtraction = (message, currentPreferences) => {
   if (interests.length) changes.interests = interests;
 
   const merged = mergePreferences(changes, preferences);
+  const informationalQuestion = isInformationalTravelQuestion(message);
+  const greeting = /^(?:hi|hello|hey|good morning|good afternoon|good evening)\b/i.test(text.trim());
   return {
     preferences: merged,
     explicitChanges: changes,
-    isGeneralQuestion: ( /\b(what|which|how|why|can|could|where|when|is|are)\b/i.test(text) && text.includes("?") ) ||
-      /\b(tell me|show me|list|recommend|suggest|give me)\b.*\b(destinations?|attractions?|districts?|places?|things to do)\b/i.test(text),
+    isGeneralQuestion: informationalQuestion,
     questionTopic: null,
-    userIntent: Object.keys(changes).length && !(
-      ( /\b(what|which|how|why|can|could|where|when|is|are)\b/i.test(text) && text.includes("?") ) ||
-      /\b(tell me|show me|list|recommend|suggest|give me)\b.*\b(destinations?|attractions?|districts?|places?|things to do)\b/i.test(text)
-    ) ? "planning" : "questioning",
+    userIntent: informationalQuestion ? "questioning" : Object.keys(changes).length ? "planning" : greeting ? "greeting" : "planning",
   };
 };
 
 export const analyzeMessage = async (userInput, currentPreferences = {}, { generateText = generateAssistantText } = {}) => {
   const fallback = deterministicExtraction(userInput, currentPreferences);
+  const retryReady = isItineraryRetry(userInput) && hasCompleteTripPreferences(fallback.preferences);
+  const explicitCompletePlan = hasCompleteTripPreferences(fallback.preferences) &&
+    !fallback.isGeneralQuestion &&
+    ["destination", "budget", "travelers", "interests"].filter((field) =>
+      Object.hasOwn(fallback.explicitChanges, field),
+    ).length >= 3;
+  const shouldGenerate = retryReady || explicitCompletePlan;
+  if (fallback.isGeneralQuestion && !shouldGenerate) return fallback;
   const prompt = `You extract trip-planning details for SmartTrip AI, whose trained destination data covers only: ${TRAINED_DISTRICTS.map(({ name }) => name).join(", ")} (Pokhara is in Kaski; Patan/Yala are in Lalitpur; Sauraha is in Chitwan; Jomsom and Lo Manthang are in Mustang).
 
 When the user names a specific supported place such as Pokhara, Patan, Sauraha, Jomsom, or Lo Manthang, preserve that exact place as preferences.destination. Do not replace it with its containing district: the route and transport services need the user's place name. Use the district list only to constrain which trained recommendations may be returned.
@@ -115,6 +164,12 @@ EXISTING MEMORY: ${JSON.stringify(plainObject(currentPreferences))}`;
   try {
     const parsed = JSON.parse(await generateText(prompt, { json: true }));
     const preferences = mergePreferences(parsed.preferences, fallback.preferences);
+    const budgetCountsPeople = isBudgetTravelerCountPhrase(userInput);
+    // Models sometimes mistake the group size in "budget for 2 people" for
+    // the budget amount. Preserve the previous amount and ask if it is absent.
+    if (budgetCountsPeople && !Object.hasOwn(fallback.explicitChanges, "budget")) {
+      preferences.budget = plainObject(fallback.preferences.budget);
+    }
     // Exact values parsed from the user's words win over an LLM normalization.
     // This prevents e.g. "50K" becoming NPR 50 or "a week" becoming a default.
     for (const [field, value] of Object.entries(fallback.explicitChanges ?? {})) {
@@ -128,13 +183,16 @@ EXISTING MEMORY: ${JSON.stringify(plainObject(currentPreferences))}`;
     // even when the LLM normalizes it to the containing trained district.
     const explicitDestination = extractSupportedDestination(userInput);
     if (explicitDestination) preferences.destination = explicitDestination;
+    const informationalQuestion = isInformationalTravelQuestion(userInput);
     return {
       preferences,
-      isGeneralQuestion: parsed.isGeneralQuestion === true,
+      isGeneralQuestion: !shouldGenerate && (informationalQuestion || parsed.isGeneralQuestion === true),
       questionTopic: typeof parsed.questionTopic === "string" ? parsed.questionTopic : null,
-      userIntent: typeof parsed.userIntent === "string" ? parsed.userIntent : "planning",
+      userIntent: shouldGenerate ? "planning" : informationalQuestion ? "questioning" : typeof parsed.userIntent === "string" ? parsed.userIntent : "planning",
     };
   } catch {
-    return fallback;
+    return shouldGenerate
+      ? { ...fallback, isGeneralQuestion: false, userIntent: "planning" }
+      : fallback;
   }
 };

@@ -55,12 +55,21 @@ export const handleChatMessage = async (req, res, next) => {
   try {
     const { message, conversationId } = req.body;
     const userId = req.user.id;
+    if (process.env.NODE_ENV !== "production") {
+      console.info(`[chat] request received; messageLength=${String(message ?? "").length}`);
+    }
 
     // Use the AI-Agent Orchestrator
     const result = await processAgentMessage(userId, message, conversationId);
+    if (process.env.NODE_ENV !== "production") {
+      console.info(`[chat] agent status=${result.status}; destination=${result.preferences?.destination ?? "unset"}`);
+    }
 
     if (result.status === "READY_FOR_GENERATION") {
       const preferences = result.preferences;
+      if (process.env.NODE_ENV !== "production") {
+        console.info(`[chat] generating itinerary; days=${preferences.duration?.value}; travelers=${preferences.travelers}; budget=${preferences.budget?.amount}; interests=${preferences.interests?.join(",")}`);
+      }
       let newTrip;
       try {
         newTrip = await generateAndSaveTrip(userId, {
@@ -75,6 +84,7 @@ export const handleChatMessage = async (req, res, next) => {
           user_longitude: preferences.lon,
         });
       } catch (generationError) {
+        console.error(`[chat] itinerary generation failed: ${generationError.message}`);
         const message = buildGenerationFailureMessage(generationError, preferences);
         await appendAssistantReply(result.conversationId, userId, message);
         return res.status(generationError.statusCode === 422 ? 422 : 503).json({

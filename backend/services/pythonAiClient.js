@@ -76,14 +76,24 @@ export const requestItinerary = async (payload) => {
     error.statusCode = 503;
     throw error;
   }
+  const endpoint = `${config.pythonAiBaseUrl.replace(/\/$/, "")}/generate-itinerary`;
+  if (config.nodeEnv !== "production") {
+    console.info(`[python-ai] POST ${endpoint}`);
+  }
   let response;
   try {
     response = await axios.post(
-      `${config.pythonAiBaseUrl.replace(/\/$/, "")}/generate-itinerary`,
+      endpoint,
       payload,
       { timeout: config.pythonAiTimeoutMs, headers: { "Content-Type": "application/json" } },
     );
   } catch (cause) {
+    if (config.nodeEnv !== "production") {
+      console.error(
+        `[python-ai] request failed; status=${cause.response?.status ?? "none"}; ` +
+        `code=${cause.code ?? "none"}; responseError=${cause.response?.data?.error ?? "none"}`,
+      );
+    }
     const pythonMessage = cause.response?.data?.error;
     const safeDomainMessage = SAFE_AI_ERRORS.has(pythonMessage) ? pythonMessage : null;
     const message = cause.code === "ECONNABORTED"
@@ -101,6 +111,9 @@ export const requestItinerary = async (payload) => {
     const error = new Error("Python itinerary service returned malformed data.");
     error.statusCode = 502;
     throw error;
+  }
+  if (config.nodeEnv !== "production") {
+    console.info(`[python-ai] response status=${response.status}`);
   }
   return response.data;
 };

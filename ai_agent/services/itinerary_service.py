@@ -1,3 +1,4 @@
+import math
 from typing import Optional
 
 from services.transportation_service import TransportationService
@@ -12,6 +13,32 @@ from services.destination_scope import validate_trained_destination
 
 
 MAX_ATTRACTIONS_PER_DAY = 6
+INTEREST_NEIGHBORS = {
+    "food": ["culture", "heritage", "shopping"],
+    "culture": ["heritage", "religious", "food", "history"],
+    "heritage": ["culture", "history", "religious"],
+    "history": ["heritage", "culture", "religious"],
+    "nature": ["scenic", "hiking", "wildlife"],
+    "adventure": ["hiking", "nature", "scenic"],
+    "hiking": ["nature", "scenic", "adventure"],
+    "wildlife": ["nature", "scenic", "hiking"],
+    "religious": ["heritage", "culture", "history"],
+    "scenic": ["nature", "hiking", "culture"],
+    "relaxation": ["wellness", "nature", "scenic"],
+}
+
+
+def _interest_search_profiles(interests: list[str]) -> list[list[str]]:
+    requested = list(dict.fromkeys(str(value).strip().lower() for value in interests if str(value).strip()))
+    expanded = list(requested)
+    for interest in requested:
+        expanded.extend(INTEREST_NEIGHBORS.get(interest, []))
+    broad = list(dict.fromkeys(expanded + ["culture", "nature", "heritage", "scenic"]))
+    profiles = []
+    for profile in (requested, list(dict.fromkeys(expanded)), broad):
+        if profile and profile not in profiles:
+            profiles.append(profile)
+    return profiles
 
 
 def _empty_day(day_number: int) -> dict:
@@ -24,6 +51,78 @@ def _empty_day(day_number: int) -> dict:
         "total_visit_time_hours": 0.0,
         "interests_covered": [],
     }
+
+
+def _finite_float(value: Any, fallback: float) -> float:
+    try:
+        number = float(value)
+        return number if math.isfinite(number) else float(fallback)
+    except (TypeError, ValueError):
+        return float(fallback)
+
+
+def _complete_destination_candidates(
+    ranker,
+    ranked: list[dict],
+    district_catalog,
+    interests: list[str],
+    latitude: float,
+    longitude: float,
+    top_k: int,
+    max_distance_km: float,
+) -> list[dict]:
+    """Supplement KNN's limited retrieval with every trained district row."""
+    candidates = [dict(item) for item in (ranked or [])]
+    seen = {
+        str(item.get("attraction_id") or item.get("id") or "").strip().lower()
+        for item in candidates
+    }
+    feature_indexes = {
+        str(row.get("attraction_id") or "").strip().lower(): index
+        for index, (_, row) in enumerate(ranker.knn.attractions.iterrows())
+    }
+    preference = ranker.knn.build_preference_vector(interests)
+    extras = []
+    for _, row in district_catalog.iterrows():
+        attraction_id = str(row.get("attraction_id") or "").strip()
+        key = attraction_id.lower()
+        if not attraction_id or key in seen:
+            continue
+        feature_index = feature_indexes.get(key)
+        if feature_index is None:
+            continue
+        feature_vector = ranker.knn.X[feature_index]
+        interest_match = ranker.knn.calculate_interest_match(feature_vector, preference)
+        matched = [
+            column.replace("interest_", "")
+            for index, column in enumerate(ranker.knn.interest_columns)
+            if preference[index] > 0 and feature_vector[index] > 0
+        ]
+        distance_score, distance_km = ranker.calculate_distance_score(
+            row, latitude, longitude, max_distance_km,
+        )
+        duration_score = ranker.calculate_duration_score(row, 2.0)
+        score = 0.65 * interest_match + 0.20 * distance_score + 0.15 * duration_score
+        item = row.to_dict()
+        item.update({
+            "attraction_id": attraction_id,
+            "score": round(score, 4),
+            "final_score": round(score, 4),
+            "recommendation_score": round(score, 4),
+            "interest_match": round(interest_match, 4),
+            "matched_interests": matched,
+            "distance_km": distance_km,
+        })
+        extras.append(item)
+
+    extras.sort(
+        key=lambda item: (
+            -float(item.get("interest_match") or 0.0),
+            float(item.get("distance_km") or float("inf")),
+            str(item.get("attraction_name") or ""),
+        )
+    )
+    return (candidates + extras)[:top_k]
 
 
 def _ensure_day_count(itinerary: Any, number_of_days: int) -> dict:
@@ -104,58 +203,240 @@ class ItineraryService:
             raise ValueError("number_of_days must be greater than 0.")
 
         ranker = RecommendationRanker()
-        validate_trained_destination(ranker, destination)
+        destination_scope = validate_trained_destination(ranker, destination)
+        district_id = str(destination_scope.get("district_id") or "").strip().lower()
+        district_catalog = ranker.add_destination_metadata(ranker.knn.attractions.copy())
+        district_catalog = district_catalog[
+            district_catalog["district_id"].astype(str).str.strip().str.lower() == district_id
+        ]
 
         capacity = max(1, number_of_days * MAX_ATTRACTIONS_PER_DAY)
-        effective_top_k = min(int(top_k), capacity)
-
-        ranked_recommendations = ranker.rank(
-            interests=interests,
-            destination=destination,
-            season=season,
-            user_latitude=user_latitude,
-            user_longitude=user_longitude,
-            max_distance_km=max_distance_km,
-            preferred_duration_hours=preferred_duration_hours,
-            top_k=effective_top_k,
-        )
-
-        if not ranked_recommendations:
-            raise RuntimeError(
-                f"No activity recommendations found for {destination}."
-            )
-
-        scheduler = GreedyScheduler(
-            max_attractions_per_day=MAX_ATTRACTIONS_PER_DAY,
-        )
-
-        candidates = list(ranked_recommendations)
-        scheduled_itinerary = None
+        effective_top_k = min(max(int(top_k), min(capacity, 12)), capacity)
+        search_radii = list(dict.fromkeys([
+            max(1.0, float(max_distance_km)),
+            max(100.0, float(max_distance_km)),
+            max(200.0, float(max_distance_km)),
+        ]))
+        scheduler_profiles = [
+            ("standard", GreedyScheduler(max_attractions_per_day=MAX_ATTRACTIONS_PER_DAY)),
+            ("extended_day", GreedyScheduler(
+                start_hour=8.0, end_hour=19.0, lunch_start=13.0, lunch_end=13.5,
+                max_attractions_per_day=MAX_ATTRACTIONS_PER_DAY,
+            )),
+            ("long_day", GreedyScheduler(
+                start_hour=7.0, end_hour=20.0, lunch_start=13.0, lunch_end=13.5,
+                max_attractions_per_day=MAX_ATTRACTIONS_PER_DAY,
+            )),
+        ]
+        best_schedule = None
+        best_recommendations = []
+        best_profile = list(interests)
+        best_relaxation = {"search_radius_km": max_distance_km, "schedule": "standard"}
         last_error: Optional[Exception] = None
-        while candidates:
-            try:
-                scheduled_itinerary = scheduler.schedule(
-                    ranked_attractions=candidates,
-                    number_of_days=number_of_days,
-                    start_latitude=user_latitude,
-                    start_longitude=user_longitude,
-                )
-                if scheduled_itinerary.get("success") is False:
-                    raise RuntimeError(
-                        scheduled_itinerary.get("message")
-                        or "Scheduling failed."
-                    )
-                break
-            except (ValueError, RuntimeError) as exc:
-                last_error = exc
-                candidates = candidates[:-1]
 
-        if scheduled_itinerary is None:
-            raise RuntimeError(
-                str(last_error)
-                if last_error
-                else f"No activity recommendations found for {destination}."
-            )
+        interest_profiles = _interest_search_profiles(interests)
+        # The user's wording may not match one of the dataset's canonical
+        # labels.  A final catalog-wide interest query keeps destination
+        # results available even when the requested tags have no matches.
+        dataset_interests = [
+            str(column).replace("interest_", "").strip().lower()
+            for column in getattr(ranker.knn, "interest_columns", [])
+            if str(column).strip()
+        ]
+        if dataset_interests and dataset_interests not in interest_profiles:
+            interest_profiles.append(dataset_interests)
+        for profile_index, interest_profile in enumerate(interest_profiles):
+            for radius_index, search_radius in enumerate(search_radii):
+                model_ranked = ranker.rank(
+                    interests=interest_profile,
+                    destination=destination,
+                    season=season,
+                    user_latitude=user_latitude,
+                    user_longitude=user_longitude,
+                    max_distance_km=search_radius,
+                    preferred_duration_hours=preferred_duration_hours,
+                    top_k=effective_top_k,
+                )
+                ranked = _complete_destination_candidates(
+                    ranker,
+                    model_ranked,
+                    district_catalog,
+                    interest_profile,
+                    user_latitude,
+                    user_longitude,
+                    effective_top_k,
+                    search_radius,
+                )
+                dataset_supplement_used = len(ranked) > len(model_ranked or [])
+                if not ranked:
+                    continue
+
+                for schedule_index, (schedule_name, scheduler) in enumerate(scheduler_profiles):
+                    scheduled_choice = None
+                    selected_choice = None
+                    for size in range(len(ranked), 0, -1):
+                        selected = ranked[:size]
+                        try:
+                            scheduled = scheduler.schedule(
+                                ranked_attractions=selected,
+                                number_of_days=number_of_days,
+                                start_latitude=user_latitude,
+                                start_longitude=user_longitude,
+                            )
+                            if scheduled.get("success") is False:
+                                raise RuntimeError(scheduled.get("message") or "Scheduling failed.")
+                        except (ValueError, RuntimeError) as exc:
+                            last_error = exc
+                            continue
+                        scheduled_choice = scheduled
+                        selected_choice = list(selected)
+                        break
+
+                    # If no ranked prefix fits, find any individual attraction
+                    # that can be scheduled instead of returning a hard error.
+                    if scheduled_choice is None:
+                        for item in ranked[1:]:
+                            try:
+                                scheduled_choice = scheduler.schedule(
+                                    ranked_attractions=[item],
+                                    number_of_days=number_of_days,
+                                    start_latitude=user_latitude,
+                                    start_longitude=user_longitude,
+                                )
+                                if scheduled_choice.get("success") is not False:
+                                    selected_choice = [item]
+                                    break
+                                scheduled_choice = None
+                            except (ValueError, RuntimeError) as exc:
+                                last_error = exc
+
+                    if scheduled_choice is None:
+                        continue
+
+                    scheduled_count = sum(len(day.get("items") or []) for day in scheduled_choice.get("days", []))
+                    best_count = 0 if best_schedule is None else sum(
+                        len(day.get("items") or []) for day in best_schedule.get("days", [])
+                    )
+                    choice_key = (scheduled_count, -profile_index, -radius_index, -schedule_index)
+                    best_key = (-1, 0, 0, 0) if best_schedule is None else (
+                        best_count,
+                        -interest_profiles.index(best_profile),
+                        -search_radii.index(best_relaxation["search_radius_km"]),
+                        -next(index for index, (name, _) in enumerate(scheduler_profiles) if name == best_relaxation["schedule"]),
+                    )
+                    if choice_key > best_key:
+                        best_schedule = scheduled_choice
+                        best_recommendations = list(selected_choice or ranked[:scheduled_count])
+                        best_profile = list(interest_profile)
+                        best_relaxation = {
+                            "search_radius_km": search_radius,
+                            "schedule": schedule_name,
+                            "used_dataset_supplement": dataset_supplement_used,
+                        }
+
+                    # Full results for the exact interests and standard hours
+                    # cannot be improved by relaxing constraints further.
+                    if scheduled_count >= len(ranked) and profile_index == 0 and radius_index == 0 and schedule_name == "standard":
+                        break
+                if best_schedule is not None and len(best_recommendations) >= effective_top_k and profile_index == 0 and radius_index == 0:
+                    break
+            if best_schedule is not None and len(best_recommendations) >= effective_top_k and profile_index == 0:
+                break
+
+        if best_schedule is None:
+            # The schedule may be impossible because a source row has an
+            # unusably long route or duration. Return one dataset activity
+            # with a compact, clearly capped visit so the user still gets a
+            # useful itinerary instead of a dead-end error.
+            fallback_ranked = []
+            for profile in interest_profiles:
+                for search_radius in search_radii:
+                    fallback_ranked = ranker.rank(
+                        interests=profile,
+                        destination=destination,
+                        season=season,
+                        user_latitude=user_latitude,
+                        user_longitude=user_longitude,
+                        max_distance_km=search_radius,
+                        preferred_duration_hours=preferred_duration_hours,
+                        top_k=effective_top_k,
+                    )
+                    fallback_ranked = _complete_destination_candidates(
+                        ranker,
+                        fallback_ranked,
+                        district_catalog,
+                        profile,
+                        user_latitude,
+                        user_longitude,
+                        effective_top_k,
+                        search_radius,
+                    )
+                    if fallback_ranked:
+                        best_profile = list(profile)
+                        best_relaxation = {"search_radius_km": search_radius, "schedule": "best_effort"}
+                        break
+                if fallback_ranked:
+                    break
+            if not fallback_ranked:
+                # Last-resort retrieval directly from the trained attraction
+                # table, scoped to the requested trained district. This covers
+                # catalog rows whose interest feature vector is empty or whose
+                # tags do not overlap the user's wording.
+                requested = ranker.get_requested_destination(destination)
+                district_id = str((requested or {}).get("district_id") or "").strip().lower()
+                raw_attractions = getattr(ranker.knn, "attractions", None)
+                if district_id and raw_attractions is not None and not raw_attractions.empty:
+                    scoped = ranker.add_destination_metadata(raw_attractions.copy())
+                    if "district_id" in scoped.columns:
+                        scoped = scoped[
+                            scoped["district_id"].astype(str).str.strip().str.lower() == district_id
+                        ]
+                    if not scoped.empty:
+                        fallback_ranked = scoped.head(effective_top_k).to_dict("records")
+                        best_profile = list(interests)
+                        best_relaxation = {
+                            "search_radius_km": max_distance_km,
+                            "schedule": "best_effort",
+                            "interest_match": "destination_catalog_fallback",
+                        }
+            if fallback_ranked:
+                selected = fallback_ranked[:min(len(fallback_ranked), number_of_days)]
+                days = [_empty_day(index + 1) for index in range(number_of_days)]
+                for index, item in enumerate(selected):
+                    day = days[index % max(1, number_of_days)]
+                    day["items"].append({
+                        "order": 1,
+                        "attraction_id": str(item.get("attraction_id") or item.get("id") or item.get("attraction_name")),
+                        "attraction_name": str(item.get("attraction_name") or item.get("name") or "Local attraction"),
+                        "name": str(item.get("attraction_name") or item.get("name") or "Local attraction"),
+                        "category": str(item.get("category") or "Local experience"),
+                        "description": str(item.get("description") or "A recommended local experience from the destination dataset."),
+                        "destination_id": item.get("destination_id"),
+                        "destination_name": item.get("destination_name"),
+                        "matched_interests": item.get("matched_interests") or [],
+                        "recommendation_score": float(item.get("score") or item.get("final_score") or 0.0),
+                        "final_score": float(item.get("score") or item.get("final_score") or 0.0),
+                        "distance_from_previous_km": 0.0,
+                        "travel_time_hours": 0.0,
+                        "visit_duration_hours": 1.0,
+                        "start_time": "9:00 AM",
+                        "end_time": "10:00 AM",
+                        "latitude": _finite_float(item.get("latitude"), user_latitude),
+                        "longitude": _finite_float(item.get("longitude"), user_longitude),
+                    })
+                    day["total_attractions"] = len(day["items"])
+                    day["total_visit_time_hours"] = float(day["total_attractions"])
+                best_schedule = {"success": True, "number_of_days": number_of_days, "days": days}
+                best_recommendations = selected
+            if last_error:
+                if best_schedule is None:
+                    raise RuntimeError(str(last_error))
+            if best_schedule is None:
+                raise RuntimeError(f"No activity recommendations found for {destination}.")
+
+        ranked_recommendations = best_recommendations
+        candidates = list(best_recommendations)
+        scheduled_itinerary = best_schedule
 
         scheduled_itinerary = _ensure_day_count(
             scheduled_itinerary,
@@ -171,10 +452,21 @@ class ItineraryService:
             random_seed=42,
         )
 
-        optimization_result = itinerary_ga.optimize(
-            itinerary=scheduled_itinerary,
-            requested_interests=interests,
-        )
+        optimization_result = {"optimized": False}
+        if best_relaxation["schedule"] != "best_effort":
+            try:
+                optimization_result = itinerary_ga.optimize(
+                    itinerary=scheduled_itinerary,
+                    requested_interests=best_profile,
+                )
+            except (ValueError, RuntimeError) as exc:
+                # The feasible greedy schedule is already usable. A failure
+                # in the optional optimizer must not turn it into a dead end.
+                best_relaxation = {
+                    **best_relaxation,
+                    "schedule": "greedy_fallback",
+                    "optimization_skipped": True,
+                }
 
         if optimization_result.get("optimized"):
             optimized_itinerary = _ensure_day_count(
@@ -194,6 +486,12 @@ class ItineraryService:
             "scheduled_itinerary": scheduled_itinerary,
             "optimized_itinerary": optimized_itinerary,
             "recommendation_count": len(candidates or ranked_recommendations),
+            "requested_interests": list(interests),
+            "matched_interest_profile": best_profile,
+            "activity_fallback": {
+                "used": best_profile != list(interests) or best_relaxation["schedule"] != "standard" or best_relaxation["search_radius_km"] != max_distance_km or best_relaxation.get("used_dataset_supplement", False),
+                **best_relaxation,
+            },
         }
 
     # ------------------------------------------------------------------
@@ -246,6 +544,8 @@ class ItineraryService:
     budget: float,
     user_latitude: float,
     user_longitude: float,
+    origin_latitude: Optional[float] = None,
+    origin_longitude: Optional[float] = None,
     rooms: Optional[int] = None,
     hotel_max_price_per_night: float = 6000.0,
     max_distance_km: float = 50.0,
@@ -301,7 +601,10 @@ class ItineraryService:
             travelers=travelers,
             nights=nights,
             max_price_npr=hotel_max_price_per_night,
-            top_k=1,
+            # Search a wide enough set to find a genuinely affordable room;
+            # the first few nearest/relevance-ranked hotels may exceed the
+            # whole-trip budget even when lower-cost dataset options exist.
+            top_k=50,
             max_distance_km=max_distance_km,
         )
 
@@ -310,15 +613,17 @@ class ItineraryService:
                 f"No accommodation found for {destination}."
             )
 
-        # AccommodationService may return a list.
+        # AccommodationService may return several source-backed options.
         if isinstance(accommodation_result, list):
             if not accommodation_result:
                 raise RuntimeError(
                     f"No accommodation found for {destination}."
                 )
             selected_accommodation = accommodation_result[0]
+            accommodation_options = accommodation_result
         else:
             selected_accommodation = accommodation_result
+            accommodation_options = [accommodation_result]
 
         # ---------------------------------------------------------
         # 3. TRANSPORTATION
@@ -330,6 +635,10 @@ class ItineraryService:
         transportation_result = transportation_service.best(
             origin=origin,
             destination=destination,
+            origin_latitude=origin_latitude,
+            origin_longitude=origin_longitude,
+            destination_latitude=user_latitude,
+            destination_longitude=user_longitude,
         )
 
         if not transportation_result:
@@ -337,6 +646,24 @@ class ItineraryService:
                 f"No official DoTM transportation route found for "
                 f"{origin} -> {destination}."
             )
+
+        budget_tolerance = min(5000.0, max(500.0, float(budget) * 0.15))
+        soft_budget_limit = float(budget) + budget_tolerance
+        transport_total = float(transportation_result.get("total_fare_npr") or 0.0) * travelers
+        affordable_options = [
+            option for option in accommodation_options
+            if float(option.get("total_cost_npr") or option.get("total_cost") or 0.0) + transport_total <= soft_budget_limit
+        ]
+        if affordable_options:
+            selected_accommodation = min(
+                affordable_options,
+                key=lambda option: float(option.get("total_cost_npr") or option.get("total_cost") or 0.0),
+            )
+        fixed_costs = (
+            float(selected_accommodation.get("total_cost_npr") or selected_accommodation.get("total_cost") or 0.0)
+            + transport_total
+        )
+        optimizer_budget = max(soft_budget_limit, fixed_costs)
 
         # ---------------------------------------------------------
         # 4. BUDGET GENETIC ALGORITHM
@@ -352,7 +679,7 @@ class ItineraryService:
 
         budget_result = budget_ga.optimize(
             itinerary=activity_result["optimized_itinerary"],
-            user_budget=budget,
+            user_budget=optimizer_budget,
             travelers=travelers,
             rooms=rooms,
             accommodation_result=selected_accommodation,
@@ -364,6 +691,24 @@ class ItineraryService:
                 "Budget constraints cannot be satisfied: "
                 + str(budget_result.get("reason", "unknown budget constraint"))
             )
+
+        estimated_total = float((budget_result.get("baseline_budget") or {}).get("total") or 0.0)
+        optimizer_remaining = float(budget_result.get("remaining_budget") or 0.0)
+        requested_remaining = max(0.0, float(budget) - float((budget_result.get("optimized_budget") or {}).get("total") or 0.0))
+        budget_result["optimizer_remaining_budget_npr"] = round(optimizer_remaining, 2)
+        budget_result["remaining_budget"] = round(requested_remaining, 2)
+        budget_result["remaining_budget_npr"] = round(requested_remaining, 2)
+        budget_flexibility = {
+            "requested_budget_npr": float(budget),
+            "tolerance_npr": round(budget_tolerance, 2),
+            "soft_limit_npr": round(soft_budget_limit, 2),
+            "optimizer_limit_npr": round(optimizer_budget, 2),
+            "estimated_total_npr": round(estimated_total, 2),
+            "estimated_over_requested_npr": round(max(0.0, estimated_total - float(budget)), 2),
+        }
+        budget_result["budget_flexibility"] = budget_flexibility
+        if isinstance(budget_result.get("itinerary"), dict):
+            budget_result["itinerary"]["budget_flexibility"] = budget_flexibility
 
         # ---------------------------------------------------------
         # 5. BUILD FINAL ITINERARY
@@ -383,6 +728,7 @@ class ItineraryService:
         final_itinerary["duration_days"] = number_of_days
         final_itinerary["travelers"] = travelers
         final_itinerary["budget_npr"] = budget
+        final_itinerary["budget_flexibility"] = budget_flexibility
 
         final_itinerary["transportation"] = transportation_result
         final_itinerary["accommodation"] = selected_accommodation

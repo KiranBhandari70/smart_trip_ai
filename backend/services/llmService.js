@@ -8,10 +8,11 @@ const GEMINI_MODELS = [
   "gemini-2.0-flash",
 ];
 const GROQ_MODELS = [
+  config.groqModel,
   "openai/gpt-oss-20b",
-  "llama-3.3-70b-versatile",
   "llama-3.1-8b-instant",
-];
+  "llama-3.3-70b-versatile",
+].filter((model, index, models) => model && models.indexOf(model) === index);
 
 export const looksLikeRefusal = (text = "") =>
   /\b(i\s+(can(?:no|'?)t|am unable to|won(?:'?t))\s+(help|provide|create|generate|plan|write)|unable to (provide|create|generate|plan)|as an ai\b)/i

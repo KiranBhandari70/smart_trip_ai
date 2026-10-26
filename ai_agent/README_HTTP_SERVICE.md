@@ -1,11 +1,18 @@
 # Internal itinerary HTTP service
 
-Run the AI service from the `ai_agent` directory so its existing processed datasets
-and transportation data resolve using the existing project paths:
+Install its dependencies once from the `ai_agent` directory, then run the AI
+service from its project-local environment so the interpreter has the required
+data science packages and the existing processed datasets resolve correctly:
 
 ```powershell
-python -m http_service
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -u -m http_service
 ```
+
+Keep this process running in its own terminal while Express is running. Avoid
+starting it with the global Windows `python` alias, which may target a different
+Python installation without the required packages.
 
 It listens on `127.0.0.1:8001` by default. `AI_AGENT_HOST` and `AI_AGENT_PORT`
 can override the bind address and port. Keep the service on a private interface.

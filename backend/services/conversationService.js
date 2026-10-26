@@ -2,9 +2,11 @@ import { analyzeMessage } from "./messageAnalyzer.js";
 import { reasonNextStep, generateAiResponse } from "./reasoningEngine.js";
 import { getCoordinates } from "./APIServices/geocodingService.js";
 import { config } from "../config/env.js";
-import { getTravelCatalog, validateDestination } from "./pythonAiClient.js";
+import { validateDestination } from "./pythonAiClient.js";
+import { getStoredOrFreshTravelCatalog } from "./travelCatalogService.js";
 import { TRAINED_DISTRICT_NAMES } from "../data/trainedDistricts.js";
 import { generateAssistantText, looksLikeRefusal } from "./llmService.js";
+import { buildCatalogFallbackAnswer } from "./catalogAnswerService.js";
 import Conversation from "../models/conversationModel.js";
 
 const seasonForDate = (date) => {
@@ -103,7 +105,61 @@ export const processAgentMessage = async (userId, userMessage, conversationId = 
 
   // 2. Message Analyzer: NLU parsing with Gemini
   const nluResult = await analyzeMessage(userMessage, conv.preferences);
+  const previousAssistantMessage = [...(conv.messages ?? [])]
+    .reverse()
+    .find((message) => message.sender === "ai")?.text ?? "";
+  const previousGenerationFailed = /couldn.t complete an itinerary|available activities .*daily schedule constraints|itinerary service couldn.t finish/i
+    .test(previousAssistantMessage);
+  const asksWhyGenerationFailed = isGenerationFailureQuestion(userMessage);
+  const shortRetryFollowup = /^(?:so|okay|ok|yes|try again|please try|can you try|could you try|retry)[.!?,\s]*$/i
+    .test(String(userMessage).trim());
+  const priorPreferences = conv.preferences?.toObject?.() ?? conv.preferences ?? {};
+  if (previousGenerationFailed && asksWhyGenerationFailed) {
+    const destination = priorPreferences.destination || nluResult.preferences.destination || "your destination";
+    const aiReply = `I found activities for ${destination}, but the itinerary scheduler rejected the plan because they did not fit its daily time slots. Your trip details are still saved. I should retry with a more flexible schedule instead of sending you a list of attractions.`;
+    conv.preferences = nluResult.preferences;
+    conv.messages.push({ sender: "user", text: userMessage });
+    conv.messages.push({ sender: "ai", text: aiReply });
+    await conv.save();
+    return {
+      status: "ANSWERED_QUESTION",
+      aiReply,
+      preferences: conv.preferences,
+      conversationId: conv._id,
+    };
+  }
+  if (previousGenerationFailed && shortRetryFollowup &&
+      priorPreferences.destination && Number(priorPreferences.budget?.amount) > 0 &&
+      Number(priorPreferences.travelers) > 0 && priorPreferences.interests?.length) {
+    // A brief acknowledgement after a failed generation means retry with the
+    // saved trip details; it is not a request for unrelated catalog prose.
+    nluResult.isGeneralQuestion = false;
+    nluResult.userIntent = "planning";
+  }
   nluResult.preferences = applyAgentDefaults(nluResult.preferences);
+
+  // Informational questions should not trigger destination validation or
+  // geocoding. Answer directly from the complete trained catalog so this path
+  // keeps working even when hosted language models are unavailable.
+  if (nluResult.isGeneralQuestion || nluResult.userIntent === "questioning") {
+    conv.preferences = nluResult.preferences;
+    conv.messages.push({ sender: "user", text: userMessage });
+    let aiReply = "I couldn't load the trained Nepal travel catalog right now. Please try again shortly.";
+    try {
+      const catalog = await getStoredOrFreshTravelCatalog();
+      aiReply = buildCatalogFallbackAnswer(userMessage, catalog, conv.preferences);
+    } catch (error) {
+      console.error("Could not read the trained travel catalog:", error.message);
+    }
+    conv.messages.push({ sender: "ai", text: aiReply });
+    await conv.save();
+    return {
+      status: "ANSWERED_QUESTION",
+      aiReply,
+      preferences: conv.preferences,
+      conversationId: conv._id,
+    };
+  }
 
   // Confirm scope against the Python recommendation catalog. The ranker owns
   // destination-to-district mapping; Node keeps no duplicate destination list.
@@ -150,29 +206,6 @@ export const processAgentMessage = async (userId, userMessage, conversationId = 
 
   conv.messages.push({ sender: 'user', text: userMessage });
 
-  // Answer informational questions from the same complete catalog used by
-  // recommendation and itinerary generation. Questions must not accidentally
-  // trigger itinerary generation just because earlier trip details are complete.
-  if (nluResult.isGeneralQuestion || nluResult.userIntent === "questioning") {
-    let aiReply = "I can answer questions about the trained Nepal destinations and attractions. What would you like to know?";
-    try {
-      const catalog = await getTravelCatalog();
-      const prompt = `You are SmartTrip AI. Answer the user's travel question using only the complete trained catalog below and the conversation preferences. The catalog includes every supported district, destination, and attraction. Use relevant entries accurately, explain district relationships, and name attractions with their destination. Do not invent facts, prices, or places. If the question asks for a broad overview, summarize across the catalog. Keep the answer direct and conversational.\n\nUSER QUESTION: ${JSON.stringify(userMessage)}\nTRIP MEMORY: ${JSON.stringify(conv.preferences)}\nCOMPLETE TRAINED CATALOG: ${JSON.stringify(catalog)}`;
-      const answer = await generateAssistantText(prompt);
-      if (answer && !looksLikeRefusal(answer)) aiReply = answer;
-    } catch (error) {
-      console.error("Could not answer from the travel catalog:", error.message);
-    }
-    conv.messages.push({ sender: "ai", text: aiReply });
-    await conv.save();
-    return {
-      status: "ANSWERED_QUESTION",
-      aiReply,
-      preferences: conv.preferences,
-      conversationId: conv._id,
-    };
-  }
-
   // 5. Reasoning Engine: Evaluate state
   const reasoning = reasonNextStep(nluResult);
 
@@ -203,5 +236,9 @@ export const processAgentMessage = async (userId, userMessage, conversationId = 
     conversationId: conv._id,
   };
 };
+
+export const isGenerationFailureQuestion = (message = "") =>
+  /\bwhy\s+(?:can(?:not|['’]t)|could(?:not|n['’]t)|did(?:not|n['’]t))\s+you\b|\bwhat\s+(?:went wrong|happened)\b|\bwhy\s+(?:did|does)\s+(?:the\s+)?(?:itinerary|trip|plan)\s+(?:fail|not work)\b/i
+    .test(String(message).trim());
 
 

@@ -18,8 +18,13 @@ samples, guidance on mobile development, and a full API reference.
 
 ## Local application services
 
-Start the Python AI HTTP service from `ai_agent` with `python -m http_service`;
-it listens on `127.0.0.1:8001` by default. Start Express from `backend` with
+The itinerary service must be running as well as Express. From a terminal in
+`ai_agent`, create its local environment once with `python -m venv .venv`, then
+install the packages with `.\\.venv\\Scripts\\python.exe -m pip install -r requirements.txt`.
+Always start it from that environment in a separate terminal with
+`.\\.venv\\Scripts\\python.exe -u -m http_service` (do not use the global
+`python` alias). It listens on
+`127.0.0.1:8001` by default. Start Express from `backend` with
 `npm run dev`, using the actual `PORT`, MongoDB, JWT, and Python URL values in
 the backend environment. For a local backend, set `PYTHON_AI_BASE_URL` to
 `http://127.0.0.1:8001` as described by `backend/.env.example`.

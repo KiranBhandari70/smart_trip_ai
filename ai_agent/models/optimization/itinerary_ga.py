@@ -25,6 +25,7 @@ import math
 import os
 import random
 import sys
+from datetime import datetime
 
 from itertools import permutations
 from typing import Any, Dict, List, Optional, Tuple
@@ -1388,12 +1389,8 @@ class ItineraryGA:
                 2,
             )
 
-            item[
-                "visit_duration_hours"
-            ] = round(
-                visit_duration,
-                2,
-            )
+            # Preserve exact source visit duration while rebuilding times.
+            item["visit_duration_hours"] = visit_duration
 
             item["start_time"] = (
                 format_time(
@@ -1682,12 +1679,9 @@ class ItineraryGA:
                     2,
                 )
 
-                item[
-                    "visit_duration_hours"
-                ] = round(
-                    duration,
-                    2,
-                )
+                # Keep the source duration exact; rounding here can silently
+                # change the duration supplied by the recommendation catalog.
+                item["visit_duration_hours"] = duration
 
                 item["start_time"] = (
                     format_time(
@@ -1899,6 +1893,53 @@ class ItineraryGA:
     # ========================================================================
     # MAIN OPTIMIZATION
     # ========================================================================
+
+    def _validate_final_schedule(
+        self,
+        itinerary: Dict[str, Any],
+        requested_days: int,
+        expected_count: int,
+        expected_ids: Optional[set] = None,
+    ) -> None:
+        """Reject GA output that changes days, attractions, or hard time rules."""
+        days = self._get_days(itinerary)
+        if len(days) != requested_days:
+            raise RuntimeError("ItineraryGA changed the requested duration.")
+        flattened = []
+        seen = set()
+        for day in days:
+            items = self._get_day_items(day)
+            flattened.extend(items)
+            for item in items:
+                item_id = self._get_id(item)
+                if item_id in seen:
+                    raise RuntimeError("ItineraryGA produced a duplicate attraction.")
+                seen.add(item_id)
+        if len(flattened) != expected_count:
+            raise RuntimeError(f"ItineraryGA scheduled {len(flattened)} attractions; expected {expected_count}.")
+        if expected_ids is not None and seen != {str(value) for value in expected_ids}:
+            raise RuntimeError("ItineraryGA changed the selected attraction set.")
+
+        for day in days:
+            previous_end = None
+            items = self._get_day_items(day)
+            if len(items) > DEFAULT_MAX_DAILY_ATTRACTIONS:
+                raise RuntimeError("ItineraryGA exceeded the daily attraction limit.")
+            for item in items:
+                try:
+                    start = datetime.strptime(item["start_time"], "%I:%M %p")
+                    end = datetime.strptime(item["end_time"], "%I:%M %p")
+                except (KeyError, TypeError, ValueError) as exc:
+                    raise RuntimeError("ItineraryGA produced an invalid activity time.") from exc
+                start_hour = start.hour + start.minute / 60
+                end_hour = end.hour + end.minute / 60
+                if start >= end or start_hour < DEFAULT_START_HOUR or end_hour > DEFAULT_END_HOUR:
+                    raise RuntimeError("An activity falls outside the daily schedule window.")
+                if not (end_hour <= DEFAULT_LUNCH_START or start_hour >= DEFAULT_LUNCH_END):
+                    raise RuntimeError("An activity overlaps the lunch break.")
+                if previous_end is not None and start_hour < previous_end:
+                    raise RuntimeError("ItineraryGA produced overlapping activities.")
+                previous_end = end_hour
 
     def optimize(
         self,
@@ -2144,6 +2185,14 @@ class ItineraryGA:
             )
         )
 
+        expected_ids = {self._get_id(item) for item in attractions}
+        self._validate_final_schedule(
+            optimized_itinerary,
+            requested_days=len(days),
+            expected_count=original_attraction_count,
+            expected_ids=expected_ids,
+        )
+
         # ----------------------------------------------------
         # Final count safety check.
         # ----------------------------------------------------
@@ -2373,4 +2422,4 @@ if __name__ == "__main__":
 
     print(
         "=" * 80
-    )   
+    )

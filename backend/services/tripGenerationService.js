@@ -65,6 +65,14 @@ export const validateTripRequest = (body = {}) => {
   if (hasLatitude && (!Number.isFinite(body.user_latitude) || !Number.isFinite(body.user_longitude))) {
     fail("Destination coordinates must be finite numbers.");
   }
+  const hasOriginLatitude = body.origin_latitude !== undefined;
+  const hasOriginLongitude = body.origin_longitude !== undefined;
+  if (hasOriginLatitude !== hasOriginLongitude) {
+    fail("origin_latitude and origin_longitude must be supplied together.");
+  }
+  if (hasOriginLatitude && (!Number.isFinite(body.origin_latitude) || !Number.isFinite(body.origin_longitude))) {
+    fail("Origin coordinates must be finite numbers.");
+  }
   return body;
 };
 
@@ -99,6 +107,9 @@ export const buildAiRequest = async (body, coordinateResolver = getCoordinates) 
     user_latitude: latitude,
     user_longitude: longitude,
     fare_type: body.fare_type ?? "normal",
+    ...(body.origin_latitude !== undefined
+      ? { origin_latitude: body.origin_latitude, origin_longitude: body.origin_longitude }
+      : {}),
   };
   pickOptional(body, payload, [
     "rooms",
@@ -193,11 +204,23 @@ export const mapAiResultToTrip = (aiResult, payload, userId) => {
 
   const destination = payload.destination;
   const attractionCount = days.reduce((sum, day) => sum + day.activities.length, 0);
+  const fallbackUsed = aiResult.activities?.activity_fallback?.used === true;
+  const requestedBudget = Number(payload.budget);
+  const budgetNote = Number.isFinite(requestedBudget) && baseline.total > requestedBudget
+    ? ` Estimated cost is NPR ${Math.round(baseline.total).toLocaleString("en-US")}, slightly above the requested budget.`
+    : "";
+  const activityNote = fallbackUsed
+    ? " Some activities use nearby interests or a more flexible schedule."
+    : "";
+  const transportEstimated = itinerary.transportation?.estimated === true;
+  const transportNote = transportEstimated
+    ? " Transportation is an approximate fare estimate based on the DoTM route dataset."
+    : "";
   return {
     userId,
     title: `Trip to ${destination}`,
     destination,
-    summary: `${itinerary.duration_days} day itinerary with ${attractionCount} scheduled attractions.`,
+    summary: `${itinerary.duration_days} day itinerary with ${attractionCount} scheduled attractions.${activityNote}${budgetNote}${transportNote}`,
     estimatedBudget: baseline.total,
     budgetCurrency: "NPR",
     budgetBreakdown: baseline,

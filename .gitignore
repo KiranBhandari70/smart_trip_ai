@@ -50,5 +50,6 @@ google-services.json
 .env
 .env.*
 !.env.example
+/ai_agent/.venv/
 # Large OpenStreetMap dataset
 Python_Backend/datasets/data/*.osm.pbf

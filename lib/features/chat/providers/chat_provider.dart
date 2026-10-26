@@ -47,6 +47,11 @@ class ChatProvider extends ChangeNotifier {
           .timeout(const Duration(seconds: 120));
 
       final dynamic data = jsonDecode(response.body);
+      debugPrint(
+        'Chat API response: status=${response.statusCode}, '
+        'type=${data is Map ? data['type'] : data.runtimeType}, '
+        'keys=${data is Map ? data.keys.toList() : 'non-object JSON'}',
+      );
 
       if (data is Map && data['conversationId'] != null) {
         _activeConversationId = data['conversationId'].toString();
@@ -63,6 +68,7 @@ class ChatProvider extends ChangeNotifier {
       }
 
       if (data['type'] == 'chat') {
+        _currentItinerary = null;
         _messages.add(
           MessageModel(
             text: data['message']?.toString() ?? "AI didn't provide a response",
@@ -84,8 +90,23 @@ class ChatProvider extends ChangeNotifier {
             timestamp: DateTime.now(),
           ),
         );
+      } else {
+        // Never silently drop a successful response if the backend adds or
+        // changes its response type. Surface its readable text in the chat.
+        _currentItinerary = null;
+        final reply = data['message'] ?? data['assistantMessage'] ??
+            'The assistant returned a response I could not display.';
+        _messages.add(
+          MessageModel(
+            text: reply.toString(),
+            sender: MessageSender.ai,
+            timestamp: DateTime.now(),
+          ),
+        );
       }
     } catch (e) {
+      debugPrint('Chat API request failed: $e');
+      _currentItinerary = null;
       final message = e.toString().replaceFirst('Exception: ', '');
       _messages.add(
         MessageModel(

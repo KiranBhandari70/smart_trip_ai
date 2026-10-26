@@ -865,10 +865,16 @@ class GreedyScheduler:
                 for day in days
                 for position, row in enumerate(day)
             )
-            tie_key = tuple(
+            # When loads/routes tie, prefer to use earlier trip days first.
+            # Without this occupancy tie-break, empty day tuples sorted before
+            # populated ones and the beam could push every visit to the end
+            # of a multi-day itinerary.
+            occupancy_key = tuple(0 if day else 1 for day in days)
+            attraction_key = tuple(
                 tuple(self._candidate_id(row) for row in day)
                 for day in days
             )
+            tie_key = (occupancy_key, attraction_key)
             return route_cost + 0.25 * balance_penalty + 0.001 * relevance_penalty, tie_key
 
         beam = [(empty,)]

@@ -3,3 +3,5 @@ openpyxl
 numpy
 scikit-learn
 python-dotenv
+requests
+pydantic

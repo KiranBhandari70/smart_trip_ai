@@ -18,8 +18,10 @@ export const config = {
   openWeatherApiKey: process.env.OPENWEATHER_API_KEY,
   geminiApiKey: process.env.GEMINI_API_KEY,
   groqApiKey: process.env.GROQ_API_KEY,
+  groqModel: process.env.GROQ_MODEL || "openai/gpt-oss-20b",
   defaultTripOrigin: process.env.DEFAULT_TRIP_ORIGIN || "Kathmandu",
   defaultTripDays: Number(process.env.DEFAULT_TRIP_DAYS || 3),
   pythonAiBaseUrl: process.env.PYTHON_AI_BASE_URL || "http://127.0.0.1:8001",
   pythonAiTimeoutMs: Number(process.env.PYTHON_AI_TIMEOUT_MS || 120000),
+  travelCatalogSyncOnStart: process.env.TRAVEL_CATALOG_SYNC_ON_START !== "false",
 };

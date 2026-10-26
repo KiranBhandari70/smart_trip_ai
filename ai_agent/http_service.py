@@ -7,10 +7,20 @@ loopback by default so it is not exposed directly to Flutter or the network.
 from dataclasses import asdict, is_dataclass
 from datetime import date, datetime, time
 import json
+import importlib.util
+import logging
 import math
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
+
+logger = logging.getLogger("smarttrip-ai")
+REQUIRED_RUNTIME_MODULES = ("pandas", "numpy", "sklearn")
+
+
+def missing_runtime_dependencies() -> list[str]:
+    """Return required data-science modules absent from this interpreter."""
+    return [name for name in REQUIRED_RUNTIME_MODULES if importlib.util.find_spec(name) is None]
 
 
 REQUIRED_FIELDS = (
@@ -49,7 +59,7 @@ def validate_destination(payload: Any, ranker_factory=None) -> dict:
 
 
 def get_catalog():
-    """Return the complete trained Nepal travel catalog for grounded chat."""
+    """Return every processed recommendation and pricing catalog for Node/Mongo."""
     import pandas as pd
     from models.recommendation.recommendation_ranker import RecommendationRanker
     ranker = RecommendationRanker()
@@ -63,11 +73,25 @@ def get_catalog():
         destinations[["destination_id", "destination_name", "district_name"]],
         on="destination_id", how="left",
     )
-    columns = lambda frame, names: [name for name in names if name in frame.columns]
+    data_dir = os.path.join(os.path.dirname(__file__), "data")
+
+    def records(relative_path, id_column):
+        frame = pd.read_csv(os.path.join(data_dir, relative_path))
+        if id_column not in frame.columns:
+            raise ValueError(f"{relative_path} must contain '{id_column}'.")
+        return frame.to_dict("records")
+
     return to_json_safe({
-        "districts": ranker.districts[columns(ranker.districts, ["district_id", "district_name", "province", "description"])].to_dict("records"),
-        "destinations": destinations[columns(destinations, ["destination_id", "destination_name", "destination_type", "description", "district_name", "recommended_days"])].to_dict("records"),
-        "attractions": attractions[columns(attractions, ["attraction_id", "attraction_name", "category", "description", "best_season", "estimated_visit_duration", "destination_name", "district_name"])].to_dict("records"),
+        "districts": ranker.districts.to_dict("records"),
+        "destinations": destinations.to_dict("records"),
+        "attractions": attractions.to_dict("records"),
+        "activities": records("processed/activities.csv", "activity_id"),
+        "food": records("processed/food.csv", "food_id"),
+        "experiences": records("processed/local_experiences.csv", "experience_id"),
+        "seasonality": records("processed/seasonality.csv", "seasonality_id"),
+        "transportation": records("transport/transport.csv", "dotm_route_id"),
+        "accommodations": records("accommodation/validated/hotels_validated.csv", "hotel_id"),
+        "rooms": records("accommodation/validated/hotel_rooms_validated.csv", "room_id"),
     })
 
 
@@ -100,6 +124,14 @@ def validate_payload(payload: Any) -> dict:
             raise RequestValidationError(f"{key} must be a finite number.")
         if key in ("budget", "hotel_max_price_per_night", "max_distance_km", "preferred_duration_hours") and value <= 0:
             raise RequestValidationError(f"{key} must be greater than zero.")
+    origin_coordinate_fields = ("origin_latitude", "origin_longitude")
+    if any(key in payload for key in origin_coordinate_fields):
+        if not all(key in payload for key in origin_coordinate_fields):
+            raise RequestValidationError("origin_latitude and origin_longitude must be supplied together.")
+        for key in origin_coordinate_fields:
+            value = payload[key]
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+                raise RequestValidationError(f"{key} must be a finite number.")
     if "rooms" in payload and (isinstance(payload["rooms"], bool) or not isinstance(payload["rooms"], int) or payload["rooms"] < 1):
         raise RequestValidationError("rooms must be a positive integer.")
     if payload.get("fare_type", "normal") not in {"old", "normal", "deluxe", "super_deluxe"}:
@@ -148,6 +180,8 @@ def generate_itinerary(payload: dict, service_factory=None) -> dict:
         budget=request["budget"],
         user_latitude=request["user_latitude"],
         user_longitude=request["user_longitude"],
+        origin_latitude=request.get("origin_latitude"),
+        origin_longitude=request.get("origin_longitude"),
         rooms=request.get("rooms"),
         hotel_max_price_per_night=request["hotel_max_price_per_night"],
         max_distance_km=request["max_distance_km"],
@@ -163,6 +197,14 @@ def generate_itinerary(payload: dict, service_factory=None) -> dict:
 
 def dispatch(method: str, path: str, body: Any = None, service_factory=None, ranker_factory=None):
     if method == "GET" and path == "/health":
+        missing = missing_runtime_dependencies()
+        if missing:
+            return 503, {
+                "status": "degraded",
+                "service": "smarttrip-itinerary",
+                "missing_dependencies": missing,
+                "install_command": ".\\.venv\\Scripts\\python.exe -m pip install -r requirements.txt",
+            }
         return 200, {"status": "ok", "service": "smarttrip-itinerary"}
     if method == "POST" and path == "/validate-destination":
         try:
@@ -173,11 +215,13 @@ def dispatch(method: str, path: str, body: Any = None, service_factory=None, ran
             from services.destination_scope import UnsupportedDestinationError
             if isinstance(exc, UnsupportedDestinationError):
                 return 422, {"error": str(exc)}
+            logger.exception("Destination validation failed")
             return 500, {"error": "Destination validation failed."}
     if method == "GET" and path == "/catalog":
         try:
             return 200, get_catalog()
         except Exception:
+            logger.exception("Travel catalog loading failed")
             return 500, {"error": "Travel catalog is unavailable."}
     if method != "POST" or path != "/generate-itinerary":
         return 404, {"error": "Not found."}
@@ -189,6 +233,7 @@ def dispatch(method: str, path: str, body: Any = None, service_factory=None, ran
         # Return controlled domain failures without leaking arbitrary exception
         # text, local paths, or implementation details.
         message = str(exc).lower()
+        logger.warning("Itinerary request rejected: %s", exc)
         if "outside smarttrip's seven trained districts" in message:
             error = "Requested destination is outside SmartTrip's seven trained districts or destination data."
         elif "transportation route" in message or "dotm" in message:
@@ -203,6 +248,7 @@ def dispatch(method: str, path: str, body: Any = None, service_factory=None, ran
             error = "Itinerary generation is infeasible for the provided trip preferences."
         return 422, {"error": error}
     except Exception:
+        logger.exception("Itinerary generation failed")
         return 500, {"error": "Itinerary generation failed."}
 
 
@@ -234,6 +280,13 @@ class ItineraryHandler(BaseHTTPRequestHandler):
 
 
 def main():
+    missing = missing_runtime_dependencies()
+    if missing:
+        raise SystemExit(
+            "Missing AI service dependencies: " + ", ".join(missing) + ". "
+            "From ai_agent run .\\.venv\\Scripts\\python.exe -m pip install -r requirements.txt, "
+            "then .\\.venv\\Scripts\\python.exe -u -m http_service."
+        )
     host = os.getenv("AI_AGENT_HOST", "127.0.0.1")
     port = int(os.getenv("AI_AGENT_PORT", "8001"))
     server = ThreadingHTTPServer((host, port), ItineraryHandler)

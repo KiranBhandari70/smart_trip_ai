@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { reasonNextStep, generateAiResponse } from "../services/reasoningEngine.js";
-import { applyAgentDefaults } from "../services/conversationService.js";
+import { applyAgentDefaults, isGenerationFailureQuestion } from "../services/conversationService.js";
 import { analyzeMessage } from "../services/messageAnalyzer.js";
 import { buildGenerationFailureMessage } from "../controllers/chatController.js";
 import {
@@ -79,6 +79,85 @@ test("explicit K budget, week duration, and friends count override incomplete LL
   assert.equal(analyzed.preferences.budget.amount, 50000);
   assert.deepEqual(analyzed.preferences.duration, { value: 7, unit: "days" });
   assert.equal(analyzed.preferences.travelers, 4);
+});
+
+test("a group size mentioned after budget is not mistaken for an NPR amount", async () => {
+  const result = await analyzeMessage(
+    "I want to go to Pokhara with budget of 2 people and I am going with 2 people for 7 days. I like adventure and nature",
+    {},
+    { generateText: async () => JSON.stringify({ preferences: {
+      destination: "Pokhara", budget: { amount: 2, currency: "NPR" }, travelers: 2,
+      duration: { value: 7, unit: "days" }, interests: ["adventure", "nature"],
+    } }) },
+  );
+  assert.equal(result.preferences.destination, "Pokhara");
+  assert.equal(result.preferences.travelers, 2);
+  assert.equal(result.preferences.duration.value, 7);
+  assert.equal(result.preferences.budget.amount, null);
+  assert.deepEqual(reasonNextStep(result).missingFields, ["budget"]);
+});
+
+test("the Lalitpur week request extracts the traveler plus two friends and remains a trip request", async () => {
+  const analyzed = await analyzeMessage(
+    "hey i want to visit lalitpur for a week with my 2 friends enjyoing the adventure and foods with budget of 35K",
+    {},
+    { generateText: async () => JSON.stringify({ isGeneralQuestion: true, userIntent: "questioning" }) },
+  );
+  assert.equal(analyzed.preferences.destination, "Lalitpur");
+  assert.equal(analyzed.preferences.duration.value, 7);
+  assert.equal(analyzed.preferences.travelers, 3);
+  assert.equal(analyzed.preferences.budget.amount, 35000);
+  assert.deepEqual(analyzed.preferences.interests, ["adventure", "food"]);
+  assert.equal(analyzed.isGeneralQuestion, false);
+  assert.equal(analyzed.userIntent, "planning");
+});
+
+test("a plain number explicitly labeled as a budget is retained with duration and group size", async () => {
+  const analyzed = await analyzeMessage(
+    "hey I want to go to pokhara with budget of 50000 with 3 people for 7 days",
+    {},
+    { generateText: async () => JSON.stringify({ preferences: {} }) },
+  );
+  assert.equal(analyzed.preferences.destination, "Pokhara");
+  assert.equal(analyzed.preferences.budget.amount, 50000);
+  assert.equal(analyzed.preferences.travelers, 3);
+  assert.equal(analyzed.preferences.duration.value, 7);
+});
+
+test("budget and interests in a follow-up merge with the saved Pokhara trip details", async () => {
+  const analyzed = await analyzeMessage(
+    "50K and nature and culture",
+    {
+      destination: "Pokhara",
+      duration: { value: 7, unit: "days" },
+      travelers: 3,
+    },
+    { generateText: async () => JSON.stringify({ preferences: {} }) },
+  );
+  assert.equal(analyzed.preferences.destination, "Pokhara");
+  assert.equal(analyzed.preferences.budget.amount, 50000);
+  assert.equal(analyzed.preferences.travelers, 3);
+  assert.equal(analyzed.preferences.duration.value, 7);
+  assert.deepEqual(analyzed.preferences.interests, ["nature", "culture"]);
+});
+
+test("why-can't-you follow-up is recognized as a generation failure explanation", () => {
+  assert.equal(isGenerationFailureQuestion("why can't you?"), true);
+  assert.equal(isGenerationFailureQuestion("why can’t you?"), true);
+  assert.equal(isGenerationFailureQuestion("what went wrong?"), true);
+  assert.equal(isGenerationFailureQuestion("what attractions are in Pokhara?"), false);
+});
+
+test("a short try-again request reuses complete itinerary details", async () => {
+  const analyzed = await analyzeMessage("can you try", completePreferences, {
+    generateText: async () => JSON.stringify({
+      preferences: completePreferences,
+      isGeneralQuestion: true,
+      userIntent: "questioning",
+    }),
+  });
+  assert.equal(analyzed.isGeneralQuestion, false);
+  assert.equal(analyzed.userIntent, "planning");
 });
 
 test("a fixed-cost budget rejection explains the constraint using the parsed trip details", () => {

@@ -199,12 +199,21 @@ def extract_hotel_data(html, url):
             "review_rating": None,
             "amenities": [],
             "nearby_places": [],
+            "image_urls": [],
             "image_count": None,
         }
 
     amenities = hotel.get("amenities") or []
     nearby_places = hotel.get("nearbyLandmarks") or []
     images = hotel.get("images") or []
+    image_urls = []
+    for image in images:
+        candidate = image if isinstance(image, str) else next(
+            (image.get(key) for key in ("url", "src", "imageUrl", "image_url") if image.get(key)),
+            None,
+        ) if isinstance(image, dict) else None
+        if isinstance(candidate, str) and candidate.startswith(("https://", "http://")):
+            image_urls.append(candidate)
 
     return {
         "hotel_url": url,
@@ -282,6 +291,8 @@ def extract_hotel_data(html, url):
             for item in nearby_places
             if clean_text(item)
         ],
+
+        "image_urls": list(dict.fromkeys(image_urls)),
 
         "image_count": len(images),
     }

@@ -41,11 +41,27 @@ class _EditItineraryScreenState extends State<EditItineraryScreen> {
 
     if (auth.token == null) return;
 
+    final updatedDays = _days.map((day) {
+      final rawActs = day['activities'] is List ? day['activities'] as List : [];
+      final acts = rawActs.whereType<Map>().map((act) => Map<String, dynamic>.from(act)).toList();
+      return {
+        'day': day['day'],
+        'activities': acts,
+        'schedule': acts.map((act) => {
+          'startTime': act['startTime'] ?? '09:00 AM',
+          'endTime': act['endTime'] ?? '11:00 AM',
+          'title': act['title'] ?? 'Activity',
+          'description': act['description'] ?? '',
+          'kind': 'activity',
+        }).toList(),
+      };
+    }).toList();
+
     final updatedData = {
       ...widget.itinerary,
-      'title': _titleController.text,
-      'summary': _summaryController.text,
-      'days': _days,
+      'title': _titleController.text.trim(),
+      'summary': _summaryController.text.trim(),
+      'days': updatedDays,
     };
 
     final result = await tripProvider.updateTrip(widget.itinerary['_id'], updatedData, auth.token!);
@@ -151,18 +167,18 @@ class _EditItineraryScreenState extends State<EditItineraryScreen> {
             children: [
               SizedBox(
                 width: 80,
-                child: TextField(
+                child: TextFormField(
+                  initialValue: act['startTime']?.toString() ?? '',
                   decoration: const InputDecoration(hintText: "Time"),
                   onChanged: (val) => act['startTime'] = val,
-                  controller: TextEditingController(text: act['startTime']),
                 ),
               ),
               const SizedBox(width: 10),
               Expanded(
-                child: TextField(
+                child: TextFormField(
+                  initialValue: act['title']?.toString() ?? '',
                   decoration: const InputDecoration(hintText: "Activity Title"),
                   onChanged: (val) => act['title'] = val,
-                  controller: TextEditingController(text: act['title']),
                 ),
               ),
               IconButton(
@@ -175,11 +191,11 @@ class _EditItineraryScreenState extends State<EditItineraryScreen> {
               )
             ],
           ),
-          TextField(
+          TextFormField(
+            initialValue: act['description']?.toString() ?? '',
             decoration: const InputDecoration(hintText: "Description"),
             maxLines: 2,
             onChanged: (val) => act['description'] = val,
-            controller: TextEditingController(text: act['description']),
           ),
         ],
       ),

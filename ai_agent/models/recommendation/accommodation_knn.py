@@ -97,6 +97,24 @@ def parse_list(value):
     ]
 
 
+def parse_urls(value):
+    if isinstance(value, list):
+        values = value
+    elif pd.isna(value) or not str(value).strip():
+        return []
+    else:
+        try:
+            values = ast.literal_eval(str(value))
+        except (ValueError, SyntaxError):
+            values = [str(value)]
+    if not isinstance(values, (list, tuple)):
+        return []
+    return list(dict.fromkeys(
+        str(item).strip() for item in values
+        if isinstance(item, str) and str(item).strip().startswith(("https://", "http://"))
+    ))
+
+
 def haversine_distance_km(
     lat1,
     lon1,
@@ -197,6 +215,11 @@ class AccommodationKNN:
             str(c).strip().lower()
             for c in self.hotels.columns
         ]
+        if "hotel_url" not in self.hotels.columns:
+            self.hotels["hotel_url"] = ""
+        if "image_urls" not in self.hotels.columns:
+            self.hotels["image_urls"] = "[]"
+        self.hotels["image_urls"] = self.hotels["image_urls"].apply(parse_urls)
 
         self.rooms.columns = [
             str(c).strip().lower()
@@ -1090,6 +1113,12 @@ class AccommodationKNN:
 
                     "hotel_name":
                         hotel["hotel_name"],
+
+                    "hotel_url":
+                        hotel.get("hotel_url", ""),
+
+                    "image_urls":
+                        hotel.get("image_urls", []),
 
                     "city":
                         hotel["city"],

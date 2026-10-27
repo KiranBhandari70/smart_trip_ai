@@ -25,7 +25,7 @@ def missing_runtime_dependencies() -> list[str]:
 
 REQUIRED_FIELDS = (
     "origin", "destination", "interests", "season", "number_of_days",
-    "travelers", "budget", "user_latitude", "user_longitude",
+    "travelers", "budget",
 )
 OPTIONAL_DEFAULTS = {
     "fare_type": "normal",
@@ -49,13 +49,19 @@ def validate_destination(payload: Any, ranker_factory=None) -> dict:
     if ranker_factory is None:
         from models.recommendation.recommendation_ranker import RecommendationRanker
         ranker_factory = RecommendationRanker
-    from services.destination_scope import validate_trained_destination
-    resolved = validate_trained_destination(ranker_factory(), destination.strip())
-    return {
+    from services.destination_scope import destination_coordinates, validate_trained_destination
+    ranker = ranker_factory()
+    resolved = validate_trained_destination(ranker, destination.strip())
+    coords = destination_coordinates(ranker, resolved)
+    response = {
         "supported": True,
         "destination": str(resolved.get("name") or destination.strip()),
         "district_id": str(resolved.get("district_id")),
     }
+    if coords:
+        response["latitude"] = coords[0]
+        response["longitude"] = coords[1]
+    return response
 
 
 def get_catalog():
@@ -112,11 +118,11 @@ def validate_payload(payload: Any) -> dict:
     for key, minimum, maximum in (
         ("number_of_days", 1, 30), ("travelers", 1, 20), ("top_k", 1, 100),
     ):
-        value = payload.get(key, 20 if key == "top_k" else None)
+        value = payload.get(key, max(12, payload.get("number_of_days", 1) * 3) if key == "top_k" else None)
         if isinstance(value, bool) or not isinstance(value, int) or not minimum <= value <= maximum:
             raise RequestValidationError(f"{key} must be an integer from {minimum} to {maximum}.")
     for key in (
-        "budget", "user_latitude", "user_longitude", "hotel_max_price_per_night",
+        "budget", "hotel_max_price_per_night",
         "max_distance_km", "preferred_duration_hours",
     ):
         value = payload.get(key, OPTIONAL_DEFAULTS.get(key))
@@ -124,6 +130,14 @@ def validate_payload(payload: Any) -> dict:
             raise RequestValidationError(f"{key} must be a finite number.")
         if key in ("budget", "hotel_max_price_per_night", "max_distance_km", "preferred_duration_hours") and value <= 0:
             raise RequestValidationError(f"{key} must be greater than zero.")
+    coordinate_fields = ("user_latitude", "user_longitude")
+    if any(key in payload for key in coordinate_fields):
+        if not all(key in payload for key in coordinate_fields):
+            raise RequestValidationError("user_latitude and user_longitude must be supplied together.")
+        for key in coordinate_fields:
+            value = payload[key]
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+                raise RequestValidationError(f"{key} must be a finite number.")
     origin_coordinate_fields = ("origin_latitude", "origin_longitude")
     if any(key in payload for key in origin_coordinate_fields):
         if not all(key in payload for key in origin_coordinate_fields):
@@ -138,6 +152,8 @@ def validate_payload(payload: Any) -> dict:
         raise RequestValidationError("fare_type is unsupported.")
 
     normalized = {**OPTIONAL_DEFAULTS, **payload}
+    if "top_k" not in payload:
+        normalized["top_k"] = max(12, payload["number_of_days"] * 3)
     normalized["origin"] = payload["origin"].strip()
     normalized["destination"] = payload["destination"].strip()
     normalized["season"] = payload["season"].strip()
@@ -165,8 +181,19 @@ def to_json_safe(value: Any) -> Any:
     raise TypeError(f"Value of type {type(value).__name__} is not JSON serializable.")
 
 
-def generate_itinerary(payload: dict, service_factory=None) -> dict:
+def generate_itinerary(payload: dict, service_factory=None, ranker_factory=None) -> dict:
     request = validate_payload(payload)
+    if request.get("user_latitude") is None or request.get("user_longitude") is None:
+        if ranker_factory is None:
+            from models.recommendation.recommendation_ranker import RecommendationRanker
+            ranker_factory = RecommendationRanker
+        from services.destination_scope import destination_coordinates, validate_trained_destination
+        ranker = ranker_factory()
+        resolved = validate_trained_destination(ranker, request["destination"])
+        coords = destination_coordinates(ranker, resolved)
+        if not coords:
+            raise RequestValidationError("Destination coordinates are unavailable in the trained catalog.")
+        request["user_latitude"], request["user_longitude"] = coords
     if service_factory is None:
         from services.itinerary_service import ItineraryService
         service_factory = ItineraryService
@@ -226,7 +253,7 @@ def dispatch(method: str, path: str, body: Any = None, service_factory=None, ran
     if method != "POST" or path != "/generate-itinerary":
         return 404, {"error": "Not found."}
     try:
-        return 200, generate_itinerary(body, service_factory=service_factory)
+        return 200, generate_itinerary(body, service_factory=service_factory, ranker_factory=ranker_factory)
     except RequestValidationError as exc:
         return 422, {"error": str(exc)}
     except (ValueError, RuntimeError) as exc:

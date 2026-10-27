@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../../../shared/widgets/app_background.dart';
 import '../../authentication/providers/auth_provider.dart';
 import '../providers/trip_provider.dart';
+import '../services/pdf_service.dart';
 import 'edit_itinerary_screen.dart';
 
 class ItineraryDetailScreen extends StatefulWidget {
@@ -62,6 +63,13 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
         elevation: 0,
         foregroundColor: Colors.indigo,
         actions: [
+          IconButton(
+            tooltip: 'Download PDF',
+            icon: const Icon(Icons.download, color: Colors.indigo),
+            onPressed: () async {
+              await PdfService.saveTripPdf(context, _currentItinerary);
+            },
+          ),
           if (isSaved)
             IconButton(
               icon: const Icon(Icons.edit),
@@ -131,15 +139,9 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
                           _aiSection('accommodation') != null) ...[
                         const Divider(height: 24),
                         if (_aiSection('transportation') != null)
-                          _recommendationBlock(
-                            'Transportation',
-                            _aiSection('transportation'),
-                          ),
+                          _transportCard(_aiSection('transportation')),
                         if (_aiSection('accommodation') != null)
-                          _recommendationBlock(
-                            'Accommodation',
-                            _aiSection('accommodation'),
-                          ),
+                          _hotelCard(_aiSection('accommodation')),
                       ],
                       const Divider(height: 30),
                       _buildInfoRow(
@@ -151,7 +153,7 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
                       _buildInfoRow(
                         Icons.account_balance_wallet,
                         "Budget",
-                        "NPR ${_currentItinerary['estimatedBudget']}",
+                        _formatNpr(_currentItinerary['estimatedBudget']),
                       ),
                       if (_currentItinerary['budgetBreakdown'] != null) ...[
                         const Divider(height: 20),
@@ -237,52 +239,173 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
     return null;
   }
 
-  Widget _recommendationBlock(String title, dynamic value) {
-    final entries = value is Map
-        ? value.entries.toList()
-        : value is List && value.isNotEmpty && value.first is Map
-        ? (value.first as Map).entries.toList()
-        : <MapEntry<dynamic, dynamic>>[];
-    final display = entries
-        .where(
-          (entry) =>
-              entry.value != null &&
-              entry.value is! Map &&
-              entry.value is! List,
-        )
-        .take(5);
+  Map<String, dynamic> _object(dynamic value) => value is Map
+      ? value.map((key, item) => MapEntry(key.toString(), item))
+      : <String, dynamic>{};
+
+  Widget _transportCard(dynamic value) {
+    final transport = _object(value);
+    final fareNpr = transport['total_fare_npr'] ?? transport['fare_npr'];
+    final apiFare = transport['fare_amount'];
+    final fareCurrency = transport['fare_currency']?.toString();
+    final details = <String>[
+      if (transport['transport_type'] != null)
+        'Type: ${transport['transport_type']}',
+      if (transport['origin'] != null || transport['destination'] != null)
+        'Route: ${transport['origin'] ?? '?'} → ${transport['destination'] ?? '?'}',
+      if (transport['fare_type'] != null && transport['fare_type'] != 'transit')
+        'Fare class: ${transport['fare_type']}',
+      if (fareNpr != null) 'Fare per traveler: NPR $fareNpr',
+      if (fareNpr == null && apiFare != null)
+        'Live transit fare: $apiFare ${fareCurrency ?? ''} per traveler (not converted to NPR)',
+      if (fareNpr == null && apiFare == null)
+        'Fare unavailable: no DoTM route fare or live transit fare was returned.',
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _summarySection('Transportation', details),
+        if (_transportFareUnavailable)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 8),
+            child: Text(
+              'Transport is excluded from the displayed trip cost because an NPR fare was not available.',
+              style: TextStyle(fontSize: 11, color: Colors.deepOrange),
+            ),
+          ),
+      ],
+    );
+  }
+
+  bool get _transportFareUnavailable {
+    final transport = _object(_aiSection('transportation'));
+    return transport.isNotEmpty && transport['total_fare_npr'] == null;
+  }
+
+  Widget _hotelCard(dynamic value) {
+    final hotel = _object(value);
+    final room = [hotel['room_name'], hotel['bed_type'], hotel['view']]
+        .where((part) => part != null && part.toString().trim().isNotEmpty)
+        .join(' • ');
+    final details = <String>[
+      if (room.isNotEmpty) 'Room: $room',
+      if (hotel['capacity_per_room'] != null)
+        'Sleeps ${hotel['capacity_per_room']} per room',
+      if (hotel['rooms'] != null && hotel['nights'] != null)
+        '${hotel['rooms']} room(s) · ${hotel['nights']} night(s)',
+      if (hotel['price_per_night_npr'] != null)
+        'NPR ${hotel['price_per_night_npr']} per room/night',
+      if (hotel['total_cost_npr'] != null)
+        'Stay total: NPR ${hotel['total_cost_npr']}',
+      if (hotel['address'] != null && hotel['address'].toString().isNotEmpty)
+        hotel['address'].toString(),
+    ];
+    final images = hotel['image_urls'] is List
+        ? (hotel['image_urls'] as List)
+              .whereType<String>()
+              .where(
+                (url) =>
+                    url.startsWith('https://') || url.startsWith('http://'),
+              )
+              .toList()
+        : <String>[];
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            title,
+            hotel['hotel_name']?.toString() ?? 'Recommended hotel',
             style: const TextStyle(
               fontWeight: FontWeight.bold,
               color: Colors.indigo,
             ),
           ),
-          for (final entry in display)
+          for (final detail in details)
             Text(
-              '${entry.key.toString().replaceAll('_', ' ')}: ${entry.value}',
+              detail,
               style: const TextStyle(fontSize: 12, color: Colors.black87),
+            ),
+          if (images.isEmpty)
+            const Text(
+              'Hotel photos are not available in the current dataset.',
+              style: TextStyle(fontSize: 11, color: Colors.black54),
+            ),
+          if (images.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 110,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: images.length.clamp(0, 8),
+                separatorBuilder: (_, _) => const SizedBox(width: 8),
+                itemBuilder: (context, index) => ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Image.network(
+                    images[index],
+                    width: 150,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => Container(
+                      width: 150,
+                      color: Colors.indigo.shade50,
+                      child: const Icon(Icons.hotel, color: Colors.indigo),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+          if (hotel['hotel_url'] != null &&
+              hotel['hotel_url'].toString().startsWith('http'))
+            SelectableText(
+              hotel['hotel_url'].toString(),
+              style: const TextStyle(fontSize: 10, color: Colors.indigo),
             ),
         ],
       ),
     );
   }
 
+  Widget _summarySection(String title, List<String> details) => Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: const TextStyle(
+            fontWeight: FontWeight.bold,
+            color: Colors.indigo,
+          ),
+        ),
+        for (final detail in details)
+          Text(
+            detail,
+            style: const TextStyle(fontSize: 12, color: Colors.black87),
+          ),
+      ],
+    ),
+  );
+
   Widget _buildDetailedBudget(Map<String, dynamic> breakdown) {
+    final attractionFees = breakdown['attractions'] ?? breakdown['activities'];
+    final unpricedFees = _unpricedAttractionIds().isNotEmpty;
+    final shownAttractionFees = unpricedFees
+        ? (attractionFees is num && attractionFees > 0
+              ? '${_formatNpr(attractionFees)} + unpriced fees'
+              : 'Unpriced; excluded')
+        : attractionFees;
     return Column(
       children: [
         _budgetDetailRow("🏨 Accommodation", breakdown['accommodation']),
         _budgetDetailRow("🍝 Food & Dining", breakdown['food']),
-        _budgetDetailRow("🚕 Local Transport", breakdown['transport']),
         _budgetDetailRow(
-          "🎟️ Attraction fees",
-          breakdown['attractions'] ?? breakdown['activities'],
+          _transportFareUnavailable
+              ? "🚕 Local Transport (not priced)"
+              : "🚕 Local Transport",
+          _transportFareUnavailable ? "Not priced" : breakdown['transport'],
         ),
+        _budgetDetailRow("🎟️ Attraction fees", shownAttractionFees),
         _budgetDetailRow("Other", breakdown['miscellaneous']),
         if (breakdown['total'] != null)
           _budgetDetailRow("Total", breakdown['total']),
@@ -322,6 +445,9 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
   }
 
   Widget _budgetDetailRow(String label, dynamic value) {
+    final displayValue = value is num
+        ? _formatNpr(value)
+        : value?.toString() ?? "Not available";
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
@@ -332,7 +458,7 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
             style: const TextStyle(fontSize: 13, color: Colors.indigo),
           ),
           Text(
-            value?.toString() ?? "-",
+            displayValue,
             style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
           ),
         ],
@@ -340,8 +466,21 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
     );
   }
 
+  String _formatNpr(dynamic value) {
+    if (value is! num) return "Not available";
+    final rounded = value.round().toString();
+    final formatted = rounded.replaceAllMapped(
+      RegExp(r'\B(?=(\d{3})+(?!\d))'),
+      (match) => ',',
+    );
+    return "NPR $formatted";
+  }
+
   Widget _buildDayCard(Map<String, dynamic> dayData) {
     final activities = dayData['activities'] as List<dynamic>? ?? [];
+    final schedule = dayData['schedule'] is List
+        ? dayData['schedule'] as List<dynamic>
+        : <dynamic>[];
 
     return Container(
       margin: const EdgeInsets.only(bottom: 20),
@@ -363,7 +502,79 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
             ),
           ),
           const SizedBox(height: 15),
-          for (var act in activities) _buildActivityItem(act),
+          if (schedule.isNotEmpty)
+            for (final item in schedule.whereType<Map>())
+              _buildScheduleItem(_object(item))
+          else
+            for (var act in activities) _buildActivityItem(act),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildScheduleItem(Map<String, dynamic> item) {
+    final isActivity = item['kind'] == 'activity';
+    final matched = item['matchesRequestedInterest'] == true;
+    final icon = switch (item['kind']) {
+      'meal' => Icons.restaurant,
+      'return' => Icons.hotel,
+      'break' => Icons.free_breakfast,
+      _ => Icons.place,
+    };
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 75,
+            child: Text(
+              '${item['startTime'] ?? ''}',
+              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+            ),
+          ),
+          Icon(icon, size: 17, color: isActivity ? Colors.indigo : Colors.teal),
+          const SizedBox(width: 9),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        item['title']?.toString() ?? '',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    if (isActivity)
+                      Text(
+                        matched ? 'INTEREST MATCH' : 'EXTRA SUGGESTION',
+                        style: TextStyle(
+                          fontSize: 8,
+                          color: matched ? Colors.teal : Colors.deepOrange,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                  ],
+                ),
+                if (item['endTime'] != null)
+                  Text(
+                    '${item['suggestedTime'] == true ? 'Suggested time · ' : 'Until '}${item['endTime']}',
+                    style: const TextStyle(fontSize: 10, color: Colors.black54),
+                  ),
+                if (item['description'] != null &&
+                    item['description'].toString().isNotEmpty)
+                  Text(
+                    item['description'].toString(),
+                    style: const TextStyle(fontSize: 11, color: Colors.black54),
+                  ),
+              ],
+            ),
+          ),
         ],
       ),
     );

@@ -16,11 +16,28 @@ const activitySchema = new mongoose.Schema({
   visitDurationHours: Number,
   distanceFromPreviousKm: Number,
   travelTimeHours: Number,
+  matchedInterests: [String],
+  matchesRequestedInterest: Boolean,
 });
+
+const scheduleItemSchema = new mongoose.Schema({
+  startTime: String,
+  endTime: String,
+  title: String,
+  description: String,
+  kind: String,
+  matchesRequestedInterest: Boolean,
+  suggestedTime: Boolean,
+  attractionId: String,
+  category: String,
+  matchedInterests: [String],
+  isPrimary: Boolean,
+}, { _id: false });
 
 const daySchema = new mongoose.Schema({
   day: Number,
-  activities: [activitySchema]
+  activities: [activitySchema],
+  schedule: [scheduleItemSchema],
 });
 
 const tripSchema = new mongoose.Schema({

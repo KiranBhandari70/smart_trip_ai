@@ -366,6 +366,8 @@ class AccommodationService:
                 )
             ),
 
+            "image_urls": recommendation.get("image_urls", []),
+
             "city": self._clean_text(
                 recommendation.get(
                     "city"

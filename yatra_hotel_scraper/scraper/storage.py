@@ -27,6 +27,7 @@ HOTEL_COLUMNS = [
     "review_rating",
     "amenities",
     "nearby_places",
+    "image_urls",
     "image_count",
     "scraped_at",
 ]
@@ -137,6 +138,25 @@ def append_csv(
     )
 
     file_exists = os.path.exists(path)
+    existing_columns = []
+    existing_rows = []
+
+    if file_exists:
+        with open(path, "r", newline="", encoding="utf-8-sig") as file:
+            reader = csv.DictReader(file)
+            existing_columns = reader.fieldnames or []
+            if existing_columns != columns:
+                existing_rows = list(reader)
+
+    if file_exists and existing_columns != columns:
+        migrated_columns = list(dict.fromkeys(existing_columns + columns))
+        temp_path = f"{path}.tmp"
+        with open(temp_path, "w", newline="", encoding="utf-8-sig") as migrated:
+            writer = csv.DictWriter(migrated, fieldnames=migrated_columns, extrasaction="ignore")
+            writer.writeheader()
+            writer.writerows(existing_rows)
+        os.replace(temp_path, path)
+        columns = migrated_columns
 
     with open(
         path,

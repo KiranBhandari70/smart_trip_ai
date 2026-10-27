@@ -151,6 +151,28 @@ def _ensure_day_count(itinerary: Any, number_of_days: int) -> dict:
     return itinerary
 
 
+def _attach_catalog_descriptions(days: list, recommendations: list) -> None:
+    """Copy trained attraction descriptions onto scheduled stops when missing."""
+    by_id = {
+        str(item.get("attraction_id") or item.get("id") or "").strip().lower(): item
+        for item in (recommendations or [])
+        if isinstance(item, dict)
+    }
+    for day in days or []:
+        for item in day.get("items") or []:
+            if not isinstance(item, dict):
+                continue
+            if str(item.get("description") or "").strip():
+                continue
+            source = by_id.get(str(item.get("attraction_id") or "").strip().lower(), {})
+            description = str(source.get("description") or "").strip()
+            name = str(item.get("attraction_name") or item.get("name") or "this stop")
+            category = str(item.get("category") or source.get("category") or "local experience")
+            item["description"] = description or (
+                f"{name} is a {category.lower()} from the trained destination catalog."
+            )
+
+
 class ItineraryService:
     """
     Main service responsible for constructing a Smart Trip itinerary.
@@ -744,6 +766,10 @@ class ItineraryService:
                 )
             },
             number_of_days,
+        )
+        _attach_catalog_descriptions(
+            padded["days"],
+            activity_result.get("recommendations") or [],
         )
         final_itinerary["days"] = padded["days"]
         final_itinerary["total_attractions"] = padded["total_attractions"]

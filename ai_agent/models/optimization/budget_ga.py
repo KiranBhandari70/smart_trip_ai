@@ -969,7 +969,13 @@ class BudgetGA:
                 0.0,
             )
 
-        if real_transport_fare > 0:
+        if transportation_result and transportation_result.get("fare_available") is False:
+            # An explicit unknown fare must not silently turn into the
+            # generic per-day estimate; the total is reported as excluding it.
+            transport = 0.0
+        elif transportation_result and transportation_result.get("fare_available") is True:
+            transport = real_transport_fare * travelers
+        elif real_transport_fare > 0:
             transport = (
                 real_transport_fare
                 * travelers

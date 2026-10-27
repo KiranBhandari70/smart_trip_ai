@@ -79,6 +79,10 @@ class HttpServiceTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(response["status"], "ok")
 
+    def test_default_candidate_count_scales_to_trip_length(self):
+        self.assertEqual(validate_payload(VALID)["top_k"], 12)
+        self.assertEqual(validate_payload({**VALID, "number_of_days": 7})["top_k"], 21)
+
     def test_health_reports_missing_runtime_packages(self):
         with patch("http_service.missing_runtime_dependencies", return_value=["pandas"]):
             status, response = dispatch("GET", "/health")

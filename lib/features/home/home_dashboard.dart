@@ -277,6 +277,7 @@ class _HomeDashboardState extends State<HomeDashboard>
   Widget _buildMessageRow(MessageModel message, bool isLast) {
     final isUser = message.sender == MessageSender.user;
     final chatProvider = Provider.of<ChatProvider>(context, listen: false);
+    final itineraryToShow = message.itinerary ?? (isLast ? chatProvider.currentItinerary : null);
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
@@ -322,10 +323,10 @@ class _HomeDashboardState extends State<HomeDashboard>
                 ),
             ],
           ),
-          if (!isUser && isLast && chatProvider.currentItinerary != null)
+          if (!isUser && itineraryToShow != null)
             Padding(
               padding: const EdgeInsets.only(top: 12, left: 36),
-              child: ItineraryCard(data: chatProvider.currentItinerary!),
+              child: ItineraryCard(data: itineraryToShow),
             ),
         ],
       ),

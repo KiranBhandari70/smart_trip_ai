@@ -77,16 +77,32 @@ const parseDuration = (message) => {
 
 const isExplicitItineraryRequest = (text) =>
   /^(?:please\s+)?(?:plan|create|generate|build|make|design)\b[\s\S]{0,100}\b(?:itinerary|trip|travel plan|schedule|\d+\s+days?)\b/i.test(text.trim()) ||
-  /\b(?:create|generate|build|make)\b[\s\S]{0,60}\b(?:itinerary|trip|travel plan|schedule)\b/i.test(text) ||
-  /\b(?:can you|could you|help me|i want you to)\b[\s\S]{0,50}\b(?:plan|create|generate|build|make)\b[\s\S]{0,60}\b(?:itinerary|trip|travel plan|schedule)\b/i.test(text);
+  /\b(?:create|generate|build|make|plan)\b[\s\S]{0,80}\b(?:itinerary|trip|travel plan|schedule|\d+\s+days?)\b/i.test(text) ||
+  /\b(?:can you|could you|would you|help me|please|i want you to|i want to)\b[\s\S]{0,80}\b(?:plan|create|generate|build|make)\b/i.test(text);
 
 const isItineraryRetry = (text = "") =>
   /\b(?:can|could|would) you (?:please )?(?:try|retry|generate it|make it|do it)\b|\b(?:try again|retry|regenerate it|make the itinerary)\b/i
     .test(String(text).trim());
 
-const hasCompleteTripPreferences = (preferences = {}) =>
+export const hasCompleteTripPreferences = (preferences = {}) =>
   Boolean(preferences.destination && Number(preferences.budget?.amount) > 0 &&
     Number(preferences.travelers) > 0 && Array.isArray(preferences.interests) && preferences.interests.length);
+
+const isCatalogOnlyQuestion = (text = "") => {
+  const trimmed = String(text).trim();
+  if (!/^(?:what|which|where|list|show|tell me|recommend|suggest|describe|explain)\b/i.test(trimmed)) {
+    return false;
+  }
+  return !/\b(?:itinerary|schedule|plan a|create|generate|budget|npr|rs\.?|people|travelers|travellers|\d+\s+days?)\b/i.test(trimmed);
+};
+
+export const isTripGenerationRequest = (message = "", preferences = {}) => {
+  const text = String(message);
+  if (isItineraryRetry(text) && hasCompleteTripPreferences(preferences)) return true;
+  if (isExplicitItineraryRequest(text)) return true;
+  if (!hasCompleteTripPreferences(preferences)) return false;
+  return !isCatalogOnlyQuestion(text);
+};
 
 export const isInformationalTravelQuestion = (message = "") => {
   const text = String(message).trim();
@@ -145,11 +161,11 @@ export const analyzeMessage = async (userInput, currentPreferences = {}, { gener
   const fallback = deterministicExtraction(userInput, currentPreferences);
   const retryReady = isItineraryRetry(userInput) && hasCompleteTripPreferences(fallback.preferences);
   const explicitCompletePlan = hasCompleteTripPreferences(fallback.preferences) &&
-    !fallback.isGeneralQuestion &&
     ["destination", "budget", "travelers", "interests"].filter((field) =>
       Object.hasOwn(fallback.explicitChanges, field),
     ).length >= 3;
-  const shouldGenerate = retryReady || explicitCompletePlan;
+  const shouldGenerate = retryReady || explicitCompletePlan ||
+    isTripGenerationRequest(userInput, fallback.preferences);
   if (fallback.isGeneralQuestion && !shouldGenerate) return fallback;
   const prompt = `You extract trip-planning details for SmartTrip AI, whose trained destination data covers only: ${TRAINED_DISTRICTS.map(({ name }) => name).join(", ")} (Pokhara is in Kaski; Patan/Yala are in Lalitpur; Sauraha is in Chitwan; Jomsom and Lo Manthang are in Mustang).
 

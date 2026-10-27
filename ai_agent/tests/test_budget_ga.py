@@ -77,6 +77,17 @@ class BudgetGACorrectnessTests(unittest.TestCase):
         self.assertEqual(allocated["accommodation"], 700)
         self.assertEqual(allocated["transport"], 160)
 
+    def test_unavailable_route_fare_does_not_get_replaced_by_per_day_guess(self):
+        estimate = self.ga.estimate_base_budget(
+            sample_itinerary(days=7),
+            travelers=2,
+            transportation_result={"fare_available": False, "total_fare_npr": None},
+            transport_cost_per_day=2500,
+            food_cost_per_person_per_day=0,
+            miscellaneous_cost_per_person_per_day=0,
+        )
+        self.assertEqual(estimate["transport"], 0)
+
     def test_under_budget_estimate_leaves_remainder_unallocated(self):
         result = self.ga.optimize(
             sample_itinerary(), user_budget=10_000, travelers=1,

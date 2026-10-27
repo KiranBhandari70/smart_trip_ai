@@ -33,7 +33,7 @@ export const buildFallbackItineraryMessage = (trip) => {
   const travelers = data.travelers ?? preferences.travelers;
   const requestedBudget = Number(preferences.budget);
   const estimatedBudget = Number(data.estimatedBudget ?? budget.total);
-  const formatNpr = (value) => Number.isFinite(Number(value))
+  const formatNpr = (value) => value !== null && value !== undefined && Number.isFinite(Number(value))
     ? `NPR ${Math.round(Number(value)).toLocaleString("en-IN")}`
     : "not available";
   const lines = [
@@ -52,9 +52,14 @@ export const buildFallbackItineraryMessage = (trip) => {
     const route = Array.isArray(transportation.locations) && transportation.locations.length
       ? transportation.locations.join(" → ")
       : `${transportation.origin ?? preferences.origin ?? "Origin"} → ${transportation.destination ?? data.destination ?? "Destination"}`;
-    const fare = formatNpr(transportation.total_fare_npr);
-    const estimateLabel = transportation.estimated ? " (dataset-based estimate; verify before travel)" : "";
-    lines.push(`Transport: ${route} · ${fare} per traveler${estimateLabel}`);
+    const fare = transportation.total_fare_npr;
+    if (fare !== null && fare !== undefined) {
+      lines.push(`Transport: ${route} · NPR ${formatNpr(fare)} per traveler`);
+    } else if (transportation.fare_amount !== null && transportation.fare_amount !== undefined) {
+      lines.push(`Transport: ${route} · ${transportation.fare_amount} ${transportation.fare_currency ?? ""} per traveler; no NPR fare was available.`);
+    } else {
+      lines.push(`Transport: ${route} · fare unavailable; it is excluded from the trip cost estimate.`);
+    }
   }
 
   if (accommodation.hotel_name) {
@@ -63,6 +68,18 @@ export const buildFallbackItineraryMessage = (trip) => {
   }
 
   for (const day of days) {
+    const schedule = Array.isArray(day.schedule) ? day.schedule : [];
+    if (schedule.length) {
+      lines.push(`\nDAY ${day.day}`);
+      for (const event of schedule) {
+        if (!event?.title) continue;
+        const time = event.startTime && event.endTime ? `${event.startTime}–${event.endTime}` : event.startTime || "Time flexible";
+        lines.push(`  ${time}  ${event.title}`);
+        const description = cleanText(event.description, 260);
+        if (description) lines.push(`    ${description}`);
+      }
+      continue;
+    }
     const activities = Array.isArray(day.activities) ? day.activities : [];
     const items = activities.map(relevantActivity).filter((item) => item.name);
     lines.push(`\nDAY ${day.day}`);
@@ -85,7 +102,9 @@ export const buildFallbackItineraryMessage = (trip) => {
   if (Object.keys(budget).length) {
     lines.push("\nESTIMATED COST BREAKDOWN");
     for (const [label, key] of [["Accommodation", "accommodation"], ["Transport", "transport"], ["Food", "food"], ["Attractions", "attractions"], ["Other", "miscellaneous"]]) {
-      if (budget[key] !== undefined && budget[key] !== null) lines.push(`  ${label}: ${formatNpr(budget[key])}`);
+      if (label === "Transport" && transportation.total_fare_npr == null) {
+        lines.push("  Transport: not priced (excluded from this estimate)");
+      } else if (budget[key] !== undefined && budget[key] !== null) lines.push(`  ${label}: ${formatNpr(budget[key])}`);
     }
     if (budget.total !== undefined && budget.total !== null) lines.push(`  Total: ${formatNpr(budget.total)}`);
   }

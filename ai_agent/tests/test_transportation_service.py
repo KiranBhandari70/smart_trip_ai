@@ -90,7 +90,8 @@ def test_unknown_destination():
         "Completely Fake Destination",
     )
 
-    assert result is None
+    assert result["source_type"] == "fare_unavailable"
+    assert result["total_fare_npr"] is None
 
 
 def test_unknown_origin():
@@ -102,7 +103,35 @@ def test_unknown_origin():
         "Pokhara",
     )
 
-    assert result is None
+    assert result["source_type"] == "fare_unavailable"
+    assert result["total_fare_npr"] is None
+
+
+def test_google_transit_fare_is_used_only_when_no_dataset_route_exists():
+    class RoutesClient:
+        configured = True
+
+        def compute_route(self, origin, destination, travel_mode):
+            assert origin == {"address": "Somewhere, Nepal"}
+            assert destination == {"address": "Elsewhere, Nepal"}
+            assert travel_mode == "TRANSIT"
+            return {
+                "available": True,
+                "routes": [{
+                    "distanceMeters": 100000,
+                    "duration": "14400s",
+                    "travelAdvisory": {"transitFare": {"currencyCode": "NPR", "units": "950", "nanos": 500000000}},
+                }],
+            }
+
+    service = TransportationService(routes_client=RoutesClient())
+    service.direct = lambda **_: None
+    service.recommend = lambda **_: []
+    service._find_dataset_path = lambda *_: None
+    route = service.best("Somewhere", "Elsewhere")
+    assert route["source_type"] == "google_routes_api"
+    assert route["fare_available"] is True
+    assert route["total_fare_npr"] == 950.5
 
 
 def test_invalid_fare_type():

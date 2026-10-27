@@ -9,13 +9,19 @@ import chatRoutes from './routes/chatRoutes.js';
 import errorHandler from './middlewares/errorMiddleware.js';
 import tripRoutes from './routes/tripRoutes.js';
 import { syncTravelCatalog } from './services/travelCatalogService.js';
+import { ensurePythonAiService } from './services/pythonAiClient.js';
 
 dotenv.config();
 
 const app = express();
 
-// Connect Mongo before accepting requests, then refresh the AI catalog snapshot.
+// Connect Mongo before accepting requests, then ensure Python AI and refresh the AI catalog snapshot.
 connectDB().then(async () => {
+  try {
+    await ensurePythonAiService();
+  } catch (err) {
+    console.error(`[python-ai] startup ensure failed: ${err.message}`);
+  }
   if (!config.travelCatalogSyncOnStart) return;
   try {
     const result = await syncTravelCatalog();

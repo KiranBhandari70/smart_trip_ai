@@ -71,6 +71,7 @@ class ItineraryCard extends StatelessWidget {
               const SizedBox(height: 12),
               _buildBudgetSummary(data['budgetBreakdown']),
             ],
+            _buildTransportAndStay(),
             const SizedBox(height: 16),
 
             for (final day in days)
@@ -103,6 +104,65 @@ class ItineraryCard extends StatelessWidget {
     );
   }
 
+  Widget _buildTransportAndStay() {
+    final aiResult = data['aiResult'];
+    if (aiResult is! Map) return const SizedBox.shrink();
+    final transport = aiResult['transportation'];
+    final hotel = aiResult['accommodation'];
+    String? fare;
+    String? route;
+    String? transportType;
+    if (transport is Map) {
+      final amount = transport['total_fare_npr'] ?? transport['fare_npr'];
+      final apiFare = transport['fare_amount'];
+      if (amount != null) {
+        fare = 'NPR $amount per traveler';
+      } else if (apiFare != null) {
+        fare =
+            '$apiFare ${transport['fare_currency'] ?? ''} (not converted to NPR)';
+      } else {
+        fare = 'fare unavailable';
+      }
+      final from = transport['origin'];
+      final to = transport['destination'];
+      if (from != null || to != null) route = '${from ?? '?'} → ${to ?? '?'}';
+      transportType = transport['transport_type']?.toString();
+    }
+    final hotelName = hotel is Map ? hotel['hotel_name']?.toString() : null;
+    final roomName = hotel is Map ? hotel['room_name']?.toString() : null;
+    if (fare == null &&
+        route == null &&
+        transportType == null &&
+        hotelName == null) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: Colors.indigo.shade50,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (transportType != null || route != null || fare != null)
+              Text(
+                '🚍 ${transportType ?? 'Transport'}${route == null ? '' : ' · $route'}${fare == null ? '' : ' · $fare'}',
+                style: const TextStyle(fontSize: 11),
+              ),
+            if (hotelName != null)
+              Text(
+                '🏨 $hotelName${roomName == null || roomName.isEmpty ? '' : ' · $roomName'}',
+                style: const TextStyle(fontSize: 11),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildBudgetSummary(Map<String, dynamic> breakdown) {
     return Container(
       padding: const EdgeInsets.all(8),
@@ -114,12 +174,21 @@ class ItineraryCard extends StatelessWidget {
         children: [
           _budgetRow("🏨 Hotel", breakdown['accommodation']),
           _budgetRow("🍕 Food", breakdown['food']),
-          _budgetRow("🚗 Transport", breakdown['transport']),
+          _budgetRow(
+            "🚗 Transport",
+            _transportFareUnavailable ? "Not priced" : breakdown['transport'],
+          ),
           _budgetRow("🎟️ Attractions", breakdown['attractions']),
           _budgetRow("Other", breakdown['miscellaneous']),
         ],
       ),
     );
+  }
+
+  bool get _transportFareUnavailable {
+    final aiResult = data['aiResult'];
+    final transport = aiResult is Map ? aiResult['transportation'] : null;
+    return transport is Map && transport['total_fare_npr'] == null;
   }
 
   Widget _budgetRow(String label, dynamic value) {
@@ -142,12 +211,13 @@ class ItineraryCard extends StatelessWidget {
   }
 
   Widget _buildDaySection(Map<String, dynamic> dayData) {
-    final activities = (dayData['activities'] is List
-            ? dayData['activities'] as List
-            : const [])
-        .whereType<Map>()
-        .map((item) => Map<String, dynamic>.from(item))
-        .toList();
+    final activities =
+        (dayData['activities'] is List
+                ? dayData['activities'] as List
+                : const [])
+            .whereType<Map>()
+            .map((item) => Map<String, dynamic>.from(item))
+            .toList();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -159,66 +229,119 @@ class ItineraryCard extends StatelessWidget {
             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
           ),
         ),
-        ...activities
-            .map(
-              (act) => Padding(
-                padding: const EdgeInsets.only(left: 8, bottom: 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
+        if (dayData['schedule'] is List &&
+            (dayData['schedule'] as List).isNotEmpty)
+          ...(dayData['schedule'] as List).whereType<Map>().map((item) {
+            final event = Map<String, dynamic>.from(item);
+            return Padding(
+              padding: const EdgeInsets.only(left: 8, bottom: 7),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 72,
+                    child: Text(
+                      event['startTime']?.toString() ?? '',
+                      style: const TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(Icons.circle, size: 8, color: Colors.indigo),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            "${act['startTime']?.toString() ?? ''}${act['endTime'] == null ? '' : '–${act['endTime']}'} - ${act['title']?.toString() ?? ''}",
+                        Text(
+                          '${event['title'] ?? ''}${event['kind'] == 'activity' ? ' · ${event['matchesRequestedInterest'] == true ? 'Interest match' : 'Extra suggestion'}' : ''}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        if (event['endTime'] != null)
+                          Text(
+                            '${event['suggestedTime'] == true ? 'Suggested time · ' : 'Until '}${event['endTime']}',
                             style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
+                              fontSize: 10,
+                              color: Colors.black54,
                             ),
                           ),
-                        ),
+                        if (event['description'] != null &&
+                            event['description'].toString().isNotEmpty)
+                          Text(
+                            event['description'].toString(),
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: Colors.black54,
+                            ),
+                          ),
                       ],
                     ),
+                  ),
+                ],
+              ),
+            );
+          })
+        else
+          ...activities.map(
+            (act) => Padding(
+              padding: const EdgeInsets.only(left: 8, bottom: 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.circle, size: 8, color: Colors.indigo),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          "${act['startTime']?.toString() ?? ''}${act['endTime'] == null ? '' : '–${act['endTime']}'} - ${act['title']?.toString() ?? ''}",
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 16),
+                    child: Text(
+                      act['description']?.toString() ?? "",
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Colors.black54,
+                      ),
+                    ),
+                  ),
+                  if (act['travelInfo'] != null)
                     Padding(
-                      padding: const EdgeInsets.only(left: 16),
+                      padding: const EdgeInsets.only(left: 16, top: 4),
                       child: Text(
-                        act['description']?.toString() ?? "",
+                        "🚕 ${act['travelInfo']}",
                         style: const TextStyle(
-                          fontSize: 12,
-                          color: Colors.black54,
+                          fontSize: 10,
+                          fontStyle: FontStyle.italic,
+                          color: Colors.teal,
                         ),
                       ),
                     ),
-                    if (act['travelInfo'] != null)
-                      Padding(
-                        padding: const EdgeInsets.only(left: 16, top: 4),
-                        child: Text(
-                          "🚕 ${act['travelInfo']}",
-                          style: const TextStyle(
-                            fontSize: 10,
-                            fontStyle: FontStyle.italic,
-                            color: Colors.teal,
-                          ),
+                  if (act['attractionFeeStatus'] == 'unknown')
+                    const Padding(
+                      padding: EdgeInsets.only(left: 16, top: 3),
+                      child: Text(
+                        'Entry fee unknown',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: Colors.deepOrange,
                         ),
                       ),
-                    if (act['attractionFeeStatus'] == 'unknown')
-                      const Padding(
-                        padding: EdgeInsets.only(left: 16, top: 3),
-                        child: Text(
-                          'Entry fee unknown',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: Colors.deepOrange,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
+                    ),
+                ],
               ),
-            )
-            ,
+            ),
+          ),
       ],
     );
   }

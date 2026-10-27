@@ -8,8 +8,11 @@ import pandas as pd
 
 from models.transportation.beam_search import (
     BeamSearch,
+    TransportLeg,
     TransportPath,
 )
+from config import settings
+from integrations.maps.google_routes import GoogleRoutesClient
 
 
 class TransportationService:
@@ -37,6 +40,7 @@ class TransportationService:
         fare_type: str = "normal",
         fare_weight: float = 0.6,
         distance_weight: float = 0.4,
+        routes_client=None,
     ):
         if fare_type not in self.VALID_FARE_TYPES:
             raise ValueError(
@@ -54,6 +58,7 @@ class TransportationService:
         )
 
         self.fare_type = fare_type
+        self.routes_client = routes_client or GoogleRoutesClient(api_key=settings.google_routes_api_key)
 
     # ------------------------------------------------------------------
     # Main recommendation
@@ -150,7 +155,7 @@ class TransportationService:
             dataset_path = self._find_dataset_path(origin, destination)
             if dataset_path is not None:
                 return dataset_path
-            return self._estimate_from_dataset(
+            live_route = self._google_transit_route(
                 origin,
                 destination,
                 origin_latitude,
@@ -158,8 +163,80 @@ class TransportationService:
                 destination_latitude,
                 destination_longitude,
             )
+            if live_route is not None:
+                return live_route
+            return {
+                "rank": 1,
+                "transport_type": "public transit",
+                "source_type": "fare_unavailable",
+                "estimated": False,
+                "fare_available": False,
+                "fare_type": self.fare_type,
+                "origin": origin,
+                "destination": destination,
+                "locations": [origin, destination],
+                "total_legs": 0,
+                "total_distance_km": None,
+                "total_fare_npr": None,
+                "score": None,
+                "legs": [],
+                "message": "No official route fare or live transit fare was available for this origin and destination.",
+            }
 
         return recommendations[0]
+
+    def _google_transit_route(self, origin, destination, origin_latitude, origin_longitude,
+                              destination_latitude, destination_longitude):
+        if not getattr(self.routes_client, "configured", False):
+            return None
+        origin_location = (
+            {"latitude": float(origin_latitude), "longitude": float(origin_longitude)}
+            if origin_latitude is not None and origin_longitude is not None
+            else {"address": f"{origin}, Nepal"}
+        )
+        destination_location = (
+            {"latitude": float(destination_latitude), "longitude": float(destination_longitude)}
+            if destination_latitude is not None and destination_longitude is not None
+            else {"address": f"{destination}, Nepal"}
+        )
+        result = self.routes_client.compute_route(origin_location, destination_location, travel_mode="TRANSIT")
+        routes = result.get("routes") if result.get("available") else None
+        if not routes:
+            return None
+        route = routes[0]
+        fare = (route.get("travelAdvisory") or {}).get("transitFare") or {}
+        currency = str(fare.get("currencyCode") or "").upper()
+        try:
+            amount = float(fare.get("units") or 0) + float(fare.get("nanos") or 0) / 1_000_000_000
+        except (TypeError, ValueError):
+            amount = 0.0
+        fare_available = bool(fare) and bool(currency) and amount >= 0
+        distance_meters = route.get("distanceMeters")
+        try:
+            distance_km = round(float(distance_meters) / 1000, 2) if distance_meters is not None else None
+        except (TypeError, ValueError):
+            distance_km = None
+        result_value = {
+            "rank": 1,
+            "transport_type": "transit",
+            "source_type": "google_routes_api",
+            "estimated": True,
+            "fare_available": fare_available,
+            "fare_type": "transit",
+            "origin": origin,
+            "destination": destination,
+            "locations": [origin, destination],
+            "total_legs": len((route.get("legs") or [{}])[0].get("steps") or []),
+            "total_distance_km": distance_km,
+            "duration": route.get("duration"),
+            "total_fare_npr": round(amount, 2) if fare_available and currency == "NPR" else None,
+            "fare_amount": round(amount, 2) if fare_available else None,
+            "fare_currency": currency if fare_available else None,
+            "score": None,
+            "legs": [],
+            "message": "Fare returned by Google Transit; confirm before booking." if fare_available else "Google found a transit route but did not return fare data.",
+        }
+        return result_value
 
     @staticmethod
     def _normalize_location(value: str) -> str:
@@ -413,6 +490,7 @@ class TransportationService:
             "rank": rank,
             "transport_type": "bus",
             "source_type": "dotm_official_fare",
+            "fare_available": True,
             "fare_type": self.fare_type,
             "origin": path.locations[0],
             "destination": path.locations[-1],

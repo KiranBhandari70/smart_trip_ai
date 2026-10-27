@@ -1,4 +1,4 @@
-import { analyzeMessage } from "./messageAnalyzer.js";
+import { analyzeMessage, hasCompleteTripPreferences } from "./messageAnalyzer.js";
 import { reasonNextStep, generateAiResponse } from "./reasoningEngine.js";
 import { getCoordinates } from "./APIServices/geocodingService.js";
 import { config } from "../config/env.js";
@@ -139,9 +139,11 @@ export const processAgentMessage = async (userId, userMessage, conversationId = 
   nluResult.preferences = applyAgentDefaults(nluResult.preferences);
 
   // Informational questions should not trigger destination validation or
-  // geocoding. Answer directly from the complete trained catalog so this path
-  // keeps working even when hosted language models are unavailable.
-  if (nluResult.isGeneralQuestion || nluResult.userIntent === "questioning") {
+  // geocoding. Complete trip briefs still go to itinerary generation even when
+  // they are worded as questions ("can you plan...").
+  const shouldGenerateItinerary = hasCompleteTripPreferences(nluResult.preferences) &&
+    nluResult.userIntent === "planning";
+  if ((nluResult.isGeneralQuestion || nluResult.userIntent === "questioning") && !shouldGenerateItinerary) {
     conv.preferences = nluResult.preferences;
     conv.messages.push({ sender: "user", text: userMessage });
     let aiReply = "I couldn't load the trained Nepal travel catalog right now. Please try again shortly.";
@@ -166,7 +168,11 @@ export const processAgentMessage = async (userId, userMessage, conversationId = 
   if (nluResult.preferences.destination &&
       nluResult.preferences.destination !== conv.preferences.destination) {
     try {
-      await validateDestination(nluResult.preferences.destination);
+      const validation = await validateDestination(nluResult.preferences.destination);
+      if (Number.isFinite(validation.latitude) && Number.isFinite(validation.longitude)) {
+        nluResult.preferences.lat = validation.latitude;
+        nluResult.preferences.lon = validation.longitude;
+      }
     } catch (error) {
       if (error.statusCode === 422 && error.message.startsWith("Requested destination is outside")) {
         const aiReply = `Sorry, I can only build itineraries for destinations inside these trained districts: ${TRAINED_DISTRICT_NAMES.join(", ")}. Please choose a place within one of them.`;
@@ -190,15 +196,15 @@ export const processAgentMessage = async (userId, userMessage, conversationId = 
   // 3. Data Validation & Enrichment
   if (nluResult.preferences.destination && nluResult.preferences.destination !== conv.preferences.destination) {
     const requestedDestination = nluResult.preferences.destination;
-    const coords = await getCoordinates(requestedDestination);
-    if (coords) {
-      // Keep the trained/catalog place name. Photon labels like
-      // "Pokhara, Nepal" break DoTM routes and destination matching.
-      nluResult.preferences.lat = coords.latitude;
-      nluResult.preferences.lon = coords.longitude;
-      nluResult.preferences.destination = requestedDestination;
-      conv.title = `Trip to ${requestedDestination}`;
+    if (!Number.isFinite(nluResult.preferences.lat) || !Number.isFinite(nluResult.preferences.lon)) {
+      const coords = await getCoordinates(requestedDestination);
+      if (coords) {
+        nluResult.preferences.lat = coords.latitude;
+        nluResult.preferences.lon = coords.longitude;
+      }
     }
+    nluResult.preferences.destination = requestedDestination;
+    conv.title = `Trip to ${requestedDestination}`;
   }
 
   // 4. Update Memory

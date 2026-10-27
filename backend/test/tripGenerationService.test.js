@@ -35,8 +35,9 @@ const aiResult = {
     duration_days: 3,
     days: [{ day: 1, items: [{
       attraction_id: "a1", attraction_name: "Lake", start_time: "9:30 AM",
-      end_time: "11:00 AM", latitude: 28.2, longitude: 83.9,
-      visit_duration_hours: 1.5, travel_time_hours: 0.5,
+      end_time: "1:00 PM", latitude: 28.2, longitude: 83.9,
+      visit_duration_hours: 3.5, travel_time_hours: 0.5,
+      matched_interests: ["nature"],
       distance_from_previous_km: 5, score: 0.9,
     }] }, { day: 2, items: [] }, { day: 3, items: [] }],
   },
@@ -67,6 +68,10 @@ test("maps estimate and allocation separately and preserves unknown price attrib
   assert.equal(trip.budgetAllocation.total, 360);
   assert.equal(trip.days[0].activities[0].attractionFeeStatus, "unknown");
   assert.equal(trip.days[0].activities[0].estimatedCost, undefined);
+  assert.equal(trip.days[0].activities[0].matchesRequestedInterest, true);
+  assert.deepEqual(trip.days[0].schedule.map((item) => item.kind), ["meal", "activity", "meal"]);
+  assert.equal(trip.days[0].schedule.find((item) => item.kind === "activity").matchesRequestedInterest, true);
+  assert.equal(trip.days[0].schedule.some((item) => /lunch|return to your hotel/i.test(item.title)), false);
   assert.deepEqual(trip.aiResult.budget_optimization.price_sources.unpriced_attraction_ids, ["a1"]);
 });
 
@@ -266,7 +271,10 @@ test("real Node to Python itinerary pipeline and trip mapping", {
   assert.equal(result._id, "e2e-trip");
   assert.equal(created.length, 1);
   assert.equal(result.totalDays, 3);
-  assert.equal(result.days.reduce((sum, day) => sum + day.activities.length, 0), 16);
+  assert.ok(result.days.every((day) => day.schedule.filter((item) => item.kind === "activity").length >= 2),
+    `Each day needs two scheduled activities; got ${JSON.stringify(result.days.map((day) => day.schedule.filter((item) => item.kind === "activity").length))}`);
+  assert.ok(result.days.every((day) => day.activities.length === day.schedule.filter((item) => item.kind === "activity").length),
+    "The editable/exportable activity list should match the visible schedule.");
   assert.ok(result.aiResult.budget_optimization.budget_semantics.optimized_is_actual_spending === false);
   assert.ok(result.aiResult.budget_optimization.price_sources.unpriced_attraction_ids.length > 0);
 });

@@ -1127,6 +1127,13 @@ class GreedyScheduler:
                         )
                     ),
 
+                "description":
+                    safe_text(
+                        attraction.get(
+                            "description"
+                        )
+                    ),
+
                 "matched_interests":
                     matched_interests,
 

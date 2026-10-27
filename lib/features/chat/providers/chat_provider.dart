@@ -88,6 +88,7 @@ class ChatProvider extends ChangeNotifier {
                 : "I’ve created your itinerary from the trained destination recommendations. ✨",
             sender: MessageSender.ai,
             timestamp: DateTime.now(),
+            itinerary: _currentItinerary,
           ),
         );
       } else {
@@ -173,6 +174,19 @@ class ChatProvider extends ChangeNotifier {
         _currentItinerary = itinerary is Map
             ? TripModel.fromJson(Map<String, dynamic>.from(itinerary)).data
             : null;
+        if (_currentItinerary != null && _messages.isNotEmpty) {
+          for (int i = _messages.length - 1; i >= 0; i--) {
+            if (_messages[i].sender == MessageSender.ai) {
+              _messages[i] = MessageModel(
+                text: _messages[i].text,
+                sender: _messages[i].sender,
+                timestamp: _messages[i].timestamp,
+                itinerary: _currentItinerary,
+              );
+              break;
+            }
+          }
+        }
       }
     } catch (e) {
       debugPrint("Load Specific Session Error: $e");

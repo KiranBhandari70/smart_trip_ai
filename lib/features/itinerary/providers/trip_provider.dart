@@ -17,8 +17,8 @@ class TripProvider extends ChangeNotifier {
     notifyListeners();
     try {
       final response = await ApiService.getTrips(token);
-      if (response['success'] == true) {
-        _userTrips = response['data'];
+      if (response['success'] == true && response['data'] is List) {
+        _userTrips = List<dynamic>.from(response['data'] as List);
       } else {
         _errorMessage =
             response['message']?.toString() ?? 'Could not load trips.';
@@ -46,7 +46,9 @@ class TripProvider extends ChangeNotifier {
         final trip = TripModel.fromJson(
           response['data'] as Map<String, dynamic>,
         ).toJson();
-        _userTrips.removeWhere((existing) => existing['_id'] == trip['_id']);
+        _userTrips.removeWhere(
+          (existing) => existing is Map && existing['_id'] == trip['_id'],
+        );
         _userTrips.insert(0, trip);
         response['data'] = trip;
       } else {
@@ -68,8 +70,17 @@ class TripProvider extends ChangeNotifier {
     notifyListeners();
     try {
       final response = await ApiService.saveTrip(tripData, token);
-      if (response['success'] == true) {
-        _userTrips.insert(0, response['data']);
+      if (response['success'] == true && response['data'] is Map) {
+        final saved = Map<String, dynamic>.from(response['data'] as Map);
+        final savedId = saved['_id']?.toString();
+        if (savedId != null) {
+          _userTrips.removeWhere(
+            (existing) =>
+                existing is Map && existing['_id']?.toString() == savedId,
+          );
+        }
+        _userTrips.insert(0, saved);
+        response['data'] = saved;
       }
       return response;
     } finally {
@@ -87,11 +98,18 @@ class TripProvider extends ChangeNotifier {
     notifyListeners();
     try {
       final response = await ApiService.updateTrip(tripId, tripData, token);
-      if (response['success'] == true) {
-        final index = _userTrips.indexWhere((t) => t['_id'] == tripId);
+      if (response['success'] == true && response['data'] is Map) {
+        final updated = Map<String, dynamic>.from(response['data'] as Map);
+        final targetId = updated['_id']?.toString() ?? tripId;
+        final index = _userTrips.indexWhere(
+          (t) => t is Map && t['_id']?.toString() == targetId,
+        );
         if (index != -1) {
-          _userTrips[index] = response['data'];
+          _userTrips[index] = updated;
+        } else {
+          _userTrips.insert(0, updated);
         }
+        response['data'] = updated;
       }
       return response;
     } finally {
@@ -109,7 +127,9 @@ class TripProvider extends ChangeNotifier {
     try {
       final response = await ApiService.deleteTrip(tripId, token);
       if (response['success'] == true) {
-        _userTrips.removeWhere((t) => t['_id'] == tripId);
+        _userTrips.removeWhere(
+          (t) => t is Map && t['_id']?.toString() == tripId,
+        );
       }
       return response;
     } finally {

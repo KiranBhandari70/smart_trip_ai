@@ -18,6 +18,7 @@ class _EditItineraryScreenState extends State<EditItineraryScreen> {
   late TextEditingController _summaryController;
   late List<Map<String, dynamic>> _days;
   int _nextLocalId = 1;
+  bool _isSaving = false;
 
   @override
   void initState() {
@@ -62,103 +63,217 @@ class _EditItineraryScreenState extends State<EditItineraryScreen> {
   }
 
   Future<void> _handleUpdate() async {
+    if (_isSaving) return;
     final auth = Provider.of<AuthProvider>(context, listen: false);
     final tripProvider = Provider.of<TripProvider>(context, listen: false);
     final chatProvider = Provider.of<ChatProvider>(context, listen: false);
 
-    if (auth.token == null) return;
+    if (auth.token == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Session expired. Please sign in again.")),
+      );
+      return;
+    }
 
-    final updatedDays = _days.map((day) {
-      final rawActs = day['activities'] is List
-          ? day['activities'] as List
-          : const [];
-      final nonActivitySchedule = day['nonActivitySchedule'] is List
-          ? (day['nonActivitySchedule'] as List)
-                .whereType<Map>()
-                .map((e) => Map<String, dynamic>.from(e))
-                .toList()
-          : <Map<String, dynamic>>[];
+    setState(() {
+      _isSaving = true;
+    });
 
-      final acts = rawActs.whereType<Map>().map((act) {
-        final copy = Map<String, dynamic>.from(act);
-        copy.remove('_localId');
-        return copy;
+    try {
+      double totalAttractionsPerPerson = 0;
+
+      final updatedDays = _days.map((day) {
+        final rawActs = day['activities'] is List
+            ? day['activities'] as List
+            : const [];
+        final nonActivitySchedule = day['nonActivitySchedule'] is List
+            ? (day['nonActivitySchedule'] as List)
+                  .whereType<Map>()
+                  .map((e) => Map<String, dynamic>.from(e))
+                  .toList()
+            : <Map<String, dynamic>>[];
+
+        final acts = rawActs.whereType<Map>().map((act) {
+          final copy = Map<String, dynamic>.from(act);
+          copy.remove('_localId');
+          copy.remove('_id');
+          final rawCost = copy['estimatedCost'] ?? copy['estimated_cost_npr'];
+          final parsedCost = rawCost is num
+              ? rawCost.toDouble()
+              : double.tryParse(rawCost?.toString() ?? '');
+          if (parsedCost != null && parsedCost >= 0) {
+            copy['estimatedCost'] = parsedCost.round();
+            copy['attractionFeeStatus'] = 'priced';
+            totalAttractionsPerPerson += parsedCost;
+          }
+          return copy;
+        }).toList();
+
+        final breakfastItems = nonActivitySchedule
+            .where(
+              (item) =>
+                  item['kind'] == 'meal' &&
+                  item['title']?.toString().toLowerCase() == 'breakfast',
+            )
+            .toList();
+        final otherMealsAndEvents = nonActivitySchedule
+            .where(
+              (item) =>
+                  !(item['kind'] == 'meal' &&
+                      item['title']?.toString().toLowerCase() == 'breakfast'),
+            )
+            .toList();
+
+        final activitySchedule = acts
+            .map(
+              (act) => <String, dynamic>{
+                'startTime': act['startTime'] ?? '09:00 AM',
+                'endTime': act['endTime'] ?? '11:00 AM',
+                'title': act['title'] ?? 'Activity',
+                'description': act['description'] ?? '',
+                'kind': 'activity',
+                'matchesRequestedInterest':
+                    act['matchesRequestedInterest'] ?? true,
+                if (act['attractionId'] != null)
+                  'attractionId': act['attractionId'].toString(),
+                if (act['category'] != null) 'category': act['category'],
+                if (act['location'] != null) 'location': act['location'],
+                if (act['visitDurationHours'] != null)
+                  'visitDurationHours': act['visitDurationHours'],
+                if (act['travelInfo'] != null) 'travelInfo': act['travelInfo'],
+                if (act['estimatedCost'] != null)
+                  'estimatedCost': act['estimatedCost'],
+                if (act['attractionFeeStatus'] != null)
+                  'attractionFeeStatus': act['attractionFeeStatus'],
+              },
+            )
+            .toList();
+
+        return <String, dynamic>{
+          'day': day['day'],
+          'activities': acts,
+          'schedule': [
+            ...breakfastItems,
+            ...activitySchedule,
+            ...otherMealsAndEvents,
+          ],
+        };
       }).toList();
 
-      final breakfastItems = nonActivitySchedule
-          .where(
-            (item) =>
-                item['kind'] == 'meal' &&
-                item['title']?.toString().toLowerCase() == 'breakfast',
-          )
-          .toList();
-      final otherMealsAndEvents = nonActivitySchedule
-          .where(
-            (item) =>
-                !(item['kind'] == 'meal' &&
-                    item['title']?.toString().toLowerCase() == 'breakfast'),
-          )
-          .toList();
+      final travelers =
+          (widget.itinerary['preferences'] is Map
+                  ? widget.itinerary['preferences']['travelers']
+                  : null) is num
+              ? (widget.itinerary['preferences']['travelers'] as num).toInt()
+              : 1;
 
-      final activitySchedule = acts
-          .map(
-            (act) => <String, dynamic>{
-              'startTime': act['startTime'] ?? '09:00 AM',
-              'endTime': act['endTime'] ?? '11:00 AM',
-              'title': act['title'] ?? 'Activity',
-              'description': act['description'] ?? '',
-              'kind': 'activity',
-              'matchesRequestedInterest':
-                  act['matchesRequestedInterest'] ?? true,
-              if (act['attractionId'] != null)
-                'attractionId': act['attractionId'],
-              if (act['category'] != null) 'category': act['category'],
-              if (act['location'] != null) 'location': act['location'],
-              if (act['visitDurationHours'] != null)
-                'visitDurationHours': act['visitDurationHours'],
-              if (act['travelInfo'] != null) 'travelInfo': act['travelInfo'],
-              if (act['attractionFeeStatus'] != null)
-                'attractionFeeStatus': act['attractionFeeStatus'],
-            },
-          )
-          .toList();
+      final existingBreakdown = widget.itinerary['budgetBreakdown'] is Map
+          ? Map<String, dynamic>.from(
+              widget.itinerary['budgetBreakdown'] as Map,
+            )
+          : <String, dynamic>{};
 
-      return <String, dynamic>{
-        'day': day['day'],
-        'activities': acts,
-        'schedule': [
-          ...breakfastItems,
-          ...activitySchedule,
-          ...otherMealsAndEvents,
-        ],
+      num estimatedBudget =
+          (widget.itinerary['estimatedBudget'] is num)
+              ? widget.itinerary['estimatedBudget'] as num
+              : 0;
+
+      if (existingBreakdown.isNotEmpty) {
+        final newAttractionsCost =
+            (totalAttractionsPerPerson * (travelers > 0 ? travelers : 1))
+                .round();
+        existingBreakdown['attractions'] = newAttractionsCost;
+        final recomputedTotal =
+            (existingBreakdown['accommodation'] is num
+                ? (existingBreakdown['accommodation'] as num)
+                : 0) +
+            (existingBreakdown['food'] is num
+                ? (existingBreakdown['food'] as num)
+                : 0) +
+            (existingBreakdown['transport'] is num
+                ? (existingBreakdown['transport'] as num)
+                : 0) +
+            newAttractionsCost +
+            (existingBreakdown['miscellaneous'] is num
+                ? (existingBreakdown['miscellaneous'] as num)
+                : 0);
+        existingBreakdown['total'] = recomputedTotal.round();
+        estimatedBudget = existingBreakdown['total'] as num;
+      }
+
+      final rawId = widget.itinerary['_id']?.toString().trim();
+      final hasValidId =
+          rawId != null && rawId.isNotEmpty && rawId != 'null';
+
+      final updatePayload = <String, dynamic>{
+        'title': _titleController.text.trim().isEmpty
+            ? (widget.itinerary['title']?.toString() ?? 'My Trip Itinerary')
+            : _titleController.text.trim(),
+        'summary': _summaryController.text.trim(),
+        'destination': widget.itinerary['destination'],
+        'travelType': widget.itinerary['travelType'],
+        'totalDays': updatedDays.length,
+        'days': updatedDays,
+        'estimatedBudget': estimatedBudget,
+        if (existingBreakdown.isNotEmpty) 'budgetBreakdown': existingBreakdown,
+        if (widget.itinerary['budgetAllocation'] != null)
+          'budgetAllocation': widget.itinerary['budgetAllocation'],
+        if (widget.itinerary['budgetRecommendations'] != null)
+          'budgetRecommendations': widget.itinerary['budgetRecommendations'],
+        if (widget.itinerary['restaurants'] != null)
+          'restaurants': widget.itinerary['restaurants'],
+        if (widget.itinerary['preferences'] != null)
+          'preferences': widget.itinerary['preferences'],
       };
-    }).toList();
 
-    final updatedData = <String, dynamic>{
-      ...widget.itinerary,
-      'title': _titleController.text.trim(),
-      'summary': _summaryController.text.trim(),
-      'days': updatedDays,
-    };
-
-    final result = await tripProvider.updateTrip(
-      widget.itinerary['_id'].toString(),
-      updatedData,
-      auth.token!,
-    );
-
-    if (mounted) {
-      if (result['success'] == true && result['data'] is Map) {
-        final savedTrip = Map<String, dynamic>.from(result['data'] as Map);
-        chatProvider.updateItinerary(savedTrip);
-        Navigator.pop(context, savedTrip);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("Itinerary updated successfully! ✨")),
+      final Map<String, dynamic> result;
+      if (hasValidId) {
+        result = await tripProvider.updateTrip(
+          rawId,
+          updatePayload,
+          auth.token!,
         );
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text("Update failed: ${result['message']}")),
+        result = await tripProvider.saveGeneratedTrip(
+          {...widget.itinerary, ...updatePayload},
+          auth.token!,
         );
+      }
+
+      if (!mounted) return;
+      if (result['success'] == true && result['data'] is Map) {
+        final serverTrip = Map<String, dynamic>.from(result['data'] as Map);
+        final mergedTrip = <String, dynamic>{
+          ...widget.itinerary,
+          ...serverTrip,
+          'title': updatePayload['title'],
+          'summary': updatePayload['summary'],
+          'days': updatedDays,
+          'estimatedBudget': estimatedBudget,
+          if (existingBreakdown.isNotEmpty)
+            'budgetBreakdown': existingBreakdown,
+        };
+        chatProvider.updateItinerary(mergedTrip);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text("Itinerary saved & updated successfully! ✨"),
+          ),
+        );
+        Navigator.pop(context, mergedTrip);
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              "Could not save changes: ${result['message'] ?? 'Unknown error'}",
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSaving = false;
+        });
       }
     }
   }
@@ -169,11 +284,24 @@ class _EditItineraryScreenState extends State<EditItineraryScreen> {
       appBar: AppBar(
         title: const Text("Edit Itinerary"),
         actions: [
-          IconButton(
-            tooltip: 'Save Changes',
-            icon: const Icon(Icons.check),
-            onPressed: _handleUpdate,
+          TextButton.icon(
+            onPressed: _isSaving ? null : _handleUpdate,
+            icon: _isSaving
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.check, color: Colors.indigo),
+            label: Text(
+              _isSaving ? "Saving..." : "Save",
+              style: const TextStyle(
+                color: Colors.indigo,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
           ),
+          const SizedBox(width: 8),
         ],
       ),
       body: ListView(
@@ -206,6 +334,13 @@ class _EditItineraryScreenState extends State<EditItineraryScreen> {
           ),
           const SizedBox(height: 10),
           for (int i = 0; i < _days.length; i++) _buildDayEditSection(i),
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            onPressed: _isSaving ? null : _handleUpdate,
+            icon: const Icon(Icons.save),
+            label: Text(_isSaving ? "Saving Itinerary..." : "Save Changes"),
+          ),
+          const SizedBox(height: 24),
         ],
       ),
     );
@@ -239,6 +374,8 @@ class _EditItineraryScreenState extends State<EditItineraryScreen> {
                     'title': 'New Activity',
                     'location': widget.itinerary['destination'] ?? '',
                     'description': '',
+                    'estimatedCost': 200,
+                    'attractionFeeStatus': 'priced',
                     'matchesRequestedInterest': true,
                   });
                 });
@@ -254,6 +391,8 @@ class _EditItineraryScreenState extends State<EditItineraryScreen> {
 
   Widget _buildActivityEditItem(int dayIndex, int actIndex) {
     final act = _days[dayIndex]['activities'][actIndex] as Map<String, dynamic>;
+    final initialCost =
+        (act['estimatedCost'] ?? act['estimated_cost_npr'])?.toString() ?? '';
 
     return Padding(
       key: ValueKey(act['_localId'] ?? '${dayIndex}_$actIndex'),
@@ -263,7 +402,7 @@ class _EditItineraryScreenState extends State<EditItineraryScreen> {
           Row(
             children: [
               SizedBox(
-                width: 85,
+                width: 80,
                 child: TextFormField(
                   initialValue: act['startTime']?.toString() ?? '',
                   decoration: const InputDecoration(labelText: "Start"),
@@ -272,7 +411,7 @@ class _EditItineraryScreenState extends State<EditItineraryScreen> {
               ),
               const SizedBox(width: 8),
               SizedBox(
-                width: 85,
+                width: 80,
                 child: TextFormField(
                   initialValue: act['endTime']?.toString() ?? '',
                   decoration: const InputDecoration(labelText: "End"),
@@ -283,7 +422,9 @@ class _EditItineraryScreenState extends State<EditItineraryScreen> {
               Expanded(
                 child: TextFormField(
                   initialValue: act['title']?.toString() ?? '',
-                  decoration: const InputDecoration(labelText: "Activity Title"),
+                  decoration: const InputDecoration(
+                    labelText: "Activity Title",
+                  ),
                   onChanged: (val) => act['title'] = val,
                 ),
               ),
@@ -298,10 +439,33 @@ class _EditItineraryScreenState extends State<EditItineraryScreen> {
             ],
           ),
           const SizedBox(height: 6),
-          TextFormField(
-            initialValue: act['location']?.toString() ?? '',
-            decoration: const InputDecoration(labelText: "Location"),
-            onChanged: (val) => act['location'] = val,
+          Row(
+            children: [
+              Expanded(
+                flex: 2,
+                child: TextFormField(
+                  initialValue: act['location']?.toString() ?? '',
+                  decoration: const InputDecoration(labelText: "Location"),
+                  onChanged: (val) => act['location'] = val,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                flex: 1,
+                child: TextFormField(
+                  initialValue: initialCost,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: "Cost (NPR)"),
+                  onChanged: (val) {
+                    final parsed = num.tryParse(val.trim());
+                    if (parsed != null) {
+                      act['estimatedCost'] = parsed;
+                      act['attractionFeeStatus'] = 'priced';
+                    }
+                  },
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 6),
           TextFormField(

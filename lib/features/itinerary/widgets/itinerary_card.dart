@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../presentation/edit_itinerary_screen.dart';
 import '../presentation/itinerary_screen.dart';
 import '../services/pdf_service.dart';
 
@@ -51,6 +52,19 @@ class ItineraryCard extends StatelessWidget {
                       color: Colors.indigo.shade800,
                     ),
                   ),
+                ),
+                IconButton(
+                  tooltip: 'Edit Itinerary',
+                  icon: const Icon(Icons.edit_outlined, color: Colors.indigo),
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) =>
+                            EditItineraryScreen(itinerary: data),
+                      ),
+                    );
+                  },
                 ),
                 ElevatedButton.icon(
                   onPressed: () async {

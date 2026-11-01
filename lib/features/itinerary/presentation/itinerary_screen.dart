@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../shared/widgets/app_background.dart';
 import '../../authentication/providers/auth_provider.dart';
+import '../../chat/providers/chat_provider.dart';
 import '../providers/trip_provider.dart';
 import '../services/pdf_service.dart';
 import 'edit_itinerary_screen.dart';
@@ -28,19 +29,31 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
   Future<void> _handleSave() async {
     final auth = Provider.of<AuthProvider>(context, listen: false);
     final tripProvider = Provider.of<TripProvider>(context, listen: false);
+    final chatProvider = Provider.of<ChatProvider>(context, listen: false);
 
     if (auth.token == null) return;
 
+    final payload = Map<String, dynamic>.from(_currentItinerary)
+      ..remove('aiResult')
+      ..remove('createdAt')
+      ..remove('updatedAt')
+      ..remove('__v');
+
     final result = await tripProvider.saveGeneratedTrip(
-      _currentItinerary,
+      payload,
       auth.token!,
     );
 
     if (mounted) {
-      if (result['success'] == true) {
+      if (result['success'] == true && result['data'] is Map) {
+        final saved = Map<String, dynamic>.from(result['data'] as Map);
         setState(() {
-          _currentItinerary = result['data'];
+          _currentItinerary = <String, dynamic>{
+            ..._currentItinerary,
+            ...saved,
+          };
         });
+        chatProvider.updateItinerary(_currentItinerary);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text("Trip saved to your profile! ✅")),
         );
@@ -74,7 +87,9 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final days = _currentItinerary['days'] as List<dynamic>? ?? [];
-    final bool isSaved = _currentItinerary.containsKey('_id');
+    final rawId = _currentItinerary['_id']?.toString().trim();
+    final bool isSaved =
+        rawId != null && rawId.isNotEmpty && rawId != 'null';
     final travelType =
         (_currentItinerary['travelType'] ??
                 _currentItinerary['preferences']?['travel_type'])
@@ -108,40 +123,42 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
               await PdfService.saveTripPdf(context, _currentItinerary);
             },
           ),
-          if (isSaved)
-            IconButton(
-              tooltip: 'Edit Itinerary',
-              icon: const Icon(Icons.edit),
-              onPressed: () async {
-                final updated = await Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) =>
-                        EditItineraryScreen(itinerary: _currentItinerary),
-                  ),
-                );
-                if (updated != null && mounted) {
-                  setState(() {
-                    _currentItinerary = Map<String, dynamic>.from(
-                      updated as Map,
-                    );
-                  });
-                }
-              },
-            )
-          else
-            TextButton.icon(
-              onPressed: _handleSave,
-              icon: const Icon(Icons.save, color: Colors.indigo),
-              label: const Text(
-                "Save",
-                style: TextStyle(
-                  color: Colors.indigo,
-                  fontWeight: FontWeight.bold,
+          IconButton(
+            tooltip: 'Edit Itinerary',
+            icon: const Icon(Icons.edit, color: Colors.indigo),
+            onPressed: () async {
+              final updated = await Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) =>
+                      EditItineraryScreen(itinerary: _currentItinerary),
                 ),
+              );
+              if (updated != null && mounted) {
+                setState(() {
+                  _currentItinerary = Map<String, dynamic>.from(
+                    updated as Map,
+                  );
+                });
+              }
+            },
+          ),
+          TextButton.icon(
+            onPressed: _handleSave,
+            icon: Icon(
+              isSaved ? Icons.bookmark_added : Icons.save,
+              color: Colors.indigo,
+              size: 18,
+            ),
+            label: Text(
+              isSaved ? "Save" : "Save",
+              style: const TextStyle(
+                color: Colors.indigo,
+                fontWeight: FontWeight.bold,
               ),
             ),
-          const SizedBox(width: 10),
+          ),
+          const SizedBox(width: 6),
         ],
       ),
       extendBodyBehindAppBar: true,

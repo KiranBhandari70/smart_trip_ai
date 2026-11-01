@@ -25,9 +25,18 @@ class AuthProvider extends ChangeNotifier {
   Future<void> _loadInitialState() async {
     _token = await StorageService.getToken();
     _user = await StorageService.getUser();
-    String? email = _user?['email']?.toString() ?? await StorageService.getLastUserEmail();
-    if (email != null) {
+    String? email =
+        _user?['email']?.toString() ?? await StorageService.getLastUserEmail();
+    if (email != null && email.trim().isNotEmpty) {
+      await StorageService.saveLastUserEmail(email);
       _biometricEnabled = await StorageService.isBiometricEnabled(email);
+      if (_biometricEnabled && _token != null) {
+        await StorageService.saveBiometricSession(
+          email,
+          token: _token!,
+          user: _user,
+        );
+      }
     }
     notifyListeners();
 
@@ -37,6 +46,14 @@ class AuthProvider extends ChangeNotifier {
         if (response['success'] == true && response['data'] is Map) {
           _user = Map<String, dynamic>.from(response['data'] as Map);
           await StorageService.saveUser(_user!);
+          final refreshedEmail = _user?['email']?.toString();
+          if (refreshedEmail != null && _biometricEnabled) {
+            await StorageService.saveBiometricSession(
+              refreshedEmail,
+              token: _token!,
+              user: _user,
+            );
+          }
           notifyListeners();
         }
       } catch (_) {}
@@ -48,7 +65,11 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final response = await ApiService.login(email: email, password: password);
+      final normalizedEmail = email.trim().toLowerCase();
+      final response = await ApiService.login(
+        email: normalizedEmail,
+        password: password,
+      );
 
       if (response['success'] == true && response['data'] is Map) {
         final data = response['data'] as Map;
@@ -59,16 +80,24 @@ class AuthProvider extends ChangeNotifier {
         _token = data['token']?.toString();
         _plainPassword = password;
 
+        final effectiveEmail =
+            _user?['email']?.toString().trim().toLowerCase() ?? normalizedEmail;
+
         if (_token != null) {
           await StorageService.saveToken(_token!);
-          await StorageService.saveLastUserEmail(email);
+          await StorageService.saveLastUserEmail(effectiveEmail);
+          // Always store secure credentials for this account so enabling
+          // Biometric Login later in Profile works without re-logging in
+          await StorageService.saveSecurePassword(effectiveEmail, password);
+          await StorageService.saveBiometricSession(
+            effectiveEmail,
+            token: _token!,
+            user: _user,
+          );
 
-          bool biometricEnabled = await StorageService.isBiometricEnabled(email);
-          if (biometricEnabled) {
-            await StorageService.saveSecurePassword(email, password);
-          }
-
-          _biometricEnabled = biometricEnabled;
+          _biometricEnabled = await StorageService.isBiometricEnabled(
+            effectiveEmail,
+          );
         }
       }
 
@@ -82,25 +111,84 @@ class AuthProvider extends ChangeNotifier {
   Future<Map<String, dynamic>> loginWithBiometrics() async {
     String? email = await StorageService.getLastUserEmail();
     if (email == null || email.isEmpty) {
-      return {"success": false, "message": "Please log in with your email first"};
+      return {
+        "success": false,
+        "message": "Please log in with your email first",
+      };
     }
 
+    // 1. Try stored password first for a fresh token
     String? password = await StorageService.getSecurePassword(email);
-    if (password == null || password.isEmpty) {
-      return {"success": false, "message": "Biometrics not set up for this account"};
+    if (password != null && password.isNotEmpty) {
+      return await login(email, password);
     }
 
-    return await login(email, password);
+    // 2. Fallback to stored biometric session token (e.g., when biometrics was
+    // enabled in Profile during an already-active session or Google sign-in)
+    final savedToken = await StorageService.getBiometricToken(email);
+    if (savedToken != null && savedToken.isNotEmpty) {
+      _isLoading = true;
+      notifyListeners();
+      try {
+        final meResponse = await ApiService.getMe(savedToken);
+        if (meResponse['success'] == true && meResponse['data'] is Map) {
+          _user = Map<String, dynamic>.from(meResponse['data'] as Map);
+        } else {
+          _user = await StorageService.getBiometricUser(email);
+        }
+        if (_user != null) {
+          _token = savedToken;
+          await StorageService.saveToken(savedToken);
+          await StorageService.saveUser(_user!);
+          await StorageService.saveLastUserEmail(email);
+          _biometricEnabled = true;
+          return {"success": true, "data": _user};
+        }
+      } catch (_) {
+        final cachedUser = await StorageService.getBiometricUser(email);
+        if (cachedUser != null) {
+          _token = savedToken;
+          _user = cachedUser;
+          await StorageService.saveToken(savedToken);
+          await StorageService.saveUser(_user!);
+          _biometricEnabled = true;
+          return {"success": true, "data": _user};
+        }
+      } finally {
+        _isLoading = false;
+        notifyListeners();
+      }
+    }
+
+    return {
+      "success": false,
+      "message": "Biometrics not set up for this account",
+    };
   }
 
   Future<void> toggleBiometric(bool enabled) async {
-    String? email = _user?['email']?.toString() ?? await StorageService.getLastUserEmail();
-    if (email != null) {
-      await StorageService.setBiometricEnabled(email, enabled);
+    String? email =
+        _user?['email']?.toString() ?? await StorageService.getLastUserEmail();
+    if (email != null && email.trim().isNotEmpty) {
+      final normalizedEmail = email.trim().toLowerCase();
+      await StorageService.saveLastUserEmail(normalizedEmail);
+      await StorageService.setBiometricEnabled(normalizedEmail, enabled);
       _biometricEnabled = enabled;
 
-      if (enabled && _plainPassword != null) {
-        await StorageService.saveSecurePassword(email, _plainPassword!);
+      if (enabled) {
+        if (_plainPassword != null && _plainPassword!.isNotEmpty) {
+          await StorageService.saveSecurePassword(
+            normalizedEmail,
+            _plainPassword!,
+          );
+        }
+        if (_token != null && _token!.isNotEmpty) {
+          await StorageService.saveBiometricSession(
+            normalizedEmail,
+            token: _token!,
+            user: _user,
+          );
+        }
       }
       notifyListeners();
     }
@@ -126,9 +214,10 @@ class AuthProvider extends ChangeNotifier {
     _isLoading = true;
     notifyListeners();
     try {
+      final normalizedEmail = email.trim().toLowerCase();
       final response = await ApiService.verifyAndRegister(
         name: name,
-        email: email,
+        email: normalizedEmail,
         password: password,
         otp: otp,
       );
@@ -143,10 +232,19 @@ class AuthProvider extends ChangeNotifier {
           await StorageService.saveUser(_user!);
         }
         _token = data['token']?.toString();
+        _plainPassword = password;
         if (_token != null) {
           await StorageService.saveToken(_token!);
-          await StorageService.saveLastUserEmail(email);
-          _biometricEnabled = await StorageService.isBiometricEnabled(email);
+          await StorageService.saveLastUserEmail(normalizedEmail);
+          await StorageService.saveSecurePassword(normalizedEmail, password);
+          await StorageService.saveBiometricSession(
+            normalizedEmail,
+            token: _token!,
+            user: _user,
+          );
+          _biometricEnabled = await StorageService.isBiometricEnabled(
+            normalizedEmail,
+          );
         }
       }
 
@@ -165,9 +263,10 @@ class AuthProvider extends ChangeNotifier {
     _isLoading = true;
     notifyListeners();
     try {
+      final normalizedEmail = email.trim().toLowerCase();
       final response = await ApiService.googleLogin(
         name: name,
-        email: email,
+        email: normalizedEmail,
         googleId: googleId,
       );
 
@@ -180,8 +279,15 @@ class AuthProvider extends ChangeNotifier {
         _token = data['token']?.toString();
         if (_token != null) {
           await StorageService.saveToken(_token!);
-          await StorageService.saveLastUserEmail(email);
-          _biometricEnabled = await StorageService.isBiometricEnabled(email);
+          await StorageService.saveLastUserEmail(normalizedEmail);
+          await StorageService.saveBiometricSession(
+            normalizedEmail,
+            token: _token!,
+            user: _user,
+          );
+          _biometricEnabled = await StorageService.isBiometricEnabled(
+            normalizedEmail,
+          );
         }
       }
 
@@ -222,11 +328,103 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  Future<Map<String, dynamic>> updateProfile(
+    Map<String, dynamic> updates,
+  ) async {
+    if (_token == null) {
+      return {"success": false, "message": "Not authenticated"};
+    }
+    _isLoading = true;
+    notifyListeners();
+    try {
+      final response = await ApiService.updateProfile(
+        token: _token!,
+        data: updates,
+      );
+      if (response['success'] == true && response['data'] is Map) {
+        _user = <String, dynamic>{
+          ...?_user,
+          ...Map<String, dynamic>.from(response['data'] as Map),
+        };
+        await StorageService.saveUser(_user!);
+      } else {
+        // Persist locally as fallback so UI remains responsive
+        _user = <String, dynamic>{...?_user, ...updates};
+        await StorageService.saveUser(_user!);
+      }
+      final email = _user?['email']?.toString();
+      if (email != null && _biometricEnabled && _token != null) {
+        await StorageService.saveBiometricSession(
+          email,
+          token: _token!,
+          user: _user,
+        );
+      }
+      return response;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<Map<String, dynamic>> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    if (_token == null) {
+      return {"success": false, "message": "Not authenticated"};
+    }
+    _isLoading = true;
+    notifyListeners();
+    try {
+      final response = await ApiService.changePassword(
+        token: _token!,
+        currentPassword: currentPassword,
+        newPassword: newPassword,
+      );
+      if (response['success'] == true) {
+        _plainPassword = newPassword;
+        final email = _user?['email']?.toString();
+        if (email != null) {
+          await StorageService.saveSecurePassword(email, newPassword);
+        }
+      }
+      return response;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<Map<String, dynamic>> deactivateAccount() async {
+    if (_token == null) {
+      return {"success": false, "message": "Not authenticated"};
+    }
+    _isLoading = true;
+    notifyListeners();
+    try {
+      final response = await ApiService.deactivateAccount(token: _token!);
+      if (response['success'] == true) {
+        await logout();
+      }
+      return response;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
   Future<void> logout() async {
+    final lastEmail =
+        _user?['email']?.toString() ?? await StorageService.getLastUserEmail();
     _user = null;
     _token = null;
     _plainPassword = null;
     await StorageService.clearToken();
+    if (lastEmail != null && lastEmail.trim().isNotEmpty) {
+      await StorageService.saveLastUserEmail(lastEmail);
+      _biometricEnabled = await StorageService.isBiometricEnabled(lastEmail);
+    }
     notifyListeners();
   }
 }

@@ -70,7 +70,7 @@ const tripSchema = new mongoose.Schema({
   aiResult: mongoose.Schema.Types.Mixed,
   status: {
     type: String,
-    enum: ['draft', 'saved', 'completed'],
+    enum: ['upcoming', 'draft', 'saved', 'completed', 'archived'],
     default: 'saved'
   }
 }, { timestamps: true });

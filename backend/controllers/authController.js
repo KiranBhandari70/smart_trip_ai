@@ -5,7 +5,10 @@ import {
   verifyOTPAndRegister,
   sendPasswordResetOTP,
   resetPasswordWithOTP,
-  googleLogin as googleLoginService
+  googleLogin as googleLoginService,
+  updateUserProfile,
+  changeUserPassword,
+  deactivateUserAccount,
 } from '../services/authService.js';
 
 export const googleLogin = async (req, res, next) => {
@@ -13,7 +16,9 @@ export const googleLogin = async (req, res, next) => {
     const data = await googleLoginService(req.body);
     res.status(200).json({
       success: true,
-      message: 'Google login successful',
+      message: data.reactivated
+        ? 'Welcome back! Your account has been reactivated.'
+        : 'Google login successful',
       data,
     });
   } catch (error) {
@@ -94,7 +99,9 @@ export const login = async (req, res, next) => {
 
     res.status(200).json({
       success: true,
-      message: 'Login successful',
+      message: data.reactivated
+        ? 'Welcome back! Your deactivated account has been restored.'
+        : 'Login successful',
       data,
     });
   } catch (error) {
@@ -106,10 +113,48 @@ export const login = async (req, res, next) => {
   }
 };
 
-
 export const getMe = async (req, res) => {
   res.status(200).json({
     success: true,
     data: req.user,
   });
+};
+
+export const updateProfile = async (req, res, next) => {
+  try {
+    const updatedUser = await updateUserProfile(req.user._id || req.user.id, req.body);
+    res.status(200).json({
+      success: true,
+      message: 'Profile updated successfully',
+      data: updatedUser,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const changePassword = async (req, res, next) => {
+  try {
+    await changeUserPassword(req.user._id || req.user.id, req.body);
+    res.status(200).json({
+      success: true,
+      message: 'Password updated successfully',
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const deactivateAccount = async (req, res, next) => {
+  try {
+    const result = await deactivateUserAccount(req.user._id || req.user.id);
+    res.status(200).json({
+      success: true,
+      message:
+        'Your account has been deactivated for 15 days. Log in within 15 days to restore it, or it will be permanently deleted automatically.',
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
 };

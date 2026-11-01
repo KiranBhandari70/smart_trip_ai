@@ -143,6 +143,74 @@ class ApiService {
     return await get(endpoint: ApiConstants.me, token: token);
   }
 
+  // Update authenticated user profile (name, phone, bio, profilePicture, travelPreferences, wishlist, savedPlaces)
+  static Future<Map<String, dynamic>> updateProfile({
+    required String token,
+    required Map<String, dynamic> data,
+  }) async {
+    try {
+      final response = await http
+          .put(
+            Uri.parse("${ApiConstants.baseUrl}/auth/profile"),
+            headers: {
+              "Content-Type": "application/json",
+              "Authorization": "Bearer $token",
+            },
+            body: jsonEncode(data),
+          )
+          .timeout(const Duration(seconds: 30));
+      return _decodeResponse(response);
+    } catch (e) {
+      return {"success": false, "message": "Profile update failed: $e"};
+    }
+  }
+
+  // Change password
+  static Future<Map<String, dynamic>> changePassword({
+    required String token,
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    try {
+      final response = await http
+          .put(
+            Uri.parse("${ApiConstants.baseUrl}/auth/change-password"),
+            headers: {
+              "Content-Type": "application/json",
+              "Authorization": "Bearer $token",
+            },
+            body: jsonEncode({
+              "currentPassword": currentPassword,
+              "newPassword": newPassword,
+            }),
+          )
+          .timeout(const Duration(seconds: 30));
+      return _decodeResponse(response);
+    } catch (e) {
+      return {"success": false, "message": "Password update failed: $e"};
+    }
+  }
+
+  // Deactivate account (15-day grace period before automatic deletion)
+  static Future<Map<String, dynamic>> deactivateAccount({
+    required String token,
+  }) async {
+    try {
+      final response = await http
+          .post(
+            Uri.parse("${ApiConstants.baseUrl}/auth/deactivate-account"),
+            headers: {
+              "Content-Type": "application/json",
+              "Authorization": "Bearer $token",
+            },
+          )
+          .timeout(const Duration(seconds: 30));
+      return _decodeResponse(response);
+    } catch (e) {
+      return {"success": false, "message": "Account deactivation failed: $e"};
+    }
+  }
+
   // Generic GET
   static Future<Map<String, dynamic>> get({
     required String endpoint,

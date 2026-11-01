@@ -125,11 +125,21 @@ export const handleChatMessage = async (req, res, next) => {
 };
 
 /**
- * Fetch all past chat sessions for history list
+ * Fetch all past chat sessions for history list (only sessions with traveler + AI messages)
  */
 export const getAllConversations = async (req, res, next) => {
   try {
-    const chats = await Conversation.find({ userId: req.user.id })
+    const userId = req.user.id;
+    // Remove any legacy empty sessions that have no traveler messages
+    await Conversation.deleteMany({
+      userId,
+      'messages.sender': { $ne: 'user' },
+    });
+
+    const chats = await Conversation.find({
+      userId,
+      'messages.sender': 'user',
+    })
       .select('title status createdAt')
       .sort('-updatedAt');
 
@@ -162,21 +172,32 @@ export const getConversationHistory = async (req, res, next) => {
 };
 
 /**
- * Reset/Start a completely new chat session
+ * Reset/Start a completely new chat session without saving an empty chat to DB
  */
 export const resetChat = async (req, res, next) => {
   try {
     const userId = req.user.id;
-    await Conversation.updateMany({ userId, status: 'collecting' }, { status: 'completed' });
-
-    const newConv = await Conversation.create({
+    // Delete any unstarted collecting sessions that have no traveler message
+    await Conversation.deleteMany({
       userId,
-      status: 'collecting',
-      title: 'New Trip Planning',
-      messages: [{ sender: 'ai', text: "👋 Ready for a new adventure! Where are we going this time?" }]
+      'messages.sender': { $ne: 'user' },
     });
+    // Mark any active sessions that DO have traveler messages as completed
+    await Conversation.updateMany(
+      { userId, status: 'collecting', 'messages.sender': 'user' },
+      { status: 'completed' },
+    );
 
-    res.json({ success: true, conversationId: newConv._id, messages: newConv.messages });
+    res.json({
+      success: true,
+      conversationId: null,
+      messages: [
+        {
+          sender: 'ai',
+          text: '👋 Ready for a new adventure! Where are we going this time?',
+        },
+      ],
+    });
   } catch (error) {
     next(error);
   }

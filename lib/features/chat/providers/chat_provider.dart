@@ -211,7 +211,7 @@ class ChatProvider extends ChangeNotifier {
       if (data['success'] == true) {
         _messages.clear();
         _currentItinerary = null;
-        _activeConversationId = data['conversationId'];
+        _activeConversationId = data['conversationId']?.toString();
         if (data['messages'] is List) {
           for (var m in data['messages']) {
             _messages.add(MessageModel.fromJson(m));

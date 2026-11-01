@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../core/constants/asset_paths.dart';
 import '../../shared/components/app_drawer.dart';
 import '../authentication/providers/auth_provider.dart';
 import '../chat/models/message_model.dart';
@@ -7,6 +8,7 @@ import '../chat/providers/chat_provider.dart';
 import '../itinerary/widgets/itinerary_card.dart';
 import '../itinerary/presentation/generate_trip_screen.dart';
 import '../profile/presentation/profile_screen.dart';
+import '../profile/widgets/profile_header.dart';
 
 class HomeDashboard extends StatefulWidget {
   const HomeDashboard({super.key});
@@ -149,10 +151,9 @@ class _HomeDashboardState extends State<HomeDashboard> {
               context,
               MaterialPageRoute(builder: (_) => const ProfileScreen()),
             ),
-            child: CircleAvatar(
-              radius: 20,
-              backgroundColor: Colors.indigo.shade50,
-              child: const Icon(Icons.person, size: 20, color: Colors.indigo),
+            child: ProfileHeader.buildUserAvatar(
+              user: context.watch<AuthProvider>().user,
+              size: 40,
             ),
           ),
         ],
@@ -292,9 +293,27 @@ class _HomeDashboardState extends State<HomeDashboard> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (!isUser)
-                const CircleAvatar(
-                  radius: 14,
-                  child: Icon(Icons.smart_toy, size: 16),
+                Container(
+                  width: 30,
+                  height: 30,
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    shape: BoxShape.circle,
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.indigo.withValues(alpha: 0.12),
+                        blurRadius: 4,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: ClipOval(
+                    child: Image.asset(
+                      AssetPaths.logo,
+                      fit: BoxFit.contain,
+                    ),
+                  ),
                 ),
               const SizedBox(width: 8),
               Flexible(
@@ -316,9 +335,9 @@ class _HomeDashboardState extends State<HomeDashboard> {
               ),
               const SizedBox(width: 8),
               if (isUser)
-                const CircleAvatar(
-                  radius: 14,
-                  child: Icon(Icons.person, size: 16),
+                ProfileHeader.buildUserAvatar(
+                  user: context.watch<AuthProvider>().user,
+                  size: 28,
                 ),
             ],
           ),

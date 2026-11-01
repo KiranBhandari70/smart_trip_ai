@@ -24,12 +24,65 @@ const userSchema = new mongoose.Schema(
       type: String,
       required: [true, 'Password is required'],
       minlength: [8, 'Password must be at least 8 characters long'],
-      select: false, // Hide password by default
+      select: false,
     },
 
     isVerified: {
       type: Boolean,
       default: false,
+    },
+
+    profilePicture: {
+      type: String,
+      default: '',
+    },
+
+    phone: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+
+    bio: {
+      type: String,
+      default: '',
+      trim: true,
+      maxlength: [300, 'Bio cannot exceed 300 characters'],
+    },
+
+    travelPreferences: {
+      budget: { type: Number, default: 30000 },
+      interests: { type: [String], default: ['nature', 'culture'] },
+      accommodationPreference: { type: String, default: 'Mid-range Hotel' },
+      foodPreference: { type: String, default: 'Authentic Local & Nepali Thali' },
+      defaultTravelers: { type: Number, default: 2 },
+      travelType: { type: String, default: 'solo' },
+    },
+
+    wishlist: {
+      type: [mongoose.Schema.Types.Mixed],
+      default: [],
+    },
+
+    savedPlaces: {
+      type: [mongoose.Schema.Types.Mixed],
+      default: [],
+    },
+
+    accountStatus: {
+      type: String,
+      enum: ['active', 'deactivated'],
+      default: 'active',
+    },
+
+    deactivatedAt: {
+      type: Date,
+      default: null,
+    },
+
+    deletionScheduledFor: {
+      type: Date,
+      default: null,
     },
   },
   {
@@ -37,7 +90,6 @@ const userSchema = new mongoose.Schema(
   }
 );
 
-// Hash password before saving
 userSchema.pre('save', async function () {
   if (!this.isModified('password')) return;
 
@@ -45,12 +97,10 @@ userSchema.pre('save', async function () {
   this.password = await bcrypt.hash(this.password, salt);
 });
 
-
-// Compare entered password with hashed password
 userSchema.methods.comparePassword = async function (enteredPassword) {
   return await bcrypt.compare(enteredPassword, this.password);
 };
 
-const User = mongoose.models.User || mongoose.model("User", userSchema);
+const User = mongoose.models.User || mongoose.model('User', userSchema);
 
 export default User;

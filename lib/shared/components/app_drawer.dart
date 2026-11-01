@@ -3,7 +3,6 @@ import 'package:provider/provider.dart';
 import 'package:smart_trip_ai/shared/widgets/app_logo.dart';
 import 'package:smart_trip_ai/features/history/trip_history_screen.dart';
 import 'package:smart_trip_ai/features/saved_trips/saved_trips_screen.dart';
-import 'package:smart_trip_ai/features/settings/settings_screen.dart';
 import 'package:smart_trip_ai/features/profile/presentation/profile_screen.dart';
 import 'package:smart_trip_ai/features/authentication/presentation/login_screen.dart';
 import '../../features/authentication/providers/auth_provider.dart';
@@ -111,22 +110,6 @@ class AppDrawer extends StatelessWidget {
             ),
             const Spacer(),
             const Divider(),
-            ListTile(
-              leading: const Icon(
-                Icons.settings_outlined,
-                color: Colors.indigo,
-              ),
-              title: const Text("Settings"),
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => const SettingsScreen(),
-                  ),
-                );
-              },
-            ),
             ListTile(
               leading: const Icon(Icons.logout, color: Colors.redAccent),
               title: const Text(

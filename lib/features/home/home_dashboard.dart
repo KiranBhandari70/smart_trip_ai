@@ -278,73 +278,67 @@ class _HomeDashboardState extends State<HomeDashboard> {
     final chatProvider = Provider.of<ChatProvider>(context, listen: false);
     final itineraryToShow =
         message.itinerary ?? (isLast ? chatProvider.currentItinerary : null);
+    final hasItineraryUi = !isUser && itineraryToShow != null;
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
-      child: Column(
-        crossAxisAlignment: isUser
-            ? CrossAxisAlignment.end
-            : CrossAxisAlignment.start,
+      child: Row(
+        mainAxisAlignment: isUser
+            ? MainAxisAlignment.end
+            : MainAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: isUser
-                ? MainAxisAlignment.end
-                : MainAxisAlignment.start,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (!isUser)
-                Container(
-                  width: 30,
-                  height: 30,
-                  padding: const EdgeInsets.all(3),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.indigo.withValues(alpha: 0.12),
-                        blurRadius: 4,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
+          if (!isUser)
+            Container(
+              width: 30,
+              height: 30,
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.indigo.withValues(alpha: 0.12),
+                    blurRadius: 4,
+                    offset: const Offset(0, 2),
                   ),
-                  child: ClipOval(
-                    child: Image.asset(
-                      AssetPaths.logo,
-                      fit: BoxFit.contain,
-                    ),
-                  ),
+                ],
+              ),
+              child: ClipOval(
+                child: Image.asset(
+                  AssetPaths.logo,
+                  fit: BoxFit.contain,
                 ),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: isUser
-                        ? Colors.indigo
-                        : Colors.white.withValues(alpha: 0.8),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Text(
-                    message.text,
-                    style: TextStyle(
-                      color: isUser ? Colors.white : Colors.black87,
-                    ),
+              ),
+            ),
+          const SizedBox(width: 8),
+          if (hasItineraryUi)
+            Expanded(
+              child: ItineraryCard(data: itineraryToShow),
+            )
+          else
+            Flexible(
+              child: Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: isUser
+                      ? Colors.indigo
+                      : Colors.white.withValues(alpha: 0.8),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Text(
+                  message.text,
+                  style: TextStyle(
+                    color: isUser ? Colors.white : Colors.black87,
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
-              if (isUser)
-                ProfileHeader.buildUserAvatar(
-                  user: context.watch<AuthProvider>().user,
-                  size: 28,
-                ),
-            ],
-          ),
-          if (!isUser && itineraryToShow != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 12, left: 36),
-              child: ItineraryCard(data: itineraryToShow),
+            ),
+          const SizedBox(width: 8),
+          if (isUser)
+            ProfileHeader.buildUserAvatar(
+              user: context.watch<AuthProvider>().user,
+              size: 28,
             ),
         ],
       ),

@@ -221,12 +221,6 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
                         "Budget",
                         _formatNpr(_currentItinerary['estimatedBudget']),
                       ),
-                      if (_currentItinerary['budgetBreakdown'] != null) ...[
-                        const Divider(height: 20),
-                        _buildDetailedBudget(
-                          _object(_currentItinerary['budgetBreakdown']),
-                        ),
-                      ],
                       if (_currentItinerary['budgetAllocation'] is Map) ...[
                         const Divider(height: 20),
                         const Align(
@@ -244,6 +238,11 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
                           Map<String, dynamic>.from(
                             _currentItinerary['budgetAllocation'] as Map,
                           ),
+                        ),
+                      ] else if (_currentItinerary['budgetBreakdown'] != null) ...[
+                        const Divider(height: 20),
+                        _buildDetailedBudget(
+                          _object(_currentItinerary['budgetBreakdown']),
                         ),
                       ],
                       if (_unpricedAttractionIds().isNotEmpty) ...[

@@ -43,7 +43,21 @@ export const buildCatalogFallbackAnswer = (question, catalog, preferences = {}) 
   const districts = catalog.districts ?? [];
   const destinations = catalog.destinations ?? [];
   const attractions = catalog.attractions ?? [];
+  const foods = catalog.food ?? [];
   const terms = tokenize(question);
+
+  if (/\b(food|foods|dish|dishes|eat|meal|cuisine|thakali|momo|sekuwa|newari)\b/.test(query) && foods.length) {
+    const matchedFoods = foods.filter((item) =>
+      nameIsInQuery(query, item.destination_name) || nameIsInQuery(query, item.food_name)
+    );
+    const list = (matchedFoods.length ? matchedFoods : foods).slice(0, 6);
+    if (list.length) {
+      return `Local food specialties in the dataset:\n` + list.map((item) =>
+        `• ${item.food_name} (${item.destination_name || "Local"} — ${item.food_type || item.meal_type || "Specialty"}): ${item.description || ""}`
+      ).join("\n");
+    }
+  }
+
   const matchedAttractions = attractions.filter((item) => nameIsInQuery(query, item.attraction_name));
   if (matchedAttractions.length) {
     return matchedAttractions.slice(0, 5).map((item) =>
@@ -110,50 +124,4 @@ export const buildCatalogFallbackAnswer = (question, catalog, preferences = {}) 
   }
 
   return `The trained catalog contains ${districts.length} districts, ${destinations.length} destinations, and ${attractions.length} attractions. Supported districts include ${districts.map((item) => item.district_name).join(", ")}. I don’t see that specific detail in the catalog.`;
-};
-
-/** Search the complete catalog, then send a compact evidence set to the LLM. */
-export const buildRelevantCatalogContext = (question, catalog, preferences = {}) => {
-  const query = normalize(`${question} ${preferences.destination ?? ""}`);
-  const terms = tokenize(question);
-  const districts = catalog.districts ?? [];
-  const destinations = catalog.destinations ?? [];
-  const attractions = catalog.attractions ?? [];
-  const matchedDistricts = districts.filter((item) => nameIsInQuery(query, item.district_name));
-  const matchedDestinations = destinations.filter((item) => nameIsInQuery(query, item.destination_name));
-  const broadDestinations = /\b(all|every|available|supported|trained|list|dataset|data)\b/.test(query) && /\bdestinations?\b/.test(query);
-
-  let selectedDestinations = broadDestinations
-    ? destinations
-    : matchedDestinations.length
-      ? matchedDestinations
-      : matchedDistricts.length
-        ? destinations.filter((item) => matchedDistricts.some((district) => normalize(item.district_name) === normalize(district.district_name)))
-        : destinations.map((item, index) => ({ item, index, score: score(`${item.destination_name} ${item.destination_type} ${item.description} ${item.district_name}`, terms) }))
-          .sort((a, b) => b.score - a.score || a.index - b.index).filter((item) => item.score > 0).slice(0, 10).map(({ item }) => item);
-  selectedDestinations = selectedDestinations.slice(0, broadDestinations ? 71 : 16);
-
-  let selectedAttractions = attractions.filter((item) => nameIsInQuery(query, item.attraction_name));
-  if (!selectedAttractions.length && matchedDestinations.length) {
-    selectedAttractions = attractions.filter((item) => matchedDestinations.some((destination) => normalize(item.destination_name) === normalize(destination.destination_name)));
-  }
-  if (!selectedAttractions.length && matchedDistricts.length) {
-    selectedAttractions = attractions.filter((item) => matchedDistricts.some((district) => normalize(item.district_name) === normalize(district.district_name)));
-  }
-  if (!selectedAttractions.length) {
-    selectedAttractions = attractions.map((item, index) => ({ item, index, score: score(attractionText(item), terms) }))
-      .sort((a, b) => b.score - a.score || a.index - b.index).filter((item) => item.score > 0).slice(0, 14).map(({ item }) => item);
-  } else {
-    selectedAttractions = selectedAttractions
-      .map((item, index) => ({ item, index, score: score(attractionText(item), terms) }))
-      .sort((a, b) => b.score - a.score || a.index - b.index).slice(0, 14).map(({ item }) => item);
-  }
-
-  const matchedAttractions = attractions.filter((item) => nameIsInQuery(query, item.attraction_name));
-  return {
-    catalogTotals: { districts: districts.length, destinations: destinations.length, attractions: attractions.length },
-    districts: (matchedDistricts.length ? matchedDistricts : districts).map(({ district_name, province, description }) => ({ district_name, province, description })),
-    destinations: selectedDestinations,
-    attractions: matchedAttractions.length ? matchedAttractions.slice(0, 8) : selectedAttractions,
-  };
 };

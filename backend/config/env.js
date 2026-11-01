@@ -3,19 +3,18 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 export const config = {
-  port: process.env.PORT,
+  port: process.env.PORT || 5000,
   mongodbUri: process.env.MONGODB_URI,
   jwtSecret: process.env.JWT_SECRET,
-  jwtExpiresIn: process.env.JWT_EXPIRES_IN,
+  jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
   nodeEnv: process.env.NODE_ENV,
   corsOrigin: process.env.CORS_ORIGIN,
 
   emailHost: process.env.EMAIL_HOST,
-  emailPort: process.env.EMAIL_PORT,
+  emailPort: process.env.EMAIL_PORT ? String(process.env.EMAIL_PORT).replace(/,+$/, '').trim() : undefined,
   emailUser: process.env.EMAIL_USER,
   emailPassword: process.env.EMAIL_PASSWORD,
 
-  openWeatherApiKey: process.env.OPENWEATHER_API_KEY,
   geminiApiKey: process.env.GEMINI_API_KEY,
   groqApiKey: process.env.GROQ_API_KEY,
   groqModel: process.env.GROQ_MODEL || "openai/gpt-oss-20b",

@@ -3,23 +3,26 @@ import OTP from '../models/otpModel.js';
 import generateToken from '../utils/generateToken.js';
 import sendEmail from '../utils/sendEmail.js';
 
+const createHttpError = (message, statusCode = 400) => {
+  const error = new Error(message);
+  error.statusCode = statusCode;
+  return error;
+};
+
 export const sendRegistrationOTP = async ({ name, email }) => {
   const existingUser = await User.findOne({ email });
   if (existingUser) {
-    throw new Error('Email already exists');
+    throw createHttpError('Email already exists', 400);
   }
 
-  // Generate 6-digit OTP
   const otp = Math.floor(100000 + Math.random() * 900000).toString();
 
-  // Save to DB
   await OTP.findOneAndUpdate(
     { email },
     { otp, createdAt: Date.now() },
     { upsert: true, new: true }
   );
 
-  // Send Email
   try {
     await sendEmail({
       email,
@@ -29,14 +32,14 @@ export const sendRegistrationOTP = async ({ name, email }) => {
     });
   } catch (error) {
     console.error('Email Error:', error);
-    throw new Error('Failed to send verification email');
+    throw createHttpError('Failed to send verification email', 502);
   }
 };
 
 export const sendPasswordResetOTP = async ({ email }) => {
   const user = await User.findOne({ email });
   if (!user) {
-    throw new Error('No user found with this email');
+    throw createHttpError('No user found with this email', 404);
   }
 
   const otp = Math.floor(100000 + Math.random() * 900000).toString();
@@ -56,7 +59,7 @@ export const sendPasswordResetOTP = async ({ email }) => {
     });
   } catch (error) {
     console.error('Email Error:', error);
-    throw new Error('Failed to send reset email');
+    throw createHttpError('Failed to send reset email', 502);
   }
 };
 
@@ -64,12 +67,12 @@ export const resetPasswordWithOTP = async ({ email, otp, password }) => {
   const otpRecord = await OTP.findOne({ email, otp });
 
   if (!otpRecord) {
-    throw new Error('Invalid or expired OTP');
+    throw createHttpError('Invalid or expired OTP', 400);
   }
 
   const user = await User.findOne({ email });
   if (!user) {
-    throw new Error('User not found');
+    throw createHttpError('User not found', 404);
   }
 
   user.password = password;
@@ -82,7 +85,7 @@ export const verifyOTPAndRegister = async ({ name, email, password, otp }) => {
   const otpRecord = await OTP.findOne({ email, otp });
 
   if (!otpRecord) {
-    throw new Error('Invalid or expired OTP');
+    throw createHttpError('Invalid or expired OTP', 400);
   }
 
   const user = await User.create({
@@ -92,23 +95,25 @@ export const verifyOTPAndRegister = async ({ name, email, password, otp }) => {
     isVerified: true,
   });
 
-  // Remove OTP record after successful registration
   await OTP.deleteOne({ _id: otpRecord._id });
 
+  const token = generateToken(user._id);
+
   return {
-    id: user._id,
-    name: user.name,
-    email: user.email,
+    token,
+    user: {
+      id: user._id,
+      name: user.name,
+      email: user.email,
+    },
   };
 };
 
 export const register = async ({ name, email, password }) => {
-// ... existing register code kept for backward compatibility or direct use if needed
-
   const existingUser = await User.findOne({ email });
 
   if (existingUser) {
-    throw new Error('Email already exists');
+    throw createHttpError('Email already exists', 400);
   }
 
   const user = await User.create({
@@ -117,22 +122,29 @@ export const register = async ({ name, email, password }) => {
     password,
   });
 
+  const token = generateToken(user._id);
+
   return {
-    id: user._id,
-    name: user.name,
-    email: user.email,
+    token,
+    user: {
+      id: user._id,
+      name: user.name,
+      email: user.email,
+    },
   };
 };
 
-export const googleLogin = async ({ name, email, googleId }) => {
+export const googleLogin = async ({ name, email }) => {
+  if (!email) {
+    throw createHttpError('Email is required for Google login', 400);
+  }
   let user = await User.findOne({ email });
 
   if (!user) {
-    // Create new user if they don't exist
     user = await User.create({
-      name,
+      name: name || email.split('@')[0],
       email,
-      password: Math.random().toString(36).slice(-10), // Random password
+      password: Math.random().toString(36).slice(-10),
       isVerified: true,
     });
   }
@@ -150,17 +162,16 @@ export const googleLogin = async ({ name, email, googleId }) => {
 };
 
 export const login = async ({ email, password }) => {
-
   const user = await User.findOne({ email }).select('+password');
 
   if (!user) {
-    throw new Error('Invalid credentials');
+    throw createHttpError('Invalid credentials', 401);
   }
 
   const match = await user.comparePassword(password);
 
   if (!match) {
-    throw new Error('Invalid credentials');
+    throw createHttpError('Invalid credentials', 401);
   }
 
   const token = generateToken(user._id);

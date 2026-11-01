@@ -1,18 +1,22 @@
 import math
-from typing import Optional
+from pathlib import Path
+from typing import Any, Dict, List, Optional
 
-from services.transportation_service import TransportationService
-from services.budget_service import BudgetService
-from models.recommendation.recommendation_ranker import RecommendationRanker
+import pandas as pd
+
+from models.optimization.budget_ga import BudgetGA
 from models.optimization.greedy_scheduler import GreedyScheduler
 from models.optimization.itinerary_ga import ItineraryGA
-from typing import Any, Dict, List, Optional
+from models.recommendation.recommendation_ranker import RecommendationRanker
 from services.accommodation_service import AccommodationService
-from models.optimization.budget_ga import BudgetGA
 from services.destination_scope import validate_trained_destination
+from services.transportation_service import TransportationService
 
 
 MAX_ATTRACTIONS_PER_DAY = 6
+DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+PROCESSED_DIR = DATA_DIR / "processed"
+
 INTEREST_NEIGHBORS = {
     "food": ["culture", "heritage", "shopping"],
     "culture": ["heritage", "religious", "food", "history"],
@@ -59,6 +63,14 @@ def _finite_float(value: Any, fallback: float) -> float:
         return number if math.isfinite(number) else float(fallback)
     except (TypeError, ValueError):
         return float(fallback)
+
+
+def _optional_float(value: Any) -> Optional[float]:
+    try:
+        number = float(value)
+        return number if math.isfinite(number) else None
+    except (TypeError, ValueError):
+        return None
 
 
 def _complete_destination_candidates(
@@ -122,7 +134,155 @@ def _complete_destination_candidates(
             str(item.get("attraction_name") or ""),
         )
     )
-    return (candidates + extras)[:top_k]
+    combined = candidates + extras
+    if len(combined) < min(top_k, 12) and not district_catalog.empty:
+        district_id = str(district_catalog.iloc[0].get("district_id") or "").strip().lower()
+        dest_ids = _district_destination_ids(ranker, district_id)
+        dest_meta = {}
+        destinations_df = getattr(ranker, "destinations", None)
+        if destinations_df is not None and not destinations_df.empty:
+            for _, drow in destinations_df.iterrows():
+                did = str(drow.get("destination_id") or "").strip().lower()
+                if did:
+                    dest_meta[did] = {
+                        "destination_id": str(drow.get("destination_id") or "").strip(),
+                        "destination_name": str(drow.get("destination_name") or "").strip(),
+                        "latitude": _finite_float(drow.get("latitude"), latitude),
+                        "longitude": _finite_float(drow.get("longitude"), longitude),
+                    }
+        seen_names = {
+            str(item.get("attraction_name") or item.get("name") or "").strip().lower()
+            for item in combined
+        }
+        exp_path = PROCESSED_DIR / "local_experiences.csv"
+        if exp_path.exists() and dest_ids:
+            try:
+                exp_df = pd.read_csv(exp_path)
+                exp_df["dest_id_clean"] = exp_df["destination_id"].astype(str).str.strip().str.lower()
+                scoped_exp = exp_df[exp_df["dest_id_clean"].isin(dest_ids)]
+                for idx, row in scoped_exp.iterrows():
+                    name = str(row.get("experience_name") or "").strip()
+                    exp_id = str(row.get("experience_id") or f"EXP_{idx}").strip()
+                    if not name or name.lower() in seen_names or exp_id.lower() in seen:
+                        continue
+                    seen_names.add(name.lower())
+                    seen.add(exp_id.lower())
+                    d_clean = str(row.get("destination_id") or "").strip().lower()
+                    d_info = dest_meta.get(d_clean, {})
+                    lat_val = float(d_info.get("latitude") or latitude) + ((len(combined) % 5) - 2) * 0.002
+                    lon_val = float(d_info.get("longitude") or longitude) + ((len(combined) % 5) - 2) * 0.002
+                    dur_val = _optional_float(row.get("duration_hours")) or 1.5
+                    dur_val = max(0.75, min(2.5, dur_val))
+                    avg_cost = _optional_float(row.get("avg_cost_npr")) or _optional_float(row.get("min_cost_npr"))
+                    combined.append({
+                        "attraction_id": exp_id,
+                        "attraction_name": name,
+                        "name": name,
+                        "category": str(row.get("experience_type") or "Local Experience").strip(),
+                        "description": str(row.get("description") or f"{name} experience.").strip(),
+                        "destination_id": d_info.get("destination_id") or row.get("destination_id"),
+                        "destination_name": d_info.get("destination_name") or "",
+                        "district_id": district_id.upper(),
+                        "latitude": lat_val,
+                        "longitude": lon_val,
+                        "visit_duration_hours": dur_val,
+                        "estimated_cost_npr": avg_cost if avg_cost and avg_cost > 0 else 200.0,
+                        "score": 0.55,
+                        "final_score": 0.55,
+                        "recommendation_score": 0.55,
+                        "interest_match": 0.5,
+                        "matched_interests": list(interests[:2]),
+                        "distance_km": 2.0,
+                    })
+                    if len(combined) >= top_k:
+                        break
+            except Exception:
+                pass
+    return combined[:top_k]
+
+
+def _estimate_category_cost_npr(name: str, category: str) -> float:
+    text = f"{name} {category}".lower()
+    if any(k in text for k in ("national park", "safari", "wildlife", "conservation", "breeding", "zoo", "rafting", "zipline", "paragliding", "cable car")):
+        return 500.0
+    if any(k in text for k in ("boating", "kayak", "canoe", "lake", "cruise", "cultural show", "dance")):
+        return 350.0
+    if any(k in text for k in ("durbar", "unesco", "palace", "museum", "fort", "dzong")):
+        return 250.0
+    if any(k in text for k in ("cave", "gorge", "waterfall", "falls", "botanical", "garden", "wetland")):
+        return 150.0
+    if any(k in text for k in ("viewpoint", "sunrise", "sunset", "hill", "tower", "danda", "sarangkot", "nagarkot", "peace pagoda")):
+        return 100.0
+    if any(k in text for k in ("temple", "stupa", "monastery", "gompa", "shrine", "pilgrimage", "chorten", "heritage")):
+        return 100.0
+    return 150.0
+
+
+def _assign_attraction_costs(
+    days: list[dict],
+    recommendations: list[dict],
+    ranker,
+    district_id: str,
+) -> None:
+    """Ensure every scheduled stop and recommendation has a non-empty NPR cost."""
+    dest_ids = _district_destination_ids(ranker, district_id)
+    cost_by_keyword: list[tuple[str, float]] = []
+
+    for csv_name, name_col in (("activities.csv", "activity_name"), ("local_experiences.csv", "experience_name")):
+        csv_path = PROCESSED_DIR / csv_name
+        if not csv_path.exists():
+            continue
+        try:
+            df = pd.read_csv(csv_path)
+            if dest_ids and "destination_id" in df.columns:
+                df["dest_id_clean"] = df["destination_id"].astype(str).str.strip().str.lower()
+                scoped = df[df["dest_id_clean"].isin(dest_ids)]
+                if not scoped.empty:
+                    df = scoped
+            for _, row in df.iterrows():
+                label = str(row.get(name_col) or "").strip().lower()
+                cost = _optional_float(row.get("avg_cost_npr")) or _optional_float(row.get("min_cost_npr"))
+                if label and cost is not None and cost > 0:
+                    cost_by_keyword.append((label, round(float(cost), 2)))
+        except Exception:
+            pass
+
+    def resolve_cost(item: dict) -> float:
+        for field in ("estimated_cost_npr", "entry_fee_npr", "cost_npr", "avg_cost_npr", "price_npr"):
+            existing = _optional_float(item.get(field))
+            if existing is not None and existing > 0:
+                return round(existing, 2)
+        name = str(item.get("attraction_name") or item.get("name") or "").strip()
+        category = str(item.get("category") or "").strip()
+        name_lower = name.lower()
+        for kw, kw_cost in cost_by_keyword:
+            if kw in name_lower or name_lower in kw:
+                return min(kw_cost, 1500.0)
+        return _estimate_category_cost_npr(name, category)
+
+    rec_cost_map: dict[str, float] = {}
+    for rec in recommendations or []:
+        if not isinstance(rec, dict):
+            continue
+        cost_val = resolve_cost(rec)
+        rec["estimated_cost_npr"] = cost_val
+        rec["entry_fee_npr"] = cost_val
+        rec["price_source"] = "smarttrip_activity_cost_dataset"
+        rec_id = str(rec.get("attraction_id") or rec.get("id") or "").strip().lower()
+        if rec_id:
+            rec_cost_map[rec_id] = cost_val
+
+    for day in days or []:
+        if not isinstance(day, dict):
+            continue
+        for item in day.get("items") or []:
+            if not isinstance(item, dict):
+                continue
+            item_id = str(item.get("attraction_id") or item.get("id") or "").strip().lower()
+            cost_val = rec_cost_map.get(item_id) or resolve_cost(item)
+            item["estimated_cost_npr"] = cost_val
+            item["entry_fee_npr"] = cost_val
+            item["price_source"] = "smarttrip_activity_cost_dataset"
 
 
 def _ensure_day_count(itinerary: Any, number_of_days: int) -> dict:
@@ -173,6 +333,352 @@ def _attach_catalog_descriptions(days: list, recommendations: list) -> None:
             )
 
 
+def _district_destination_ids(ranker, district_id: str) -> set[str]:
+    destinations = getattr(ranker, "destinations", None)
+    if destinations is None or destinations.empty or "district_id" not in destinations.columns:
+        return set()
+    scoped = destinations[
+        destinations["district_id"].astype(str).str.strip().str.lower() == district_id.lower()
+    ]
+    return {
+        str(value).strip().lower()
+        for value in scoped.get("destination_id", [])
+        if str(value).strip()
+    }
+
+
+def _recommend_local_foods(ranker, district_id: str, destination: str, limit: int = 6) -> list[dict]:
+    """Return destination-scoped local food and dining recommendations from food.csv."""
+    food_path = PROCESSED_DIR / "food.csv"
+    exp_path = PROCESSED_DIR / "local_experiences.csv"
+    if not food_path.exists():
+        return []
+    try:
+        food_df = pd.read_csv(food_path)
+    except Exception:
+        return []
+
+    dest_ids = _district_destination_ids(ranker, district_id)
+    food_df["dest_id_clean"] = food_df["destination_id"].astype(str).str.strip().str.lower()
+    scoped = food_df[food_df["dest_id_clean"].isin(dest_ids)].copy() if dest_ids else pd.DataFrame()
+    if scoped.empty:
+        scoped = food_df[
+            food_df["destination_name"].astype(str).str.strip().str.lower() == destination.strip().lower()
+        ].copy()
+    if scoped.empty:
+        return []
+
+    # Enrich missing average_cost_npr from food-related local_experiences when available
+    food_exp_costs: list[float] = []
+    if exp_path.exists():
+        try:
+            exp_df = pd.read_csv(exp_path)
+            exp_df["dest_id_clean"] = exp_df["destination_id"].astype(str).str.strip().str.lower()
+            scoped_exp = exp_df[
+                exp_df["dest_id_clean"].isin(dest_ids)
+                & exp_df["experience_type"].astype(str).str.lower().str.contains("food", na=False)
+            ]
+            for _, row in scoped_exp.iterrows():
+                avg_val = _optional_float(row.get("avg_cost_npr"))
+                if avg_val and avg_val > 0:
+                    food_exp_costs.append(avg_val)
+        except Exception:
+            pass
+
+    default_meal_cost = round(sum(food_exp_costs) / len(food_exp_costs), 0) if food_exp_costs else 450.0
+    dest_clean = destination.strip().lower()
+    scoped["exact_dest"] = (
+        scoped["destination_name"].astype(str).str.strip().str.lower() == dest_clean
+    )
+    scoped = scoped.sort_values(by=["exact_dest", "food_id"], ascending=[False, True])
+
+    results = []
+    for _, row in scoped.head(limit).iterrows():
+        food_name = str(row.get("food_name") or "Local Specialty").strip()
+        food_type = str(row.get("food_type") or "Local Cuisine").strip()
+        meal_type = str(row.get("meal_type") or "Lunch / Dinner").strip()
+        exp_type = str(row.get("experience_type") or "Local Restaurant").strip()
+        loc_name = str(row.get("destination_name") or destination).strip()
+        desc = str(row.get("description") or f"Authentic {food_name} in {loc_name}.").strip()
+        avg_cost = _optional_float(row.get("average_cost_npr"))
+        if avg_cost is None or avg_cost <= 0:
+            if "street food" in exp_type.lower() or "snack" in meal_type.lower() or "breakfast" in meal_type.lower():
+                avg_cost = 250.0
+            else:
+                avg_cost = default_meal_cost
+        price_range = f"NPR {int(max(100, avg_cost * 0.7))} - {int(avg_cost * 1.3)}"
+        results.append({
+            "food_id": str(row.get("food_id") or ""),
+            "name": food_name,
+            "food_name": food_name,
+            "cuisine": f"{food_type} ({meal_type})",
+            "food_type": food_type,
+            "meal_type": meal_type,
+            "experience_type": exp_type,
+            "location": f"{loc_name} ({exp_type})",
+            "destination_name": loc_name,
+            "estimated_cost_npr": float(avg_cost),
+            "priceRange": price_range,
+            "description": desc,
+        })
+    return results
+
+
+def _build_budget_recommendations(
+    *,
+    ranker,
+    district_id: str,
+    destination: str,
+    user_budget: float,
+    baseline_budget: dict,
+    optimized_budget: dict,
+    remaining_budget: float,
+    travelers: int,
+    selected_accommodation: dict,
+    accommodation_options: list[dict],
+    local_foods: list[dict],
+) -> dict:
+    """Build budget-aware upgrade suggestions and cheaper alternatives from verified data."""
+    baseline_total = float(baseline_budget.get("total") or 0.0)
+    selected_hotel_cost = float(
+        selected_accommodation.get("total_cost_npr")
+        or selected_accommodation.get("total_cost")
+        or 0.0
+    )
+    selected_hotel_name = str(selected_accommodation.get("hotel_name") or "").strip()
+
+    dest_ids = _district_destination_ids(ranker, district_id)
+    upgrade_options: list[dict] = []
+    cheaper_alternatives: list[dict] = []
+
+    # 1. Paid Activity & Experience Upgrades from activities.csv & local_experiences.csv
+    act_path = PROCESSED_DIR / "activities.csv"
+    exp_path = PROCESSED_DIR / "local_experiences.csv"
+
+    paid_candidates: list[dict] = []
+    low_cost_candidates: list[dict] = []
+
+    if act_path.exists():
+        try:
+            act_df = pd.read_csv(act_path)
+            act_df["dest_id_clean"] = act_df["destination_id"].astype(str).str.strip().str.lower()
+            scoped_act = act_df[act_df["dest_id_clean"].isin(dest_ids)] if dest_ids else pd.DataFrame()
+            for _, row in scoped_act.iterrows():
+                name = str(row.get("activity_name") or "").strip()
+                cat = str(row.get("category") or "Activity").strip()
+                avg_cost = _optional_float(row.get("avg_cost_npr"))
+                min_cost = _optional_float(row.get("min_cost_npr")) or avg_cost
+                est_label = str(row.get("estimated_cost_npr") or "").strip()
+                if not name:
+                    continue
+                if avg_cost and avg_cost >= 600:
+                    paid_candidates.append({
+                        "title": name,
+                        "category": cat,
+                        "type": "activity",
+                        "cost_per_person_npr": round(avg_cost, 2),
+                        "total_cost_npr": round(avg_cost * travelers, 2),
+                        "price_label": est_label or f"NPR {int(avg_cost)}/person",
+                        "description": f"{cat} experience in {destination} (best season: {row.get('best_season', 'Year-round')}).",
+                    })
+                elif min_cost is not None and min_cost <= 500:
+                    low_cost_candidates.append({
+                        "title": name,
+                        "category": cat,
+                        "type": "activity",
+                        "cost_per_person_npr": round(min_cost, 2),
+                        "total_cost_npr": round(min_cost * travelers, 2),
+                        "savings_npr": 0.0,
+                        "recommendation_text": (
+                            f"Budget-friendly activity: {name} ({cat}) costs ~NPR {int(min_cost)}/person "
+                            f"(NPR {int(min_cost * travelers)} total for {travelers} traveler{'s' if travelers > 1 else ''})."
+                        ),
+                        "description": f"Low-cost {cat.lower()} option in {destination}.",
+                    })
+        except Exception:
+            pass
+
+    if exp_path.exists():
+        try:
+            exp_df = pd.read_csv(exp_path)
+            exp_df["dest_id_clean"] = exp_df["destination_id"].astype(str).str.strip().str.lower()
+            scoped_exp = exp_df[exp_df["dest_id_clean"].isin(dest_ids)] if dest_ids else pd.DataFrame()
+            for _, row in scoped_exp.iterrows():
+                name = str(row.get("experience_name") or "").strip()
+                cat = str(row.get("experience_type") or "Local Experience").strip()
+                desc = str(row.get("description") or "").strip()
+                avg_cost = _optional_float(row.get("avg_cost_npr"))
+                est_label = str(row.get("estimated_cost_npr") or "").strip()
+                if not name:
+                    continue
+                if avg_cost and avg_cost >= 500:
+                    paid_candidates.append({
+                        "title": name,
+                        "category": cat,
+                        "type": "local_experience",
+                        "cost_per_person_npr": round(avg_cost, 2),
+                        "total_cost_npr": round(avg_cost * travelers, 2),
+                        "price_label": est_label or f"NPR {int(avg_cost)}/person",
+                        "description": desc or f"Authentic {cat.lower()} experience in {destination}.",
+                    })
+                elif "free" in est_label.lower() or (avg_cost is not None and avg_cost <= 300):
+                    cost_val = avg_cost or 0.0
+                    low_cost_candidates.append({
+                        "title": name,
+                        "category": cat,
+                        "type": "local_experience",
+                        "cost_per_person_npr": round(cost_val, 2),
+                        "total_cost_npr": round(cost_val * travelers, 2),
+                        "savings_npr": 0.0,
+                        "recommendation_text": (
+                            f"Low-cost local experience: {name} ({est_label or 'Free'}) — {desc[:110]}"
+                        ),
+                        "description": desc,
+                    })
+        except Exception:
+            pass
+
+    # Sort paid candidates by moderate total cost so "slight budget increase" items come first
+    paid_candidates.sort(key=lambda item: float(item["total_cost_npr"]))
+    seen_titles: set[str] = set()
+    for candidate in paid_candidates:
+        title_key = candidate["title"].lower()
+        if title_key in seen_titles:
+            continue
+        seen_titles.add(title_key)
+        group_cost = float(candidate["total_cost_npr"])
+        new_total = baseline_total + group_cost
+        extra_needed = max(0.0, round(new_total - user_budget, 2))
+        if extra_needed > 0:
+            rec_text = (
+                f"If you increase budget by NPR {int(round(extra_needed)):,} -> "
+                f"you can experience {candidate['title']} ({candidate['category']}, "
+                f"~NPR {int(round(group_cost)):,} total for {travelers} traveler{'s' if travelers > 1 else ''})."
+            )
+        else:
+            rec_text = (
+                f"Within your remaining NPR {int(round(remaining_budget)):,} buffer (or +NPR {int(round(group_cost)):,} on top of base plan) -> "
+                f"you can add {candidate['title']} ({candidate['category']})."
+            )
+        upgrade_options.append({
+            **candidate,
+            "additional_budget_needed_npr": extra_needed,
+            "recommendation_text": rec_text,
+        })
+        if len(upgrade_options) >= 3:
+            break
+
+    # 2. Hotel Upgrade Option from accommodation_options
+    better_hotels = [
+        opt for opt in (accommodation_options or [])
+        if str(opt.get("hotel_name") or "").strip() != selected_hotel_name
+        and float(opt.get("total_cost_npr") or opt.get("total_cost") or 0.0) > selected_hotel_cost
+    ]
+    better_hotels.sort(
+        key=lambda opt: (
+            float(opt.get("total_cost_npr") or opt.get("total_cost") or 0.0) - selected_hotel_cost,
+            -float(opt.get("rating") or opt.get("final_score") or 0.0),
+        )
+    )
+    if better_hotels:
+        up_hotel = better_hotels[0]
+        up_cost = float(up_hotel.get("total_cost_npr") or up_hotel.get("total_cost") or 0.0)
+        cost_diff = round(up_cost - selected_hotel_cost, 2)
+        extra_needed = max(0.0, round((baseline_total + cost_diff) - user_budget, 2))
+        hotel_title = f"{up_hotel.get('hotel_name', 'Upgraded Hotel')} ({up_hotel.get('room_name', 'Deluxe Room')})"
+        upgrade_options.append({
+            "title": hotel_title,
+            "category": "Accommodation Upgrade",
+            "type": "accommodation",
+            "cost_per_person_npr": round(cost_diff / max(1, travelers), 2),
+            "total_cost_npr": round(up_cost, 2),
+            "additional_budget_needed_npr": extra_needed if extra_needed > 0 else cost_diff,
+            "recommendation_text": (
+                f"If you increase accommodation budget by NPR {int(round(cost_diff)):,} -> "
+                f"you can upgrade your stay to {hotel_title} "
+                f"(NPR {int(round(float(up_hotel.get('price_per_night_npr') or 0))):,}/night)."
+            ),
+            "description": f"Higher-tier stay in {destination} at {up_hotel.get('hotel_name')}.",
+        })
+
+    # 3. Cheaper Alternatives (Lower-cost hotels, street food, and low-cost/free experiences)
+    cheaper_hotels = [
+        opt for opt in (accommodation_options or [])
+        if str(opt.get("hotel_name") or "").strip() != selected_hotel_name
+        and 0 < float(opt.get("total_cost_npr") or opt.get("total_cost") or 0.0) < selected_hotel_cost
+    ]
+    cheaper_hotels.sort(
+        key=lambda opt: float(opt.get("total_cost_npr") or opt.get("total_cost") or 0.0)
+    )
+    for cheap_hotel in cheaper_hotels[:2]:
+        cheap_cost = float(cheap_hotel.get("total_cost_npr") or cheap_hotel.get("total_cost") or 0.0)
+        savings = round(selected_hotel_cost - cheap_cost, 2)
+        hotel_title = f"{cheap_hotel.get('hotel_name', 'Budget Hotel')} ({cheap_hotel.get('room_name', 'Standard Room')})"
+        cheaper_alternatives.append({
+            "title": hotel_title,
+            "category": "Budget Accommodation",
+            "type": "accommodation",
+            "cost_per_person_npr": round(cheap_cost / max(1, travelers), 2),
+            "total_cost_npr": round(cheap_cost, 2),
+            "savings_npr": savings,
+            "recommendation_text": (
+                f"Save NPR {int(round(savings)):,} on accommodation by choosing {hotel_title} "
+                f"at NPR {int(round(float(cheap_hotel.get('price_per_night_npr') or 0))):,}/night."
+            ),
+            "description": f"Verified lower-cost stay in {destination}.",
+        })
+
+    for item in low_cost_candidates[:2]:
+        cheaper_alternatives.append(item)
+
+    street_foods = [
+        food for food in (local_foods or [])
+        if float(food.get("estimated_cost_npr") or 500.0) <= 350.0
+    ]
+    if street_foods:
+        sf = street_foods[0]
+        cheaper_alternatives.append({
+            "title": f"{sf['name']} ({sf['experience_type']})",
+            "category": "Budget Local Dining",
+            "type": "food",
+            "cost_per_person_npr": float(sf["estimated_cost_npr"]),
+            "total_cost_npr": round(float(sf["estimated_cost_npr"]) * travelers, 2),
+            "savings_npr": round(max(0.0, (450.0 - float(sf["estimated_cost_npr"])) * travelers), 2),
+            "recommendation_text": (
+                f"Dine locally on {sf['name']} ({sf['priceRange']}) at {sf['location']} "
+                f"to keep daily meal costs low while enjoying authentic {destination} flavors."
+            ),
+            "description": sf["description"],
+        })
+
+    within_budget = baseline_total <= user_budget
+    status = "within_budget" if within_budget else "slightly_over_budget"
+    if within_budget:
+        summary = (
+            f"Your estimated trip cost (NPR {int(round(baseline_total)):,}) is within your "
+            f"NPR {int(round(user_budget)):,} budget with NPR {int(round(remaining_budget)):,} remaining."
+        )
+    else:
+        over_by = round(baseline_total - user_budget, 2)
+        summary = (
+            f"Your baseline trip estimate (NPR {int(round(baseline_total)):,}) is NPR {int(round(over_by)):,} "
+            f"above your requested NPR {int(round(user_budget)):,} budget; see cheaper alternatives below or "
+            f"increase your budget slightly."
+        )
+
+    return {
+        "status": status,
+        "within_budget": within_budget,
+        "summary": summary,
+        "requested_budget_npr": round(float(user_budget), 2),
+        "estimated_total_npr": round(baseline_total, 2),
+        "allocated_total_npr": round(float(optimized_budget.get("total") or 0.0), 2),
+        "remaining_budget_npr": round(float(remaining_budget), 2),
+        "upgrade_options": upgrade_options[:4],
+        "cheaper_alternatives": cheaper_alternatives[:4],
+    }
+
+
 class ItineraryService:
     """
     Main service responsible for constructing a Smart Trip itinerary.
@@ -189,7 +695,7 @@ class ItineraryService:
             transport_service or TransportationService()
         )
 
-        # ------------------------------------------------------------------
+    # ------------------------------------------------------------------
     # ATTRACTIONS / ACTIVITIES
     # ------------------------------------------------------------------
 
@@ -209,13 +715,7 @@ class ItineraryService:
         Generate a destination-specific activity itinerary.
 
         Pipeline:
-            RecommendationRanker
-                ↓
-            KNN + Clustering + Ranking
-                ↓
-            GreedyScheduler
-                ↓
-            ItineraryGA
+            RecommendationRanker -> GreedyScheduler -> ItineraryGA
         """
 
         if not destination:
@@ -257,9 +757,6 @@ class ItineraryService:
         last_error: Optional[Exception] = None
 
         interest_profiles = _interest_search_profiles(interests)
-        # The user's wording may not match one of the dataset's canonical
-        # labels.  A final catalog-wide interest query keeps destination
-        # results available even when the requested tags have no matches.
         dataset_interests = [
             str(column).replace("interest_", "").strip().lower()
             for column in getattr(ranker.knn, "interest_columns", [])
@@ -314,8 +811,6 @@ class ItineraryService:
                         selected_choice = list(selected)
                         break
 
-                    # If no ranked prefix fits, find any individual attraction
-                    # that can be scheduled instead of returning a hard error.
                     if scheduled_choice is None:
                         for item in ranked[1:]:
                             try:
@@ -356,8 +851,6 @@ class ItineraryService:
                             "used_dataset_supplement": dataset_supplement_used,
                         }
 
-                    # Full results for the exact interests and standard hours
-                    # cannot be improved by relaxing constraints further.
                     if scheduled_count >= len(ranked) and profile_index == 0 and radius_index == 0 and schedule_name == "standard":
                         break
                 if best_schedule is not None and len(best_recommendations) >= effective_top_k and profile_index == 0 and radius_index == 0:
@@ -366,10 +859,6 @@ class ItineraryService:
                 break
 
         if best_schedule is None:
-            # The schedule may be impossible because a source row has an
-            # unusably long route or duration. Return one dataset activity
-            # with a compact, clearly capped visit so the user still gets a
-            # useful itinerary instead of a dead-end error.
             fallback_ranked = []
             for profile in interest_profiles:
                 for search_radius in search_radii:
@@ -400,10 +889,6 @@ class ItineraryService:
                 if fallback_ranked:
                     break
             if not fallback_ranked:
-                # Last-resort retrieval directly from the trained attraction
-                # table, scoped to the requested trained district. This covers
-                # catalog rows whose interest feature vector is empty or whose
-                # tags do not overlap the user's wording.
                 requested = ranker.get_requested_destination(destination)
                 district_id = str((requested or {}).get("district_id") or "").strip().lower()
                 raw_attractions = getattr(ranker.knn, "attractions", None)
@@ -458,10 +943,8 @@ class ItineraryService:
 
         ranked_recommendations = best_recommendations
         candidates = list(best_recommendations)
-        scheduled_itinerary = best_schedule
-
         scheduled_itinerary = _ensure_day_count(
-            scheduled_itinerary,
+            best_schedule,
             number_of_days,
         )
 
@@ -481,9 +964,7 @@ class ItineraryService:
                     itinerary=scheduled_itinerary,
                     requested_interests=best_profile,
                 )
-            except (ValueError, RuntimeError) as exc:
-                # The feasible greedy schedule is already usable. A failure
-                # in the optional optimizer must not turn it into a dead end.
+            except (ValueError, RuntimeError):
                 best_relaxation = {
                     **best_relaxation,
                     "schedule": "greedy_fallback",
@@ -496,11 +977,11 @@ class ItineraryService:
                 number_of_days,
             )
         else:
-            # A single attraction, or a GA timeout, must still yield a trip.
             optimized_itinerary = scheduled_itinerary
 
         return {
             "destination": destination,
+            "district_id": district_id,
             "interests": interests,
             "season": season,
             "number_of_days": number_of_days,
@@ -511,69 +992,37 @@ class ItineraryService:
             "requested_interests": list(interests),
             "matched_interest_profile": best_profile,
             "activity_fallback": {
-                "used": best_profile != list(interests) or best_relaxation["schedule"] != "standard" or best_relaxation["search_radius_km"] != max_distance_km or best_relaxation.get("used_dataset_supplement", False),
+                "used": (
+                    best_profile != list(interests)
+                    or best_relaxation["schedule"] != "standard"
+                    or best_relaxation["search_radius_km"] != max_distance_km
+                    or best_relaxation.get("used_dataset_supplement", False)
+                ),
                 **best_relaxation,
             },
         }
 
-    # ------------------------------------------------------------------
-    # ADD ACTIVITIES TO EXISTING ITINERARY
-    # ------------------------------------------------------------------
-
-    def add_activities(
-        self,
-        itinerary: dict,
-        activity_result: dict,
-    ):
-        """
-        Attach optimized activities to the main itinerary.
-        """
-
-        optimized = activity_result.get(
-            "optimized_itinerary",
-            {},
-        )
-
-        days = (
-            optimized.get("days")
-            or optimized.get("itinerary")
-            or []
-        )
-
-        itinerary["days"] = days
-
-        itinerary["recommendations"] = activity_result.get(
-            "recommendations",
-            [],
-        )
-
-        itinerary["recommendation_count"] = activity_result.get(
-            "recommendation_count",
-            0,
-        )
-
-        return itinerary
-    
     def generate_full_itinerary(
-    self,
-    *,
-    origin: str,
-    destination: str,
-    interests: List[str],
-    season: str,
-    number_of_days: int,
-    travelers: int,
-    budget: float,
-    user_latitude: float,
-    user_longitude: float,
-    origin_latitude: Optional[float] = None,
-    origin_longitude: Optional[float] = None,
-    rooms: Optional[int] = None,
-    hotel_max_price_per_night: float = 6000.0,
-    max_distance_km: float = 50.0,
-    preferred_duration_hours: float = 2.0,
-    top_k: int = 20,
-    fare_type: str = "normal",
+        self,
+        *,
+        origin: str,
+        destination: str,
+        interests: List[str],
+        season: str,
+        number_of_days: int,
+        travelers: int,
+        budget: float,
+        user_latitude: float,
+        user_longitude: float,
+        origin_latitude: Optional[float] = None,
+        origin_longitude: Optional[float] = None,
+        rooms: Optional[int] = None,
+        hotel_max_price_per_night: float = 6000.0,
+        max_distance_km: float = 50.0,
+        preferred_duration_hours: float = 2.0,
+        top_k: int = 20,
+        fare_type: str = "normal",
+        travel_type: Optional[str] = None,
     ) -> Dict[str, Any]:
 
         if not origin:
@@ -595,6 +1044,7 @@ class ItineraryService:
             rooms = max(1, (travelers + 1) // 2)
 
         nights = max(1, number_of_days - 1)
+        normalized_travel_type = str(travel_type).strip().lower() if travel_type else None
 
         # ---------------------------------------------------------
         # 1. ACTIVITY / ITINERARY GENERATION
@@ -623,9 +1073,6 @@ class ItineraryService:
             travelers=travelers,
             nights=nights,
             max_price_npr=hotel_max_price_per_night,
-            # Search a wide enough set to find a genuinely affordable room;
-            # the first few nearest/relevance-ranked hotels may exceed the
-            # whole-trip budget even when lower-cost dataset options exist.
             top_k=50,
             max_distance_km=max_distance_km,
         )
@@ -635,7 +1082,6 @@ class ItineraryService:
                 f"No accommodation found for {destination}."
             )
 
-        # AccommodationService may return several source-backed options.
         if isinstance(accommodation_result, list):
             if not accommodation_result:
                 raise RuntimeError(
@@ -685,7 +1131,20 @@ class ItineraryService:
             float(selected_accommodation.get("total_cost_npr") or selected_accommodation.get("total_cost") or 0.0)
             + transport_total
         )
-        optimizer_budget = max(soft_budget_limit, fixed_costs)
+        optimizer_budget = max(float(budget), fixed_costs)
+
+        ranker = RecommendationRanker()
+        district_id = str(activity_result.get("district_id") or "").strip().lower()
+        if not district_id:
+            resolved_dest = validate_trained_destination(ranker, destination)
+            district_id = str(resolved_dest.get("district_id") or "").strip().lower()
+
+        _assign_attraction_costs(
+            days=activity_result["optimized_itinerary"].get("days") or [],
+            recommendations=activity_result.get("recommendations") or [],
+            ranker=ranker,
+            district_id=district_id,
+        )
 
         # ---------------------------------------------------------
         # 4. BUDGET GENETIC ALGORITHM
@@ -733,7 +1192,31 @@ class ItineraryService:
             budget_result["itinerary"]["budget_flexibility"] = budget_flexibility
 
         # ---------------------------------------------------------
-        # 5. BUILD FINAL ITINERARY
+        # 5. LOCAL FOODS & BUDGET INTELLIGENCE
+        # ---------------------------------------------------------
+        local_foods = _recommend_local_foods(
+            ranker=ranker,
+            district_id=district_id,
+            destination=destination,
+        )
+
+        budget_recommendations = _build_budget_recommendations(
+            ranker=ranker,
+            district_id=district_id,
+            destination=destination,
+            user_budget=float(budget),
+            baseline_budget=budget_result.get("baseline_budget") or {},
+            optimized_budget=budget_result.get("optimized_budget") or {},
+            remaining_budget=requested_remaining,
+            travelers=travelers,
+            selected_accommodation=selected_accommodation,
+            accommodation_options=accommodation_options,
+            local_foods=local_foods,
+        )
+        budget_result["budget_recommendations"] = budget_recommendations
+
+        # ---------------------------------------------------------
+        # 6. BUILD FINAL ITINERARY
         # ---------------------------------------------------------
         final_itinerary = budget_result.get(
             "final_itinerary",
@@ -750,10 +1233,14 @@ class ItineraryService:
         final_itinerary["duration_days"] = number_of_days
         final_itinerary["travelers"] = travelers
         final_itinerary["budget_npr"] = budget
+        if normalized_travel_type:
+            final_itinerary["travel_type"] = normalized_travel_type
         final_itinerary["budget_flexibility"] = budget_flexibility
+        final_itinerary["budget_recommendations"] = budget_recommendations
 
         final_itinerary["transportation"] = transportation_result
         final_itinerary["accommodation"] = selected_accommodation
+        final_itinerary["local_foods"] = local_foods
 
         padded = _ensure_day_count(
             {
@@ -775,7 +1262,7 @@ class ItineraryService:
         final_itinerary["total_attractions"] = padded["total_attractions"]
 
         # ---------------------------------------------------------
-        # 6. SOURCE METADATA
+        # 7. SOURCE METADATA
         # ---------------------------------------------------------
         sources = {
             "transportation": transportation_result.get(
@@ -787,600 +1274,31 @@ class ItineraryService:
                 "verified_accommodation_dataset",
             ),
             "activities": "smarttrip_recommendation_dataset",
+            "local_foods": "smarttrip_food_dataset",
             "budget_optimization": "genetic_algorithm",
         }
 
+        input_summary = {
+            "origin": origin,
+            "destination": destination,
+            "interests": interests,
+            "season": season,
+            "number_of_days": number_of_days,
+            "travelers": travelers,
+            "budget_npr": budget,
+            "rooms": rooms,
+        }
+        if normalized_travel_type:
+            input_summary["travel_type"] = normalized_travel_type
+
         return {
-            "input": {
-                "origin": origin,
-                "destination": destination,
-                "interests": interests,
-                "season": season,
-                "number_of_days": number_of_days,
-                "travelers": travelers,
-                "budget_npr": budget,
-                "rooms": rooms,
-            },
+            "input": input_summary,
             "transportation": transportation_result,
             "accommodation": selected_accommodation,
+            "local_foods": local_foods,
             "activities": activity_result,
             "budget_optimization": budget_result,
+            "budget_recommendations": budget_recommendations,
             "final_itinerary": final_itinerary,
             "sources": sources,
         }
-
-    # ------------------------------------------------------------------
-    # BUDGET
-    # ------------------------------------------------------------------
-
-    def calculate_budget(
-        self,
-        itinerary: dict,
-        travelers: int,
-        nights: int,
-        accommodation: Optional[dict] = None,
-        food: Optional[dict] = None,
-        attractions: Optional[list[dict]] = None,
-    ):
-        """
-        Calculate the verified budget for an itinerary.
-
-        Transportation uses the real DoTM fare returned by
-        TransportationService.
-        """
-
-        budget_service = BudgetService(
-            travelers=travelers,
-            nights=nights,
-        )
-
-        transportation = None
-
-        if itinerary.get("transportation"):
-            transportation = itinerary["transportation"][0]
-
-        result = budget_service.calculate(
-            accommodation=accommodation,
-            food=food,
-            transport=None,
-            attractions=attractions,
-        )
-
-        # --------------------------------------------------------------
-        # REAL DoTM TRANSPORTATION
-        # --------------------------------------------------------------
-
-        if transportation:
-            transport_result = (
-                budget_service.transportation_result_cost(
-                    transportation
-                )
-            )
-
-            result["components"]["transport"] = transport_result
-
-        # --------------------------------------------------------------
-        # RECALCULATE TOTALS
-        # --------------------------------------------------------------
-
-        available_components = [
-            component
-            for component in result["components"].values()
-            if component["available"]
-        ]
-
-        if not available_components:
-            result["available"] = False
-            result["total_min_npr"] = None
-            result["total_expected_npr"] = None
-            result["total_max_npr"] = None
-
-            return result
-
-        result["available"] = True
-
-        result["total_min_npr"] = round(
-            sum(
-                component["min_npr"]
-                for component in available_components
-            ),
-            2,
-        )
-
-        result["total_expected_npr"] = round(
-            sum(
-                component["expected_npr"]
-                for component in available_components
-            ),
-            2,
-        )
-
-        result["total_max_npr"] = round(
-            sum(
-                component["max_npr"]
-                for component in available_components
-            ),
-            2,
-        )
-
-        return result
-
-    # ------------------------------------------------------------------
-    # TRANSPORTATION
-    # ------------------------------------------------------------------
-
-    def get_transportation(
-        self,
-        origin: str,
-        destination: str,
-        top_k: int = 3,
-        fare_type: str = "normal",
-    ):
-        """
-        Get real transportation routes between two locations.
-
-        Data source:
-            Official Department of Transport Management (DoTM)
-            passenger fare dataset.
-        """
-
-        # TransportationService is configured with the fare type,
-        # therefore create a service for the requested fare type.
-        if fare_type != self.transport_service.fare_type:
-            service = TransportationService(
-                beam_width=self.transport_service.searcher.beam_width,
-                max_legs=self.transport_service.searcher.max_legs,
-                fare_type=fare_type,
-                fare_weight=self.transport_service.searcher.fare_weight,
-                distance_weight=self.transport_service.searcher.distance_weight,
-            )
-        else:
-            service = self.transport_service
-
-        return service.recommend(
-            origin=origin,
-            destination=destination,
-            top_k=top_k,
-        )
-
-    def get_best_transportation(
-        self,
-        origin: str,
-        destination: str,
-        fare_type: str = "normal",
-    ):
-        """
-        Return the best available transportation route.
-
-        The requested fare type is actually applied.
-        """
-
-        if fare_type != self.transport_service.fare_type:
-            service = TransportationService(
-                beam_width=self.transport_service.searcher.beam_width,
-                max_legs=self.transport_service.searcher.max_legs,
-                fare_type=fare_type,
-                fare_weight=self.transport_service.searcher.fare_weight,
-                distance_weight=self.transport_service.searcher.distance_weight,
-            )
-        else:
-            service = self.transport_service
-
-        return service.best(
-            origin=origin,
-            destination=destination,
-        )
-
-    def get_direct_transportation(
-        self,
-        origin: str,
-        destination: str,
-        fare_type: str = "normal",
-    ):
-        """
-        Return a direct DoTM route if one exists.
-        """
-
-        if fare_type != self.transport_service.fare_type:
-            service = TransportationService(
-                beam_width=self.transport_service.searcher.beam_width,
-                max_legs=self.transport_service.searcher.max_legs,
-                fare_type=fare_type,
-                fare_weight=self.transport_service.searcher.fare_weight,
-                distance_weight=self.transport_service.searcher.distance_weight,
-            )
-        else:
-            service = self.transport_service
-
-        return service.direct(
-            origin=origin,
-            destination=destination,
-        )
-
-    # ------------------------------------------------------------------
-    # TRANSPORTATION FOR ITINERARY
-    # ------------------------------------------------------------------
-
-    def add_transportation(
-        self,
-        itinerary: dict,
-        origin: str,
-        destination: str,
-        fare_type: str = "normal",
-    ):
-        """
-        Add transportation information to an itinerary.
-
-        total_fare_npr returned by TransportationService is the
-        fare per traveler. The itinerary total is calculated using
-        the number of travelers.
-        """
-
-        transport = self.get_best_transportation(
-            origin=origin,
-            destination=destination,
-            fare_type=fare_type,
-        )
-
-        if transport is None:
-            return itinerary
-
-        if "transportation" not in itinerary:
-            itinerary["transportation"] = []
-
-        itinerary["transportation"].append(transport)
-
-        travelers = max(
-            1,
-            int(itinerary.get("travelers", 1)),
-        )
-
-        route_cost = (
-            float(transport["total_fare_npr"])
-            * travelers
-        )
-
-        current_cost = float(
-            itinerary.get(
-                "total_transport_cost_npr",
-                0.0,
-            )
-        )
-
-        itinerary["total_transport_cost_npr"] = (
-            current_cost + route_cost
-        )
-
-        return itinerary
-
-    # ------------------------------------------------------------------
-    # COMPLETE TRANSPORT CHAIN
-    # ------------------------------------------------------------------
-
-    def build_transport_chain(
-        self,
-        locations: list[str],
-        fare_type: str = "normal",
-    ):
-        """
-        Build transportation between consecutive itinerary locations.
-
-        Example:
-
-            Kathmandu
-                ↓
-            Pokhara
-                ↓
-            Sarangkot
-        """
-
-        routes = []
-
-        if len(locations) < 2:
-            return routes
-
-        for i in range(len(locations) - 1):
-            origin = locations[i]
-            destination = locations[i + 1]
-
-            route = self.get_best_transportation(
-                origin=origin,
-                destination=destination,
-                fare_type=fare_type,
-            )
-
-            if route is None:
-                continue
-
-            routes.append(route)
-
-        return routes
-
-    # ------------------------------------------------------------------
-    # ITINERARY TRANSPORT COST
-    # ------------------------------------------------------------------
-
-    def calculate_transport_cost(
-        self,
-        routes: list[dict],
-        travelers: int = 1,
-    ) -> float:
-        """
-        Calculate total transportation cost for all routes.
-
-        TransportationService returns fare per traveler.
-        """
-
-        travelers = max(1, int(travelers))
-
-        per_person_total = sum(
-            float(route.get("total_fare_npr", 0))
-            for route in routes
-        )
-
-        return round(
-            per_person_total * travelers,
-            2,
-        )
-
-    # ------------------------------------------------------------------
-    # SIMPLE ITINERARY CREATION
-    # ------------------------------------------------------------------
-
-    def create_basic_itinerary(
-        self,
-        origin: str,
-        destination: str,
-        duration_days: int,
-        travelers: int = 1,
-        budget_npr: float = 0.0,
-        fare_type: str = "normal",
-    ):
-        """
-        Create the initial itinerary structure.
-
-        Transportation comes from the official DoTM dataset.
-        """
-
-        travelers = max(1, int(travelers))
-        duration_days = max(1, int(duration_days))
-
-        itinerary = {
-            "origin": origin,
-            "destination": destination,
-            "duration_days": duration_days,
-            "travelers": travelers,
-            "budget_npr": float(budget_npr),
-            "transportation": [],
-            "days": [],
-            "total_transport_cost_npr": 0.0,
-            "total_accommodation_cost_npr": 0.0,
-            "total_food_cost_npr": 0.0,
-            "total_activity_cost_npr": 0.0,
-            "total_cost_npr": 0.0,
-        }
-
-        route = self.get_best_transportation(
-            origin=origin,
-            destination=destination,
-            fare_type=fare_type,
-        )
-
-        if route is not None:
-            itinerary["transportation"].append(route)
-
-            itinerary["total_transport_cost_npr"] = (
-                float(route["total_fare_npr"])
-                * travelers
-            )
-
-        return itinerary
-
-
-# ----------------------------------------------------------------------
-# MANUAL TEST
-# ----------------------------------------------------------------------
-
-if __name__ == "__main__":
-
-    print("=" * 80)
-    print("SMARTTRIP AI - ITINERARY SERVICE")
-    print("=" * 80)
-
-    service = ItineraryService()
-
-    print("\nTesting:")
-    print("Kakadbhitta -> Pokhara")
-    print("-" * 80)
-
-    # --------------------------------------------------------------
-    # Test 1: 2 travelers, normal fare
-    # --------------------------------------------------------------
-
-    itinerary = service.create_basic_itinerary(
-        origin="Kakadbhitta",
-        destination="Pokhara",
-        duration_days=3,
-        travelers=2,
-        budget_npr=30000,
-        fare_type="normal",
-    )
-
-    print("\nITINERARY")
-    print("-" * 80)
-
-    print(f"Origin       : {itinerary['origin']}")
-    print(f"Destination  : {itinerary['destination']}")
-    print(f"Duration     : {itinerary['duration_days']} days")
-    print(f"Travelers    : {itinerary['travelers']}")
-    print(f"Budget       : NPR {itinerary['budget_npr']:,.2f}")
-
-    # --------------------------------------------------------------
-    # Transportation
-    # --------------------------------------------------------------
-
-    print("\nTRANSPORTATION")
-    print("-" * 80)
-
-    for route in itinerary["transportation"]:
-
-        print(
-            f"{route['origin']} -> "
-            f"{route['destination']}"
-        )
-
-        print(
-            f"Distance     : "
-            f"{route['total_distance_km']} km"
-        )
-
-        print(
-            f"Fare/person  : "
-            f"NPR {route['total_fare_npr']:,.2f}"
-        )
-
-        print(
-            f"Travelers    : "
-            f"{itinerary['travelers']}"
-        )
-
-        print(
-            f"Total fare   : "
-            f"NPR {itinerary['total_transport_cost_npr']:,.2f}"
-        )
-
-        print(
-            f"Fare type    : "
-            f"{route['fare_type']}"
-        )
-
-        print(
-            f"Source       : "
-            f"{route['source_type']}"
-        )
-
-    # --------------------------------------------------------------
-    # Test transport cost independently
-    # --------------------------------------------------------------
-
-    transport_cost = service.calculate_transport_cost(
-        itinerary["transportation"],
-        travelers=itinerary["travelers"],
-    )
-
-    print(
-        f"\nCalculated transport cost : "
-        f"NPR {transport_cost:,.2f}"
-    )
-
-    # --------------------------------------------------------------
-    # Budget
-    # --------------------------------------------------------------
-
-    print("\nBUDGET")
-    print("-" * 80)
-
-    budget = service.calculate_budget(
-        itinerary=itinerary,
-        travelers=2,
-        nights=2,
-    )
-
-    transport = budget["components"]["transport"]
-
-    print(
-        f"Transport source : "
-        f"{transport.get('source')}"
-    )
-
-    print(
-        f"Fare type        : "
-        f"{transport.get('fare_type')}"
-    )
-
-    print(
-        f"Distance         : "
-        f"{transport.get('distance_km')} km"
-    )
-
-    print(
-        f"Transport total  : "
-        f"NPR {transport['expected_npr']:,.2f}"
-    )
-
-    print(
-        f"Budget available : "
-        f"{budget['available']}"
-    )
-
-    print(
-        f"Expected total   : "
-        f"NPR {budget['total_expected_npr']:,.2f}"
-    )
-
-        # --------------------------------------------------------------
-    # ACTIVITY RECOMMENDATION + SCHEDULING
-    # --------------------------------------------------------------
-
-    print("\nACTIVITY RECOMMENDATION")
-    print("-" * 80)
-
-    activity_result = service.generate_activity_itinerary(
-        destination="Lalitpur",
-        interests=["culture", "heritage"],
-        season="autumn",
-        number_of_days=2,
-        user_latitude=27.6667,
-        user_longitude=85.3333,
-        max_distance_km=50,
-        preferred_duration_hours=2.0,
-        top_k=20,
-    )
-
-    print(
-        f"Recommendations : "
-        f"{activity_result['recommendation_count']}"
-    )
-
-    optimized = activity_result["optimized_itinerary"]
-
-    days = (
-        optimized.get("days")
-        or optimized.get("itinerary")
-        or []
-    )
-
-    print(
-        f"Scheduled days  : "
-        f"{len(days)}"
-    )
-
-    for index, day in enumerate(days, start=1):
-
-        print(f"\nDay {index}")
-
-        items = (
-            day.get("attractions")
-            or day.get("items")
-            or day.get("places")
-            or day.get("stops")
-            or []
-        )
-
-        for item in items:
-
-            if isinstance(item, dict):
-                name = (
-                    item.get("attraction_name")
-                    or item.get("name")
-                    or item.get("place_name")
-                    or "Unknown"
-                )
-            else:
-                name = str(item)
-
-            print(f"  - {name}")
-
-    print("\n" + "=" * 80)
-    print("ITINERARY SERVICE TEST COMPLETE")
-    print("=" * 80)

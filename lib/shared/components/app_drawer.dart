@@ -14,6 +14,12 @@ class AppDrawer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final auth = Provider.of<AuthProvider>(context);
+    final userName = auth.user?['name']?.toString().trim();
+    final welcomeName = (userName != null && userName.isNotEmpty)
+        ? userName
+        : 'Traveler';
+
     return Drawer(
       child: SafeArea(
         child: Column(
@@ -37,7 +43,7 @@ class AppDrawer extends StatelessWidget {
                           ),
                         ),
                         Text(
-                          "Welcome, Kiran",
+                          "Welcome, $welcomeName",
                           style: TextStyle(
                             fontSize: 13,
                             color: Colors.grey.shade600,
@@ -57,9 +63,7 @@ class AppDrawer extends StatelessWidget {
               ),
               title: const Text("New Chat"),
               onTap: () {
-                final auth = Provider.of<AuthProvider>(context, listen: false);
                 final chat = Provider.of<ChatProvider>(context, listen: false);
-
                 if (auth.token != null) {
                   chat.resetChat(auth.token!);
                 }
@@ -92,7 +96,6 @@ class AppDrawer extends StatelessWidget {
                 );
               },
             ),
-
             ListTile(
               leading: const Icon(Icons.person_outline, color: Colors.indigo),
               title: const Text("Profile"),

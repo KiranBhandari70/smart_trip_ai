@@ -258,4 +258,27 @@ class ChatProvider extends ChangeNotifier {
       notifyListeners();
     }
   }
+
+  void updateItinerary(Map<String, dynamic> updated) {
+    final normalized = TripModel.fromJson(updated).data;
+    final updatedId = normalized['_id']?.toString();
+    if (_currentItinerary != null &&
+        (_currentItinerary!['_id']?.toString() == updatedId ||
+            updatedId == null)) {
+      _currentItinerary = normalized;
+    }
+    for (int i = 0; i < _messages.length; i++) {
+      final msgItinerary = _messages[i].itinerary;
+      if (msgItinerary != null &&
+          (msgItinerary['_id']?.toString() == updatedId || updatedId == null)) {
+        _messages[i] = MessageModel(
+          text: _messages[i].text,
+          sender: _messages[i].sender,
+          timestamp: _messages[i].timestamp,
+          itinerary: normalized,
+        );
+      }
+    }
+    notifyListeners();
+  }
 }

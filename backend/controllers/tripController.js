@@ -1,4 +1,5 @@
 import Trip from "../models/tripModel.js";
+import Conversation from "../models/conversationModel.js";
 import { generateAndSaveTrip } from "../services/tripGenerationService.js";
 
 export const createGenerateTripController = (generate = generateAndSaveTrip) =>
@@ -18,11 +19,19 @@ export const generateTrip = createGenerateTripController();
  */
 export const saveTrip = async (req, res, next) => {
   try {
+    const { _id, userId: _ignoredUserId, ...safeBody } = req.body || {};
     const tripData = {
-      ...req.body,
-      userId: req.user.id
+      ...safeBody,
+      userId: req.user.id,
+      status: 'saved',
     };
-    const trip = await Trip.create(tripData);
+    const trip = _id
+      ? await Trip.findOneAndUpdate(
+          { _id, userId: req.user.id },
+          tripData,
+          { new: true, upsert: true, runValidators: true }
+        )
+      : await Trip.create(tripData);
     res.status(201).json({
       success: true,
       data: trip
@@ -52,9 +61,10 @@ export const getUserTrips = async (req, res, next) => {
  */
 export const updateTrip = async (req, res, next) => {
   try {
+    const { _id: _ignoredId, userId: _ignoredUserId, ...updateFields } = req.body || {};
     const trip = await Trip.findOneAndUpdate(
       { _id: req.params.id, userId: req.user.id },
-      req.body,
+      updateFields,
       { new: true, runValidators: true }
     );
 
@@ -63,6 +73,17 @@ export const updateTrip = async (req, res, next) => {
         success: false,
         message: 'Trip not found'
       });
+    }
+
+    // Keep any chat conversation referencing this itinerary in sync
+    try {
+      const tripObj = typeof trip.toObject === 'function' ? trip.toObject() : trip;
+      await Conversation.updateMany(
+        { userId: req.user.id, 'lastItinerary._id': trip._id },
+        { $set: { lastItinerary: tripObj } }
+      );
+    } catch {
+      // Non-fatal if conversation sync fails
     }
 
     res.status(200).json({

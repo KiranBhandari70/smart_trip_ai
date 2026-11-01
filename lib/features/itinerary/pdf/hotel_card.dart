@@ -20,16 +20,16 @@ pw.Page buildHotelPage(Map<String, dynamic> itinerary) {
         crossAxisAlignment: pw.CrossAxisAlignment.start,
         children: [
           pw.Text("Recommended Accommodation", style: PdfTheme.title()),
-
           pw.SizedBox(height: 25),
-
-          if (hotel == null)
+          if (hotel == null || hotel is! Map)
             pw.Text(
               "No accommodation recommendation available.",
               style: PdfTheme.body(),
             )
           else
-            _hotelCard(hotel),
+            _hotelCard(Map<String, dynamic>.from(hotel)),
+          pw.Spacer(),
+          pw.Divider(),
           buildFooter(context),
         ],
       );
@@ -46,26 +46,25 @@ pw.Widget _hotelCard(Map<String, dynamic> hotel) {
       crossAxisAlignment: pw.CrossAxisAlignment.start,
       children: [
         pw.Text(
-          hotel["name"] ?? hotel["hotel_name"] ?? "Recommended accommodation",
+          (hotel["name"] ?? hotel["hotel_name"] ?? "Recommended accommodation")
+              .toString(),
           style: pw.TextStyle(font: PdfAssets.bold, fontSize: 20),
         ),
-
         pw.SizedBox(height: 15),
-
         _infoRow(
           "Rating",
           (hotel["rating"] ?? hotel["rating_score"])?.toString() ?? "-",
         ),
-
         _infoRow(
           "Price",
           "NPR ${hotel["price_per_night"] ?? hotel["price_per_night_npr"] ?? "-"} / night",
         ),
-
-        _infoRow("Address", hotel["address"] ?? hotel["location"] ?? "-"),
-
-        _infoRow("Distance", "${hotel["distance_km"] ?? "-"} km"),
-
+        _infoRow(
+          "Address",
+          (hotel["address"] ?? hotel["location"] ?? "-").toString(),
+        ),
+        if (hotel["distance_km"] != null)
+          _infoRow("Distance", "${hotel["distance_km"]} km"),
         if (hotel["room_name"] != null)
           _infoRow("Room", hotel["room_name"].toString()),
         if (hotel["total_cost_npr"] != null)
@@ -75,19 +74,18 @@ pw.Widget _hotelCard(Map<String, dynamic> hotel) {
           ),
         if (hotel["price_source"] != null)
           _infoRow("Price source", hotel["price_source"].toString()),
-
-        pw.SizedBox(height: 20),
-
-        pw.Text("Amenities", style: PdfTheme.heading()),
-
-        pw.SizedBox(height: 10),
-
-        ...(hotel["amenities"] as List<dynamic>? ?? []).map(
-          (item) => pw.Padding(
-            padding: const pw.EdgeInsets.only(bottom: 4),
-            child: pw.Text("• $item", style: PdfTheme.body()),
+        if (hotel["amenities"] is List &&
+            (hotel["amenities"] as List).isNotEmpty) ...[
+          pw.SizedBox(height: 20),
+          pw.Text("Amenities", style: PdfTheme.heading()),
+          pw.SizedBox(height: 10),
+          ...(hotel["amenities"] as List<dynamic>).map(
+            (item) => pw.Padding(
+              padding: const pw.EdgeInsets.only(bottom: 4),
+              child: pw.Text("• $item", style: PdfTheme.body()),
+            ),
           ),
-        ),
+        ],
       ],
     ),
   );
@@ -103,7 +101,6 @@ pw.Widget _infoRow(String title, String value) {
           width: 90,
           child: pw.Text(title, style: PdfTheme.heading()),
         ),
-
         pw.Expanded(child: pw.Text(value, style: PdfTheme.body())),
       ],
     ),

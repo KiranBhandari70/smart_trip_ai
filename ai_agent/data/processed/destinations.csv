@@ -1,4 +1,4 @@
-﻿destination_id,district_id,destination_name,destination_type,description,latitude,longitude,recommended_days
+destination_id,district_id,destination_name,destination_type,description,latitude,longitude,recommended_days
 DEST001,D001,Pokhara,City / Travel Hub,"Major tourism hub with lakes, mountain views, cultural sites, museums and adventure activities.",28.2096,83.9856,3-4 days
 DEST002,D001,Sarangkot,Hill / Viewpoint,"Hill destination known for sunrise, sunset and panoramic Himalayan views; also a major paragliding launch area.",28.2417,83.9667,0.5 -1 day
 DEST003,D001,Begnas Lake,Lake / Nature,"Scenic lake area suitable for boating, fishing and relaxation.",28.1739,84.0973,0.5 -1 day
@@ -51,7 +51,7 @@ DEST049,D005,Nagarkot,Hill Station / Viewpoint,Hill station on the north-eastern
 DEST050,D005,Suryabinayak,Pilgrimage / Forest Site,"Southern edge of Bhaktapur, site of the Suryabinayak (Ganesh) temple set in a forest; also the base for visiting Doleshwar Mahadev.",27.654,85.428,1
 DEST051,D005,Madhyapur Thimi,Historic Newar Town,"Ancient Newar town between Kathmandu and Bhaktapur known for pottery, farming, the Balkumari Temple and the Sindoor Jatra.",27.68,85.387,1
 DEST052,D005,Bode,Historic Newar Village,"Ancient settlement in Madhyapur Thimi with the Mahalaxmi Temple, Nil Barahi Temple and the tongue-piercing festival of Biska Jatra.",27.692,85.382,1
-DEST053,D006,Jomsom,Town / District headquarters,Administrative and commercial centre of Mustang district on the banks of the Kali Gandaki; base for Lower Mustang with views of Dhaulagiri and Nilgiri; site of the district's only airport.,,,1-2 days
+DEST053,D006,Jomsom,Town / District headquarters,Administrative and commercial centre of Mustang district on the banks of the Kali Gandaki; base for Lower Mustang with views of Dhaulagiri and Nilgiri; site of the district's only airport.,28.7806,83.7225,1-2 days
 DEST054,D006,Marpha,Village (Thakali),"Stone-paved Thakali village in the Panch Gaon area on the Annapurna Circuit route, known as Nepal's apple capital for orchards, apple products and brandy; a Tibetan refugee settlement lies just south across the river.",28.753657,83.686084,1-2 days
 DEST055,D006,Tukuche,Village (heritage),"Village south of Marpha in Lower Mustang with several officially recognised monasteries, a gate chorten (kani), a mani wall and caves.",28.708453,83.644279,1-2 days
 DEST056,D006,Thini,Village (Panch Gaon),"Described as the oldest village of Panch Gaon and formerly its most important town; has a Bon monastery and an old armoury, about half an hour from Jomsom.",28.764884,83.708195,1-2 days
@@ -63,10 +63,10 @@ DEST061,D006,Tsarang (Charang),Village (Upper Mustang),Upper Mustang village wit
 DEST062,D006,Lo Manthang,Walled medieval city,"Walled former capital of the Kingdom of Lo (monarchy ended 2008) at about 3,840 m, with a five-storey royal palace, major monasteries and the annual Tiji festival.",29.182889,83.956927,1-2 days
 DEST063,D007,Ilam Bazaar,Town / District HQ,"District headquarters, about 600 km from Kathmandu at roughly 1,627 m. Ilam's tea farms are a major tourist attraction in Koshi Province.",26.90833,87.92639,2
 DEST064,D007,Mai Pokhari,Wetland / Pilgrimage site,"Ramsar-listed (2008) mid-hill wetland with a nine-cornered pond, sacred to Hindus, Buddhists and the Kirat community; over 300 bird species recorded.",27.00694,87.93,2
-DEST065,D007,Kanyam,Tea estate town,Town in Suryodaya Municipality known for its tea gardens and picnic spots.,,,1
-DEST066,D007,Fikkal (Phikkal Bazar),Market town / Tea trade hub,"Business hub of eastern Ilam on the Mechi Highway; trades tea leaf, processed tea, ginger, broomsticks and cardamom; weekly Thursday haat.",,,1
-DEST067,D007,Shree Antu Danda,Viewpoint / Homestay village,"Hilltop at about 2,328 m known for sunrise and sunset views of Kanchenjunga; origin of homestay tradition in the area; Lepcha culture.",,,2
+DEST065,D007,Kanyam,Tea estate town,Town in Suryodaya Municipality known for its tea gardens and picnic spots.,26.8686,88.0672,1
+DEST066,D007,Fikkal (Phikkal Bazar),Market town / Tea trade hub,"Business hub of eastern Ilam on the Mechi Highway; trades tea leaf, processed tea, ginger, broomsticks and cardamom; weekly Thursday haat.",26.8931,88.0689,1
+DEST067,D007,Shree Antu Danda,Viewpoint / Homestay village,"Hilltop at about 2,328 m known for sunrise and sunset views of Kanchenjunga; origin of homestay tradition in the area; Lepcha culture.",26.9158,88.1172,2
 DEST068,D007,Sandakpur,Trekking destination / Border peak,"Ilam's highest point (3,636 m) on the Nepal-India border; views of Kanchenjunga and the eastern Himalaya; habitat of red panda, musk deer and danphe.",27.10583,88.00167,3
-DEST069,D007,Chhintapu,Highland viewpoint / Forest,"High ridge (about 3,400 m per one source) with rhododendron forest and wildlife; reached by roughly 4 hours' trek from Ilam Bazaar.",,,1
-DEST070,D007,Deumai (Gajurmukhi & Siddhithumka),Pilgrimage / Viewpoint area,Municipality along the Deumai River containing the Gajurmukhi cave-temple pilgrimage site and the Siddhithumka sunrise/sunset viewpoint.,,,2
-DEST071,D007,Hangetham & Choyatar,Forest / Wildlife area,"Forest area at about 2,170 m in Jamuna, known for fog, dense trees and wildlife such as red panda, leopard, thar and black bear.",,,1
+DEST069,D007,Chhintapu,Highland viewpoint / Forest,"High ridge (about 3,400 m per one source) with rhododendron forest and wildlife; reached by roughly 4 hours' trek from Ilam Bazaar.",27.0833,87.9167,1
+DEST070,D007,Deumai (Gajurmukhi & Siddhithumka),Pilgrimage / Viewpoint area,Municipality along the Deumai River containing the Gajurmukhi cave-temple pilgrimage site and the Siddhithumka sunrise/sunset viewpoint.,26.95,87.7833,2
+DEST071,D007,Hangetham & Choyatar,Forest / Wildlife area,"Forest area at about 2,170 m in Jamuna, known for fog, dense trees and wildlife such as red panda, leopard, thar and black bear.",27.0333,87.9833,1

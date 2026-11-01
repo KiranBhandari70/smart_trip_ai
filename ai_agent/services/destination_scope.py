@@ -1,4 +1,4 @@
-"""Validate a requested place against the recommendation model's trained data."""
+"""Validate or suggest a requested place against the recommendation model's trained data."""
 
 import math
 
@@ -42,7 +42,11 @@ def destination_coordinates(ranker, requested):
         return None
     destination = requested.get("destination")
     if destination is not None:
-        getter = destination.get if hasattr(destination, "get") else lambda key, default=None: destination[key] if key in destination else default
+        getter = (
+            destination.get
+            if hasattr(destination, "get")
+            else lambda key, default=None: destination[key] if key in destination else default
+        )
         pair = _finite_pair(getter("latitude"), getter("longitude"))
         if pair:
             return pair
@@ -66,3 +70,70 @@ def destination_coordinates(ranker, requested):
             if pair:
                 return pair
     return None
+
+
+def suggest_trained_destination(
+    ranker,
+    interests: list[str] | None = None,
+    season: str | None = None,
+    travel_type: str | None = None,
+    origin: str | None = None,
+) -> dict:
+    """Suggest the best-matching trained destination for user preferences."""
+    requested_interests = [
+        str(item).strip().lower()
+        for item in (interests or [])
+        if str(item).strip()
+    ]
+    travel_style = str(travel_type or "").strip().lower()
+    if travel_style == "adventure" and "adventure" not in requested_interests:
+        requested_interests.append("adventure")
+    elif travel_style == "family" and "culture" not in requested_interests:
+        requested_interests.append("culture")
+
+    origin_clean = str(origin or "").strip().lower()
+    candidates = ["Pokhara", "Chitwan", "Lalitpur", "Bhaktapur", "Ilam", "Mustang", "Kathmandu"]
+    best_name = "Pokhara"
+    best_score = -1.0
+
+    for candidate in candidates:
+        if origin_clean and candidate.lower() == origin_clean and len(candidates) > 1:
+            continue
+        try:
+            resolved = validate_trained_destination(ranker, candidate)
+            coords = destination_coordinates(ranker, resolved)
+            if not coords or not hasattr(ranker, "rank"):
+                continue
+            ranked = ranker.rank(
+                interests=requested_interests or ["nature", "culture"],
+                destination=candidate,
+                season=season or "autumn",
+                user_latitude=coords[0],
+                user_longitude=coords[1],
+                max_distance_km=50.0,
+                preferred_duration_hours=2.0,
+                top_k=5,
+            )
+            if ranked:
+                avg_score = sum(
+                    float(item.get("final_score") or item.get("score") or 0.0)
+                    for item in ranked
+                ) / len(ranked)
+                if avg_score > best_score:
+                    best_score = avg_score
+                    best_name = str(resolved.get("name") or candidate)
+        except Exception:
+            continue
+
+    resolved = validate_trained_destination(ranker, best_name)
+    coords = destination_coordinates(ranker, resolved)
+    result = {
+        "supported": True,
+        "suggested": True,
+        "destination": str(resolved.get("name") or best_name),
+        "district_id": str(resolved.get("district_id")),
+    }
+    if coords:
+        result["latitude"] = coords[0]
+        result["longitude"] = coords[1]
+    return result

@@ -4,6 +4,24 @@ import '../constants/api_constants.dart';
 import '../../features/itinerary/models/trip_model.dart';
 
 class ApiService {
+  static Map<String, dynamic> _decodeResponse(http.Response response) {
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        return decoded;
+      }
+      return {
+        "success": false,
+        "message": "Invalid response format (${response.statusCode}).",
+      };
+    } catch (_) {
+      return {
+        "success": false,
+        "message": "Server error (${response.statusCode}).",
+      };
+    }
+  }
+
   // Send OTP
   static Future<Map<String, dynamic>> sendOTP({
     required String name,
@@ -15,7 +33,7 @@ class ApiService {
         headers: {"Content-Type": "application/json"},
         body: jsonEncode({"name": name, "email": email}),
       );
-      return jsonDecode(response.body);
+      return _decodeResponse(response);
     } catch (e) {
       return {"success": false, "message": "Connection failed: $e"};
     }
@@ -39,7 +57,7 @@ class ApiService {
           "otp": otp,
         }),
       );
-      return jsonDecode(response.body);
+      return _decodeResponse(response);
     } catch (e) {
       return {"success": false, "message": "Connection failed: $e"};
     }
@@ -55,7 +73,7 @@ class ApiService {
         headers: {"Content-Type": "application/json"},
         body: jsonEncode({"email": email}),
       );
-      return jsonDecode(response.body);
+      return _decodeResponse(response);
     } catch (e) {
       return {"success": false, "message": "Connection failed: $e"};
     }
@@ -73,7 +91,7 @@ class ApiService {
         headers: {"Content-Type": "application/json"},
         body: jsonEncode({"email": email, "otp": otp, "password": password}),
       );
-      return jsonDecode(response.body);
+      return _decodeResponse(response);
     } catch (e) {
       return {"success": false, "message": "Connection failed: $e"};
     }
@@ -90,8 +108,7 @@ class ApiService {
         headers: {"Content-Type": "application/json"},
         body: jsonEncode({"email": email, "password": password}),
       );
-
-      return jsonDecode(response.body);
+      return _decodeResponse(response);
     } catch (e) {
       return {"success": false, "message": "Connection failed: $e"};
     }
@@ -104,15 +121,26 @@ class ApiService {
     required String googleId,
   }) async {
     try {
-      final response = await http.post(
-        Uri.parse("${ApiConstants.baseUrl}${ApiConstants.googleLogin}"),
-        headers: {"Content-Type": "application/json"},
-        body: jsonEncode({"name": name, "email": email, "googleId": googleId}),
-      ).timeout(const Duration(seconds: 30));
-      return jsonDecode(response.body);
+      final response = await http
+          .post(
+            Uri.parse("${ApiConstants.baseUrl}${ApiConstants.googleLogin}"),
+            headers: {"Content-Type": "application/json"},
+            body: jsonEncode({
+              "name": name,
+              "email": email,
+              "googleId": googleId,
+            }),
+          )
+          .timeout(const Duration(seconds: 30));
+      return _decodeResponse(response);
     } catch (e) {
       return {"success": false, "message": "Connection failed: $e"};
     }
+  }
+
+  // Fetch authenticated user profile
+  static Future<Map<String, dynamic>> getMe(String token) async {
+    return await get(endpoint: ApiConstants.me, token: token);
   }
 
   // Generic GET
@@ -131,7 +159,7 @@ class ApiService {
           )
           .timeout(const Duration(seconds: 120));
 
-      return jsonDecode(response.body);
+      return _decodeResponse(response);
     } catch (e) {
       return {
         "success": false,
@@ -158,7 +186,7 @@ class ApiService {
           )
           .timeout(const Duration(seconds: 30));
 
-      return jsonDecode(response.body);
+      return _decodeResponse(response);
     } catch (e) {
       return {
         "success": false,
@@ -167,8 +195,7 @@ class ApiService {
     }
   }
 
-  /// Generates and persists a trip through Express. The backend's generation
-  /// route has a longer timeout because it calls the Python itinerary service.
+  /// Generates and persists a trip through Express.
   static Future<Map<String, dynamic>> generateTrip({
     required Map<String, dynamic> request,
     required String token,
@@ -231,7 +258,13 @@ class ApiService {
     Map<String, dynamic> tripData,
     String token,
   ) async {
-    return await post(endpoint: "/trips", body: tripData, token: token);
+    final result = await post(endpoint: "/trips", body: tripData, token: token);
+    if (result['success'] == true && result['data'] is Map) {
+      result['data'] = TripModel.fromJson(
+        Map<String, dynamic>.from(result['data'] as Map),
+      ).toJson();
+    }
+    return result;
   }
 
   static Future<Map<String, dynamic>> updateTrip(
@@ -248,9 +281,33 @@ class ApiService {
         },
         body: jsonEncode(tripData),
       );
-      return jsonDecode(response.body);
+      final decoded = _decodeResponse(response);
+      if (decoded['success'] == true && decoded['data'] is Map) {
+        decoded['data'] = TripModel.fromJson(
+          Map<String, dynamic>.from(decoded['data'] as Map),
+        ).toJson();
+      }
+      return decoded;
     } catch (e) {
       return {"success": false, "message": "Update failed: $e"};
+    }
+  }
+
+  static Future<Map<String, dynamic>> deleteTrip(
+    String tripId,
+    String token,
+  ) async {
+    try {
+      final response = await http.delete(
+        Uri.parse("${ApiConstants.baseUrl}/trips/$tripId"),
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": "Bearer $token",
+        },
+      );
+      return _decodeResponse(response);
+    } catch (e) {
+      return {"success": false, "message": "Delete failed: $e"};
     }
   }
 

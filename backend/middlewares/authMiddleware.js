@@ -1,9 +1,8 @@
 import jwt from 'jsonwebtoken';
 import { config } from '../config/env.js';
-import User from '../models/usermodel.js';
+import User from '../models/userModel.js';
 
 export const protect = async (req, res, next) => {
-
   try {
     let token;
     if (
@@ -15,14 +14,12 @@ export const protect = async (req, res, next) => {
 
     if (!token) {
       return res.status(401).json({
+        success: false,
         message: 'Unauthorized',
       });
     }
 
-    const decoded = jwt.verify(
-      token,
-      config.jwtSecret
-    );
+    const decoded = jwt.verify(token, config.jwtSecret);
     req.user = await User.findById(decoded.id);
 
     if (!req.user) {
@@ -35,10 +32,9 @@ export const protect = async (req, res, next) => {
     if (typeof next === 'function') {
       next();
     }
-
-  } catch (error) {
-
+  } catch {
     return res.status(401).json({
+      success: false,
       message: 'Invalid Token',
     });
   }

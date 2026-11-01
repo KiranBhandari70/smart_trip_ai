@@ -8,13 +8,30 @@ import '../models/trip_model.dart';
 import 'itinerary_screen.dart';
 
 class GenerateTripScreen extends StatefulWidget {
-  const GenerateTripScreen({super.key});
+  final Map<String, dynamic>? initialPreferences;
+
+  const GenerateTripScreen({super.key, this.initialPreferences});
 
   @override
   State<GenerateTripScreen> createState() => _GenerateTripScreenState();
 }
 
 class _GenerateTripScreenState extends State<GenerateTripScreen> {
+  static const List<String> _travelTypes = [
+    'solo',
+    'family',
+    'adventure',
+    'couple',
+    'friends',
+  ];
+  static const List<String> _seasons = [
+    'spring',
+    'summer',
+    'autumn',
+    'winter',
+    'monsoon',
+  ];
+
   final _formKey = GlobalKey<FormState>();
   final _origin = TextEditingController();
   final _destination = TextEditingController();
@@ -23,7 +40,44 @@ class _GenerateTripScreenState extends State<GenerateTripScreen> {
   final _budget = TextEditingController();
   final _interests = TextEditingController();
   String? _season;
+  String _travelType = 'solo';
   bool _submitted = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final prefs = widget.initialPreferences;
+    if (prefs != null) {
+      if (prefs['origin'] != null) {
+        _origin.text = prefs['origin'].toString();
+      }
+      if (prefs['destination'] != null &&
+          prefs['destination'].toString().toLowerCase() != 'suggest') {
+        _destination.text = prefs['destination'].toString();
+      }
+      if (prefs['number_of_days'] != null) {
+        _days.text = prefs['number_of_days'].toString();
+      }
+      if (prefs['travelers'] != null) {
+        _travelers.text = prefs['travelers'].toString();
+      }
+      if (prefs['budget'] != null) {
+        _budget.text = prefs['budget'].toString();
+      }
+      if (prefs['interests'] is List) {
+        _interests.text = (prefs['interests'] as List).join(', ');
+      }
+      final initialSeason = prefs['season']?.toString().toLowerCase();
+      if (initialSeason != null && _seasons.contains(initialSeason)) {
+        _season = initialSeason;
+      }
+      final initialType =
+          (prefs['travel_type'] ?? prefs['travelType'])?.toString().toLowerCase();
+      if (initialType != null && _travelTypes.contains(initialType)) {
+        _travelType = initialType;
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -75,6 +129,7 @@ class _GenerateTripScreenState extends State<GenerateTripScreen> {
       budgetNpr: double.parse(_budget.text),
       interests: _interests.text.split(','),
       season: _season!,
+      travelType: _travelType,
     ).toJson();
     if (request['interests'].isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -129,7 +184,38 @@ class _GenerateTripScreenState extends State<GenerateTripScreen> {
                 ),
                 const SizedBox(height: 18),
                 _field(_origin, 'Origin', validator: _required),
-                _field(_destination, 'Destination', validator: _required),
+                _field(
+                  _destination,
+                  'Destination',
+                  hintText: 'e.g. Pokhara (or leave blank for AI suggestion)',
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: DropdownButtonFormField<String>(
+                    value: _travelType,
+                    decoration: InputDecoration(
+                      labelText: 'Travel Type',
+                      border: const OutlineInputBorder(),
+                      filled: true,
+                      fillColor: Colors.white.withValues(alpha: .8),
+                    ),
+                    items: _travelTypes
+                        .map(
+                          (type) => DropdownMenuItem(
+                            value: type,
+                            child: Text(
+                              type[0].toUpperCase() + type.substring(1),
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (value) {
+                      if (value != null) {
+                        setState(() => _travelType = value);
+                      }
+                    },
+                  ),
+                ),
                 Row(
                   children: [
                     Expanded(
@@ -165,24 +251,23 @@ class _GenerateTripScreenState extends State<GenerateTripScreen> {
                   validator: _required,
                 ),
                 DropdownButtonFormField<String>(
-                  initialValue: _season,
+                  value: _season,
                   decoration: InputDecoration(
                     labelText: 'Season',
                     errorText: _submitted && _season == null
                         ? 'Choose a season.'
                         : null,
                   ),
-                  items:
-                      const ['spring', 'summer', 'autumn', 'winter', 'monsoon']
-                          .map(
-                            (season) => DropdownMenuItem(
-                              value: season,
-                              child: Text(
-                                season[0].toUpperCase() + season.substring(1),
-                              ),
-                            ),
-                          )
-                          .toList(),
+                  items: _seasons
+                      .map(
+                        (season) => DropdownMenuItem(
+                          value: season,
+                          child: Text(
+                            season[0].toUpperCase() + season.substring(1),
+                          ),
+                        ),
+                      )
+                      .toList(),
                   onChanged: (value) => setState(() => _season = value),
                 ),
                 const SizedBox(height: 22),
@@ -205,7 +290,7 @@ class _GenerateTripScreenState extends State<GenerateTripScreen> {
                 ),
                 const SizedBox(height: 10),
                 const Text(
-                  'Destination coordinates are resolved by the backend when available.',
+                  'Leave destination blank to let Smart Trip AI suggest the best match for your interests & budget.',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 12, color: Colors.black54),
                 ),
@@ -220,6 +305,7 @@ class _GenerateTripScreenState extends State<GenerateTripScreen> {
   Widget _field(
     TextEditingController controller,
     String label, {
+    String? hintText,
     TextInputType? keyboardType,
     String? Function(String?)? validator,
   }) => Padding(
@@ -230,6 +316,7 @@ class _GenerateTripScreenState extends State<GenerateTripScreen> {
       validator: validator,
       decoration: InputDecoration(
         labelText: label,
+        hintText: hintText,
         border: const OutlineInputBorder(),
         filled: true,
         fillColor: Colors.white.withValues(alpha: .8),

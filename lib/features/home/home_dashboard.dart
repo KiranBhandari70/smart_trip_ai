@@ -6,6 +6,7 @@ import '../chat/models/message_model.dart';
 import '../chat/providers/chat_provider.dart';
 import '../itinerary/widgets/itinerary_card.dart';
 import '../itinerary/presentation/generate_trip_screen.dart';
+import '../profile/presentation/profile_screen.dart';
 
 class HomeDashboard extends StatefulWidget {
   const HomeDashboard({super.key});
@@ -14,21 +15,14 @@ class HomeDashboard extends StatefulWidget {
   State<HomeDashboard> createState() => _HomeDashboardState();
 }
 
-class _HomeDashboardState extends State<HomeDashboard>
-    with TickerProviderStateMixin {
+class _HomeDashboardState extends State<HomeDashboard> {
   final TextEditingController _inputController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
-  late AnimationController _typingController;
   int _lastObservedMessageCount = -1;
 
   @override
   void initState() {
     super.initState();
-
-    _typingController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1200),
-    )..repeat();
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final auth = Provider.of<AuthProvider>(context, listen: false);
@@ -43,7 +37,6 @@ class _HomeDashboardState extends State<HomeDashboard>
 
   @override
   void dispose() {
-    _typingController.dispose();
     _inputController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -151,10 +144,16 @@ class _HomeDashboardState extends State<HomeDashboard>
             ),
           ),
           const Spacer(),
-          CircleAvatar(
-            radius: 20,
-            backgroundColor: Colors.indigo.shade50,
-            child: const Icon(Icons.person, size: 20, color: Colors.indigo),
+          GestureDetector(
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const ProfileScreen()),
+            ),
+            child: CircleAvatar(
+              radius: 20,
+              backgroundColor: Colors.indigo.shade50,
+              child: const Icon(Icons.person, size: 20, color: Colors.indigo),
+            ),
           ),
         ],
       ),
@@ -223,7 +222,6 @@ class _HomeDashboardState extends State<HomeDashboard>
         crossAxisCount: 2,
         crossAxisSpacing: 12,
         mainAxisSpacing: 12,
-        // Keep enough vertical room for long prompt labels on narrow phones.
         childAspectRatio: 1.2,
       ),
       itemCount: prompts.length,
@@ -277,7 +275,8 @@ class _HomeDashboardState extends State<HomeDashboard>
   Widget _buildMessageRow(MessageModel message, bool isLast) {
     final isUser = message.sender == MessageSender.user;
     final chatProvider = Provider.of<ChatProvider>(context, listen: false);
-    final itineraryToShow = message.itinerary ?? (isLast ? chatProvider.currentItinerary : null);
+    final itineraryToShow =
+        message.itinerary ?? (isLast ? chatProvider.currentItinerary : null);
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),

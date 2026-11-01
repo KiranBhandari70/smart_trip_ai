@@ -5,7 +5,7 @@ class ApiConstants {
   static final String baseUrl = _normalizeBaseUrl(
     const String.fromEnvironment(
       'API_BASE_URL',
-      defaultValue: 'http://192.168.1.50:5000/api',
+      defaultValue: 'http://192.168.1.5:5000/api',
     ).trim(),
   );
 
@@ -18,11 +18,8 @@ class ApiConstants {
 
   static const String login = '/auth/login';
   static const String googleLogin = '/auth/google-login';
-  static const String register = '/auth/register';
   static const String me = '/auth/me';
   static const String generateTrip = '/trips/generate';
-  static const String recommendations = '/trip/recommendations';
   static const String chat = '/chat';
-  static const String chatHistory = '/chat/history';
   static const String resetChat = '/chat/reset';
 }

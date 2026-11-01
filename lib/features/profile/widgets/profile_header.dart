@@ -2,17 +2,18 @@ import 'package:flutter/material.dart';
 
 class ProfileHeader extends StatelessWidget {
   final Map<String, dynamic> user;
+  final Map<String, dynamic>? latestTrip;
 
   const ProfileHeader({
     super.key,
     required this.user,
+    this.latestTrip,
   });
 
   @override
   Widget build(BuildContext context) {
-    final DateTime joinedDate = DateTime.tryParse(
-      user["createdAt"] ?? "",
-    ) ??
+    final DateTime joinedDate =
+        DateTime.tryParse(user["createdAt"]?.toString() ?? "") ??
         DateTime.now();
 
     final months = [
@@ -30,6 +31,18 @@ class ProfileHeader extends StatelessWidget {
       "December",
     ];
 
+    final rawTravelType =
+        (latestTrip?["travelType"] ??
+                latestTrip?["preferences"]?["travel_type"] ??
+                "Flexible")
+            .toString();
+    final travelType = rawTravelType.isNotEmpty
+        ? rawTravelType[0].toUpperCase() + rawTravelType.substring(1)
+        : "Flexible";
+
+    final latestBudget = latestTrip?["estimatedBudget"];
+    final budgetText = latestBudget != null ? "NPR $latestBudget" : "Custom";
+
     return Column(
       children: [
         const CircleAvatar(
@@ -45,7 +58,7 @@ class ProfileHeader extends StatelessWidget {
         const SizedBox(height: 18),
 
         Text(
-          user["name"] ?? "Unknown User",
+          user["name"]?.toString() ?? "Traveler",
           style: const TextStyle(
             fontSize: 24,
             fontWeight: FontWeight.bold,
@@ -55,7 +68,7 @@ class ProfileHeader extends StatelessWidget {
         const SizedBox(height: 6),
 
         Text(
-          user["email"] ?? "",
+          user["email"]?.toString() ?? "",
           style: TextStyle(
             fontSize: 15,
             color: Colors.grey.shade600,
@@ -90,15 +103,15 @@ class ProfileHeader extends StatelessWidget {
               child: _preferenceCard(
                 Icons.flight_takeoff,
                 "Travel Type",
-                "Adventure",
+                travelType,
               ),
             ),
             const SizedBox(width: 15),
             Expanded(
               child: _preferenceCard(
                 Icons.account_balance_wallet,
-                "Budget",
-                "Rs. 30K - 50K",
+                "Latest Budget",
+                budgetText,
               ),
             ),
           ],
@@ -108,10 +121,10 @@ class ProfileHeader extends StatelessWidget {
   }
 
   Widget _preferenceCard(
-      IconData icon,
-      String title,
-      String value,
-      ) {
+    IconData icon,
+    String title,
+    String value,
+  ) {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(

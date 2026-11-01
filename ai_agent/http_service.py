@@ -49,13 +49,26 @@ def validate_destination(payload: Any, ranker_factory=None) -> dict:
     if ranker_factory is None:
         from models.recommendation.recommendation_ranker import RecommendationRanker
         ranker_factory = RecommendationRanker
-    from services.destination_scope import destination_coordinates, validate_trained_destination
+    from services.destination_scope import (
+        destination_coordinates,
+        suggest_trained_destination,
+        validate_trained_destination,
+    )
     ranker = ranker_factory()
-    resolved = validate_trained_destination(ranker, destination.strip())
+    cleaned = destination.strip()
+    if cleaned.lower() in {"auto", "suggest", "any", "recommended"}:
+        return suggest_trained_destination(
+            ranker,
+            interests=payload.get("interests") if isinstance(payload.get("interests"), list) else None,
+            season=payload.get("season") if isinstance(payload.get("season"), str) else None,
+            travel_type=payload.get("travel_type") if isinstance(payload.get("travel_type"), str) else None,
+            origin=payload.get("origin") if isinstance(payload.get("origin"), str) else None,
+        )
+    resolved = validate_trained_destination(ranker, cleaned)
     coords = destination_coordinates(ranker, resolved)
     response = {
         "supported": True,
-        "destination": str(resolved.get("name") or destination.strip()),
+        "destination": str(resolved.get("name") or cleaned),
         "district_id": str(resolved.get("district_id")),
     }
     if coords:
@@ -150,6 +163,9 @@ def validate_payload(payload: Any) -> dict:
         raise RequestValidationError("rooms must be a positive integer.")
     if payload.get("fare_type", "normal") not in {"old", "normal", "deluxe", "super_deluxe"}:
         raise RequestValidationError("fare_type is unsupported.")
+    if "travel_type" in payload and payload["travel_type"] is not None:
+        if not isinstance(payload["travel_type"], str) or not payload["travel_type"].strip():
+            raise RequestValidationError("travel_type must be a non-empty string.")
 
     normalized = {**OPTIONAL_DEFAULTS, **payload}
     if "top_k" not in payload:
@@ -158,6 +174,8 @@ def validate_payload(payload: Any) -> dict:
     normalized["destination"] = payload["destination"].strip()
     normalized["season"] = payload["season"].strip()
     normalized["interests"] = [interest.strip() for interest in interests]
+    if isinstance(payload.get("travel_type"), str) and payload["travel_type"].strip():
+        normalized["travel_type"] = payload["travel_type"].strip().lower()
     return normalized
 
 
@@ -183,6 +201,25 @@ def to_json_safe(value: Any) -> Any:
 
 def generate_itinerary(payload: dict, service_factory=None, ranker_factory=None) -> dict:
     request = validate_payload(payload)
+    if request["destination"].lower() in {"auto", "suggest", "any", "recommended"}:
+        if ranker_factory is None:
+            from models.recommendation.recommendation_ranker import RecommendationRanker
+            ranker_factory = RecommendationRanker
+        from services.destination_scope import suggest_trained_destination
+        ranker = ranker_factory()
+        suggested = suggest_trained_destination(
+            ranker,
+            interests=request["interests"],
+            season=request["season"],
+            travel_type=request.get("travel_type"),
+            origin=request["origin"],
+        )
+        request["destination"] = suggested["destination"]
+        if request.get("user_latitude") is None or request.get("user_longitude") is None:
+            if "latitude" in suggested and "longitude" in suggested:
+                request["user_latitude"] = suggested["latitude"]
+                request["user_longitude"] = suggested["longitude"]
+
     if request.get("user_latitude") is None or request.get("user_longitude") is None:
         if ranker_factory is None:
             from models.recommendation.recommendation_ranker import RecommendationRanker
@@ -197,6 +234,9 @@ def generate_itinerary(payload: dict, service_factory=None, ranker_factory=None)
     if service_factory is None:
         from services.itinerary_service import ItineraryService
         service_factory = ItineraryService
+    extra_kwargs = {}
+    if "travel_type" in request and request["travel_type"] is not None:
+        extra_kwargs["travel_type"] = request["travel_type"]
     result = service_factory().generate_full_itinerary(
         origin=request["origin"],
         destination=request["destination"],
@@ -215,6 +255,7 @@ def generate_itinerary(payload: dict, service_factory=None, ranker_factory=None)
         preferred_duration_hours=request["preferred_duration_hours"],
         top_k=request["top_k"],
         fare_type=request["fare_type"],
+        **extra_kwargs,
     )
     safe_result = to_json_safe(result)
     if not isinstance(safe_result, dict) or not isinstance(safe_result.get("final_itinerary"), dict):
@@ -257,8 +298,6 @@ def dispatch(method: str, path: str, body: Any = None, service_factory=None, ran
     except RequestValidationError as exc:
         return 422, {"error": str(exc)}
     except (ValueError, RuntimeError) as exc:
-        # Return controlled domain failures without leaking arbitrary exception
-        # text, local paths, or implementation details.
         message = str(exc).lower()
         logger.warning("Itinerary request rejected: %s", exc)
         if "outside smarttrip's seven trained districts" in message:

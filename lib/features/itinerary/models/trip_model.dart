@@ -10,10 +10,24 @@ class TripModel {
   Map<String, dynamic> toJson() => _jsonMap(data);
 
   String? get id => data['_id']?.toString();
+  String get travelType =>
+      (data['travelType'] ?? data['preferences']?['travel_type'] ?? 'general')
+          .toString();
   List<Map<String, dynamic>> get days => _maps(data['days']);
+  List<Map<String, dynamic>> get restaurants => _maps(
+    data['restaurants'] is List && (data['restaurants'] as List).isNotEmpty
+        ? data['restaurants']
+        : data['aiResult']?['local_foods'],
+  );
   Map<String, dynamic> get budgetBreakdown => _jsonMap(data['budgetBreakdown']);
   Map<String, dynamic> get budgetAllocation =>
       _jsonMap(data['budgetAllocation']);
+  Map<String, dynamic> get budgetRecommendations => _jsonMap(
+    data['budgetRecommendations'] is Map &&
+            (data['budgetRecommendations'] as Map).isNotEmpty
+        ? data['budgetRecommendations']
+        : data['aiResult']?['budget_recommendations'],
+  );
 
   static List<Map<String, dynamic>> _maps(dynamic value) => value is List
       ? value.whereType<Map>().map((item) => _jsonMap(item)).toList()
@@ -39,6 +53,7 @@ class GenerateTripRequest {
   final List<String> interests;
   final String season;
   final String fareType;
+  final String? travelType;
 
   const GenerateTripRequest({
     required this.origin,
@@ -49,19 +64,28 @@ class GenerateTripRequest {
     required this.interests,
     required this.season,
     this.fareType = 'normal',
+    this.travelType,
   });
 
-  Map<String, dynamic> toJson() => {
-    'origin': origin.trim(),
-    'destination': destination.trim(),
-    'number_of_days': numberOfDays,
-    'travelers': travelers,
-    'budget': budgetNpr,
-    'interests': interests
-        .map((interest) => interest.trim())
-        .where((interest) => interest.isNotEmpty)
-        .toList(),
-    'season': season,
-    'fare_type': fareType,
-  };
+  Map<String, dynamic> toJson() {
+    final trimmedDestination = destination.trim();
+    final json = <String, dynamic>{
+      'origin': origin.trim(),
+      'destination':
+          trimmedDestination.isEmpty ? 'suggest' : trimmedDestination,
+      'number_of_days': numberOfDays,
+      'travelers': travelers,
+      'budget': budgetNpr,
+      'interests': interests
+          .map((interest) => interest.trim())
+          .where((interest) => interest.isNotEmpty)
+          .toList(),
+      'season': season,
+      'fare_type': fareType,
+    };
+    if (travelType != null && travelType!.trim().isNotEmpty) {
+      json['travel_type'] = travelType!.trim().toLowerCase();
+    }
+    return json;
+  }
 }

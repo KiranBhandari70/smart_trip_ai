@@ -2,6 +2,7 @@ import Trip from "../models/tripModel.js";
 import { getCoordinates } from "./APIServices/geocodingService.js";
 import { requestItinerary } from "./pythonAiClient.js";
 import { buildDailyActivityPlan } from "./dailyActivityPlanner.js";
+import { enrichTripWithAiModels } from "./itineraryEnrichmentService.js";
 
 const ALLOWED_FARE_TYPES = new Set([
   "old",
@@ -30,11 +31,16 @@ const asPositiveNumber = (value) => {
 };
 
 export const validateTripRequest = (body = {}) => {
-  const requiredStrings = ["origin", "destination", "season"];
-  for (const field of requiredStrings) {
-    if (typeof body[field] !== "string" || !body[field].trim()) {
-      fail(`${field} is required.`);
-    }
+  if (typeof body.origin !== "string" || !body.origin.trim()) {
+    fail("origin is required.");
+  }
+  if (body.destination === undefined || body.destination === null || String(body.destination).trim() === "") {
+    body.destination = "suggest";
+  } else if (typeof body.destination !== "string") {
+    fail("destination is required.");
+  }
+  if (typeof body.season !== "string" || !body.season.trim()) {
+    fail("season is required.");
   }
   const numberOfDays = asPositiveInt(body.number_of_days, 1, 30);
   if (numberOfDays === null) {
@@ -57,6 +63,12 @@ export const validateTripRequest = (body = {}) => {
   }
   if (body.fare_type !== undefined && !ALLOWED_FARE_TYPES.has(body.fare_type)) {
     fail("fare_type is unsupported.");
+  }
+  if (body.travelType !== undefined && body.travel_type === undefined) {
+    body.travel_type = body.travelType;
+  }
+  if (body.travel_type !== undefined && (typeof body.travel_type !== "string" || !body.travel_type.trim())) {
+    delete body.travel_type;
   }
   const hasLatitude = body.user_latitude !== undefined;
   const hasLongitude = body.user_longitude !== undefined;
@@ -87,8 +99,9 @@ export const buildAiRequest = async (body, coordinateResolver = getCoordinates) 
   validateTripRequest(body);
   let latitude = body.user_latitude;
   let longitude = body.user_longitude;
-  let resolvedDestination = body.destination.trim();
-  if (latitude === undefined) {
+  const resolvedDestination = body.destination.trim();
+  const isAutoDestination = ["suggest", "auto", "any", "recommended"].includes(resolvedDestination.toLowerCase());
+  if (latitude === undefined && !isAutoDestination) {
     const coordinates = await coordinateResolver(body.destination);
     if (coordinates && Number.isFinite(coordinates.latitude) && Number.isFinite(coordinates.longitude)) {
       latitude = coordinates.latitude;
@@ -118,6 +131,7 @@ export const buildAiRequest = async (body, coordinateResolver = getCoordinates) 
     "max_distance_km",
     "preferred_duration_hours",
     "top_k",
+    "travel_type",
   ]);
   return payload;
 };
@@ -205,48 +219,50 @@ export const mapAiResultToTrip = (aiResult, payload, userId) => {
     const scheduledActivities = schedule
       .filter((item) => item.kind === "activity" && item.attractionId != null)
       .map((event) => {
-      const id = String(event.attractionId);
-      const existing = existingById.get(id);
-      const recommendation = recommendationById.get(id) || {};
-      if (existing) {
+        const id = String(event.attractionId);
+        const existing = existingById.get(id);
+        const recommendation = recommendationById.get(id) || {};
+        if (existing) {
+          return {
+            ...existing,
+            startTime: event.startTime,
+            endTime: event.endTime,
+            title: event.title,
+            description: event.description || existing.description,
+            category: event.category || existing.category,
+            matchedInterests: Array.isArray(event.matchedInterests) ? event.matchedInterests : existing.matchedInterests,
+            matchesRequestedInterest: event.matchesRequestedInterest === true,
+          };
+        }
+        const matchedInterests = Array.isArray(event.matchedInterests)
+          ? event.matchedInterests.map(String)
+          : Array.isArray(recommendation.matched_interests) ? recommendation.matched_interests.map(String) : [];
+        const estimatedCost = ["estimated_cost_npr", "average_cost_npr", "cost_npr", "entry_fee_npr", "entry_fee", "estimated_cost", "cost"]
+          .map((key) => recommendation[key])
+          .find((value) => Number.isFinite(value) && value >= 0);
+        const isUnpriced = unpricedIds.has(id) || sourceMetadata.attraction_fee_status === "unknown" || !Number.isFinite(estimatedCost);
         return {
-          ...existing,
           startTime: event.startTime,
           endTime: event.endTime,
           title: event.title,
-          description: event.description || existing.description,
-          category: event.category || existing.category,
-          matchedInterests: Array.isArray(event.matchedInterests) ? event.matchedInterests : existing.matchedInterests,
+          description: event.description,
+          location: recommendation.location || event.title,
+          attractionId: event.attractionId,
+          category: event.category || recommendation.category,
+          coordinates: {
+            latitude: recommendation.latitude ?? recommendation.coordinates?.latitude,
+            longitude: recommendation.longitude ?? recommendation.coordinates?.longitude,
+          },
+          recommendationScore: recommendation.recommendation_score ?? recommendation.score,
+          visitDurationHours: recommendation.visit_duration_hours,
+          distanceFromPreviousKm: recommendation.distance_from_previous_km,
+          travelTimeHours: recommendation.travel_time_hours,
+          matchedInterests,
           matchesRequestedInterest: event.matchesRequestedInterest === true,
+          attractionFeeStatus: isUnpriced ? "unknown" : "priced",
+          ...(Number.isFinite(estimatedCost) ? { estimatedCost } : {}),
         };
-      }
-      const matchedInterests = Array.isArray(event.matchedInterests)
-        ? event.matchedInterests.map(String)
-        : Array.isArray(recommendation.matched_interests) ? recommendation.matched_interests.map(String) : [];
-      const estimatedCost = ["estimated_cost_npr", "average_cost_npr", "cost_npr", "entry_fee_npr", "entry_fee", "estimated_cost", "cost"]
-        .map((key) => recommendation[key])
-        .find((value) => Number.isFinite(value) && value >= 0);
-      const isUnpriced = unpricedIds.has(id) || sourceMetadata.attraction_fee_status === "unknown" || !Number.isFinite(estimatedCost);
-      return {
-        startTime: event.startTime,
-        endTime: event.endTime,
-        title: event.title,
-        description: event.description,
-        location: recommendation.location || event.title,
-        attractionId: event.attractionId,
-        category: event.category || recommendation.category,
-        coordinates: {
-          latitude: recommendation.latitude ?? recommendation.coordinates?.latitude,
-          longitude: recommendation.longitude ?? recommendation.coordinates?.longitude,
-        },
-        recommendationScore: recommendation.recommendation_score ?? recommendation.score,
-        visitDurationHours: recommendation.visit_duration_hours,
-        matchedInterests,
-        matchesRequestedInterest: event.matchesRequestedInterest === true,
-        attractionFeeStatus: isUnpriced ? "unknown" : "priced",
-        ...(Number.isFinite(estimatedCost) ? { estimatedCost } : {}),
-      };
-    });
+      });
     return {
       day: day.day,
       activities: scheduledActivities.length ? scheduledActivities : activities,
@@ -257,7 +273,7 @@ export const mapAiResultToTrip = (aiResult, payload, userId) => {
   const ids = days.flatMap((day) => day.activities.map((activity) => String(activity.attractionId)));
   if (new Set(ids).size !== ids.length) fail("AI service returned duplicate attractions.", 502);
 
-  const destination = payload.destination;
+  const destination = itinerary.destination || payload.destination;
   const attractionCount = days.reduce((sum, day) => sum + day.activities.length, 0);
   const fallbackUsed = aiResult.activities?.activity_fallback?.used === true;
   const requestedBudget = Number(payload.budget);
@@ -275,7 +291,20 @@ export const mapAiResultToTrip = (aiResult, payload, userId) => {
     : transportEstimated
       ? " Transportation is an approximate fare estimate; verify before travel."
       : "";
-  return {
+
+  const localFoods = Array.isArray(aiResult.local_foods)
+    ? aiResult.local_foods
+    : Array.isArray(itinerary.local_foods)
+      ? itinerary.local_foods
+      : [];
+  const budgetRecommendations =
+    aiResult.budget_recommendations ||
+    budget.budget_recommendations ||
+    itinerary.budget_recommendations ||
+    null;
+  const travelType = payload.travel_type || itinerary.travel_type;
+
+  const tripDoc = {
     userId,
     title: `Trip to ${destination}`,
     destination,
@@ -285,11 +314,15 @@ export const mapAiResultToTrip = (aiResult, payload, userId) => {
     budgetBreakdown: baseline,
     budgetAllocation: budget.optimized_budget,
     totalDays: itinerary.duration_days,
-    preferences: payload,
+    preferences: { ...payload, destination },
     days,
     aiResult,
     status: "saved",
   };
+  if (travelType) tripDoc.travelType = travelType;
+  if (localFoods.length) tripDoc.restaurants = localFoods;
+  if (budgetRecommendations) tripDoc.budgetRecommendations = budgetRecommendations;
+  return tripDoc;
 };
 
 const timeToMinutes = (value) => {
@@ -298,12 +331,6 @@ const timeToMinutes = (value) => {
   let hour = Number(match[1]) % 12;
   if (match[3].toUpperCase() === "PM") hour += 12;
   return hour * 60 + Number(match[2]);
-};
-
-const minutesToTime = (minutes) => {
-  const hour24 = Math.floor(minutes / 60) % 24;
-  const hour = hour24 % 12 || 12;
-  return `${hour}:${String(minutes % 60).padStart(2, "0")} ${hour24 >= 12 ? "PM" : "AM"}`;
 };
 
 const buildDaySchedule = (items, requestedInterests) => {
@@ -323,12 +350,14 @@ export const createTripGenerationService = ({
   aiRequest = requestItinerary,
   coordinateResolver = getCoordinates,
   schedulePlanner = buildDailyActivityPlan,
+  enrichmentService = enrichTripWithAiModels,
 } = {}) => ({
   async generateAndSave(userId, body) {
     const payload = await buildAiRequest(body, coordinateResolver);
     const aiResult = await aiRequest(payload);
     aiResult.daily_schedule = await schedulePlanner(aiResult, payload);
     const tripDocument = mapAiResultToTrip(aiResult, payload, userId);
+    await enrichmentService(tripDocument, payload);
     return tripModel.create(tripDocument);
   },
 });
@@ -337,23 +366,3 @@ const defaultService = createTripGenerationService();
 
 export const generateAndSaveTrip = (userId, body) =>
   defaultService.generateAndSave(userId, body);
-
-// Kept as the shared orchestration entry point for existing backend callers.
-export const generateItinerary = async (preferences) => {
-  const budget = typeof preferences.budget === "object"
-    ? preferences.budget?.amount
-    : preferences.budget;
-  const numberOfDays = preferences.duration?.value ?? preferences.number_of_days;
-  return requestItinerary({
-    origin: preferences.origin,
-    destination: preferences.destination,
-    number_of_days: numberOfDays,
-    travelers: preferences.travelers,
-    budget,
-    interests: preferences.interests,
-    season: preferences.season,
-    fare_type: preferences.fare_type,
-    ...(preferences.user_latitude !== undefined ? { user_latitude: preferences.user_latitude } : {}),
-    ...(preferences.user_longitude !== undefined ? { user_longitude: preferences.user_longitude } : {}),
-  });
-};

@@ -69,9 +69,12 @@ class ItineraryCard extends StatelessWidget {
             ),
             if (data['budgetBreakdown'] != null) ...[
               const SizedBox(height: 12),
-              _buildBudgetSummary(data['budgetBreakdown']),
+              _buildBudgetSummary(
+                Map<String, dynamic>.from(data['budgetBreakdown'] as Map),
+              ),
             ],
             _buildTransportAndStay(),
+            _buildBudgetIntelligencePreview(),
             const SizedBox(height: 16),
 
             for (final day in days)
@@ -98,6 +101,61 @@ class ItineraryCard extends StatelessWidget {
                 ),
               ],
             ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBudgetIntelligencePreview() {
+    final rawRecs =
+        data['budgetRecommendations'] ??
+        (data['aiResult'] is Map
+            ? data['aiResult']['budget_recommendations']
+            : null);
+    if (rawRecs is! Map) return const SizedBox.shrink();
+    final upgrades = rawRecs['upgrade_options'] is List
+        ? (rawRecs['upgrade_options'] as List).whereType<Map>().toList()
+        : const <Map>[];
+    final savers = rawRecs['cheaper_alternatives'] is List
+        ? (rawRecs['cheaper_alternatives'] as List).whereType<Map>().toList()
+        : const <Map>[];
+
+    if (upgrades.isEmpty && savers.isEmpty) return const SizedBox.shrink();
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: Colors.teal.shade50,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '💡 Budget Intelligence',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+                color: Colors.teal.shade900,
+              ),
+            ),
+            if (upgrades.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                '• ${upgrades.first['message'] ?? upgrades.first['title'] ?? ''}',
+                style: const TextStyle(fontSize: 11, color: Colors.black87),
+              ),
+            ],
+            if (savers.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                '• ${savers.first['message'] ?? savers.first['title'] ?? ''}',
+                style: const TextStyle(fontSize: 11, color: Colors.black87),
+              ),
+            ],
           ],
         ),
       ),
@@ -253,7 +311,7 @@ class ItineraryCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '${event['title'] ?? ''}${event['kind'] == 'activity' ? ' · ${event['matchesRequestedInterest'] == true ? 'Interest match' : 'Extra suggestion'}' : ''}',
+                          '${event['title'] ?? ''}${event['kind'] == 'activity' ? ' · ${event['matchesRequestedInterest'] == true ? 'Interest match' : 'Extra suggestion'}${event['estimatedCost'] != null ? ' · NPR ${event['estimatedCost']}' : ''}' : ''}',
                           style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
@@ -327,7 +385,19 @@ class ItineraryCard extends StatelessWidget {
                         ),
                       ),
                     ),
-                  if (act['attractionFeeStatus'] == 'unknown')
+                  if ((act['estimatedCost'] ?? act['estimated_cost_npr']) != null)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 16, top: 3),
+                      child: Text(
+                        '🎟️ NPR ${act['estimatedCost'] ?? act['estimated_cost_npr']} / person',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.teal.shade800,
+                        ),
+                      ),
+                    )
+                  else if (act['attractionFeeStatus'] == 'unknown')
                     const Padding(
                       padding: EdgeInsets.only(left: 16, top: 3),
                       child: Text(

@@ -99,4 +99,22 @@ class TripProvider extends ChangeNotifier {
       notifyListeners();
     }
   }
+
+  Future<Map<String, dynamic>> deleteTrip(
+    String tripId,
+    String token,
+  ) async {
+    _isLoading = true;
+    notifyListeners();
+    try {
+      final response = await ApiService.deleteTrip(tripId, token);
+      if (response['success'] == true) {
+        _userTrips.removeWhere((t) => t['_id'] == tripId);
+      }
+      return response;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
 }

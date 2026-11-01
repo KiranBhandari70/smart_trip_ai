@@ -1,4 +1,4 @@
-import { processAgentMessage, getOrCreateConversation } from '../services/conversationService.js';
+import { processAgentMessage } from '../services/conversationService.js';
 import { generateAndSaveTrip } from '../services/tripGenerationService.js';
 import Conversation from '../models/conversationModel.js';
 import { createItineraryNarrative } from '../services/itineraryNarrativeService.js';
@@ -59,7 +59,6 @@ export const handleChatMessage = async (req, res, next) => {
       console.info(`[chat] request received; messageLength=${String(message ?? "").length}`);
     }
 
-    // Use the AI-Agent Orchestrator
     const result = await processAgentMessage(userId, message, conversationId);
     if (process.env.NODE_ENV !== "production") {
       console.info(`[chat] agent status=${result.status}; destination=${result.preferences?.destination ?? "unset"}`);
@@ -80,6 +79,7 @@ export const handleChatMessage = async (req, res, next) => {
           budget: preferences.budget?.amount,
           interests: preferences.interests,
           season: preferences.season,
+          ...(preferences.travelType ? { travel_type: preferences.travelType } : {}),
           user_latitude: preferences.lat,
           user_longitude: preferences.lon,
         });
@@ -111,7 +111,6 @@ export const handleChatMessage = async (req, res, next) => {
       });
     }
 
-    // Return AI response
     return res.status(200).json({
       success: true,
       type: 'chat',
@@ -129,37 +128,37 @@ export const handleChatMessage = async (req, res, next) => {
  * Fetch all past chat sessions for history list
  */
 export const getAllConversations = async (req, res, next) => {
-    try {
-        const chats = await Conversation.find({ userId: req.user.id })
-            .select('title status createdAt')
-            .sort('-updatedAt');
+  try {
+    const chats = await Conversation.find({ userId: req.user.id })
+      .select('title status createdAt')
+      .sort('-updatedAt');
 
-        res.json({ success: true, data: chats });
-    } catch (error) {
-        next(error);
-    }
+    res.json({ success: true, data: chats });
+  } catch (error) {
+    next(error);
+  }
 };
 
 /**
  * Fetch a specific conversation's full message history
  */
 export const getConversationHistory = async (req, res, next) => {
-    try {
-        const { id } = req.params;
-        const conv = await Conversation.findOne({ _id: id, userId: req.user.id });
+  try {
+    const { id } = req.params;
+    const conv = await Conversation.findOne({ _id: id, userId: req.user.id });
 
-        if (!conv) return res.status(404).json({ success: false, message: 'Chat not found' });
+    if (!conv) return res.status(404).json({ success: false, message: 'Chat not found' });
 
-        res.json({
-          success: true,
-          messages: conv.messages,
-          preferences: conv.preferences,
-          status: conv.status,
-          itinerary: conv.lastItinerary
-        });
-    } catch (error) {
-        next(error);
-    }
+    res.json({
+      success: true,
+      messages: conv.messages,
+      preferences: conv.preferences,
+      status: conv.status,
+      itinerary: conv.lastItinerary
+    });
+  } catch (error) {
+    next(error);
+  }
 };
 
 /**
@@ -168,10 +167,8 @@ export const getConversationHistory = async (req, res, next) => {
 export const resetChat = async (req, res, next) => {
   try {
     const userId = req.user.id;
-    // Archive any active collections
     await Conversation.updateMany({ userId, status: 'collecting' }, { status: 'completed' });
 
-    // Force create a brand new one
     const newConv = await Conversation.create({
       userId,
       status: 'collecting',

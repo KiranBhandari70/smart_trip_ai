@@ -29,6 +29,7 @@ export const buildFallbackItineraryMessage = (trip) => {
   const aiResult = asObject(data.aiResult);
   const transportation = asObject(aiResult.transportation ?? data.transportation);
   const accommodation = asObject(aiResult.accommodation ?? data.accommodation);
+  const budgetRecommendations = asObject(data.budgetRecommendations ?? aiResult.budget_recommendations);
   const interests = Array.isArray(preferences.interests) ? preferences.interests : [];
   const travelers = data.travelers ?? preferences.travelers;
   const requestedBudget = Number(preferences.budget);
@@ -108,16 +109,23 @@ export const buildFallbackItineraryMessage = (trip) => {
     }
     if (budget.total !== undefined && budget.total !== null) lines.push(`  Total: ${formatNpr(budget.total)}`);
   }
+
+  const upgrades = Array.isArray(budgetRecommendations.upgrade_options) ? budgetRecommendations.upgrade_options : [];
+  const cheaper = Array.isArray(budgetRecommendations.cheaper_alternatives) ? budgetRecommendations.cheaper_alternatives : [];
+  if (upgrades.length || cheaper.length) {
+    lines.push("\nBUDGET INTELLIGENCE");
+    for (const up of upgrades.slice(0, 2)) {
+      if (up?.recommendation_text) lines.push(`  • Upgrade: ${up.recommendation_text}`);
+    }
+    for (const alt of cheaper.slice(0, 2)) {
+      if (alt?.recommendation_text) lines.push(`  • Saver option: ${alt.recommendation_text}`);
+    }
+  }
   return lines.join("\n").trim();
 };
 
-// An itinerary is presented directly from generated, validated trip data. A
-// free-form model rewrite can make the answer vague or alter its exact facts.
 export const createItineraryNarrative = async (trip, options = {}) => {
   const fallback = buildFallbackItineraryMessage(trip);
-  // Production chat uses a fixed, data-derived format. Keep injection support
-  // for callers that deliberately supply a narrator, but validate every day
-  // before accepting any model text.
   if (typeof options.generateText !== "function") return fallback;
   try {
     const response = JSON.parse(await options.generateText("Describe only the supplied itinerary facts as JSON.", { json: true }));

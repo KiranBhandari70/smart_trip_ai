@@ -33,6 +33,49 @@ class TransportationService:
         "super_deluxe",
     }
 
+    NEPAL_HUB_COORDINATES = {
+        "kathmandu": (27.7172, 85.3240),
+        "ktm": (27.7172, 85.3240),
+        "pokhara": (28.2096, 83.9856),
+        "kaski": (28.2096, 83.9856),
+        "chitwan": (27.5833, 84.5167),
+        "sauraha": (27.5833, 84.5167),
+        "bharatpur": (27.6833, 84.4333),
+        "narayangarh": (27.7000, 84.4333),
+        "narayangadh": (27.7000, 84.4333),
+        "lalitpur": (27.6644, 85.3188),
+        "patan": (27.6730, 85.3250),
+        "bhaktapur": (27.6710, 85.4298),
+        "nagarkot": (27.7170, 85.5200),
+        "mustang": (28.7806, 83.7225),
+        "jomsom": (28.7806, 83.7225),
+        "muktinath": (28.8174, 83.8702),
+        "lo manthang": (29.1829, 83.9569),
+        "ilam": (26.9094, 87.9282),
+        "kanyam": (26.8686, 88.0672),
+        "sandakpur": (27.1058, 88.0017),
+        "kakadbhitta": (26.6472, 88.1583),
+        "birtamod": (26.6428, 87.9919),
+        "biratnagar": (26.4525, 87.2718),
+        "dharan": (26.8065, 87.2846),
+        "itahari": (26.6646, 87.2718),
+        "janakpur": (26.7271, 85.9407),
+        "birgunj": (27.0136, 84.8775),
+        "hetauda": (27.4284, 85.0322),
+        "butwal": (27.6866, 83.4323),
+        "bhairahawa": (27.5065, 83.4542),
+        "lumbini": (27.4833, 83.2767),
+        "nepalgunj": (28.0500, 81.6167),
+        "dhangadhi": (28.6833, 80.6000),
+        "bandipur": (27.9389, 84.4069),
+        "gorkha": (28.0000, 84.6333),
+        "beni": (28.3444, 83.5653),
+        "baglung": (28.2719, 83.5897),
+        "tansen": (27.8667, 83.5500),
+        "palpa": (27.8667, 83.5500),
+        "dhulikhel": (27.6222, 85.5428),
+    }
+
     def __init__(
         self,
         beam_width: int = 5,
@@ -110,13 +153,13 @@ class TransportationService:
     # ------------------------------------------------------------------
 
     def best(
-    self,
-    origin: str,
-    destination: str,
-    origin_latitude: Optional[float] = None,
-    origin_longitude: Optional[float] = None,
-    destination_latitude: Optional[float] = None,
-    destination_longitude: Optional[float] = None,
+        self,
+        origin: str,
+        destination: str,
+        origin_latitude: Optional[float] = None,
+        origin_longitude: Optional[float] = None,
+        destination_latitude: Optional[float] = None,
+        destination_longitude: Optional[float] = None,
     ) -> Optional[dict]:
         """
         Return the best transportation option.
@@ -124,14 +167,10 @@ class TransportationService:
         Priority:
             1. Direct official DoTM route
             2. Beam Search multi-leg route
-
-        This ensures that an available direct route is always
-        preferred over an indirect route.
+            3. Full dataset path search
+            4. Live Google Transit route
+            5. Trained dataset distance × DoTM median rate estimate
         """
-
-        # --------------------------------------------------------------
-        # First: check for a direct official DoTM route
-        # --------------------------------------------------------------
 
         direct_route = self.direct(
             origin=origin,
@@ -140,10 +179,6 @@ class TransportationService:
 
         if direct_route is not None:
             return direct_route
-
-        # --------------------------------------------------------------
-        # Fallback: Beam Search for multi-leg route
-        # --------------------------------------------------------------
 
         recommendations = self.recommend(
             origin=origin,
@@ -163,6 +198,18 @@ class TransportationService:
                 destination_latitude,
                 destination_longitude,
             )
+            if live_route is not None and live_route.get("total_fare_npr") is not None:
+                return live_route
+            dataset_estimate = self._estimate_from_dataset(
+                origin,
+                destination,
+                origin_latitude,
+                origin_longitude,
+                destination_latitude,
+                destination_longitude,
+            )
+            if dataset_estimate is not None:
+                return dataset_estimate
             if live_route is not None:
                 return live_route
             return {
@@ -354,8 +401,6 @@ class TransportationService:
         d_phi, d_lambda = math.radians(lat2 - lat1), math.radians(lon2 - lon1)
         haversine = math.sin(d_phi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(d_lambda / 2) ** 2
         straight_distance = 2 * radius_km * math.asin(min(1.0, math.sqrt(haversine)))
-        if straight_distance <= 1:
-            return None
 
         fare_column = self.searcher.VALID_FARE_TYPES[self.fare_type]
         data = self.searcher.route_matrix.data
@@ -368,17 +413,19 @@ class TransportationService:
         if not rates:
             return None
 
-        road_distance = straight_distance * 1.3
+        road_distance = max(8.0, straight_distance * 1.3)
         rate_per_km = statistics.median(rates)
-        estimated_fare = round(road_distance * rate_per_km, 2)
+        min_fare = 150.0 if straight_distance <= 15.0 else 250.0
+        estimated_fare = max(min_fare, round(road_distance * rate_per_km, 2))
         sorted_rates = sorted(rates)
         low_rate = sorted_rates[int((len(sorted_rates) - 1) * 0.25)]
         high_rate = sorted_rates[int((len(sorted_rates) - 1) * 0.75)]
         return {
             "rank": 1,
-            "transport_type": "estimated_bus",
+            "transport_type": "local_transit" if straight_distance <= 15.0 else "estimated_bus",
             "source_type": "dataset_based_estimate",
             "estimated": True,
+            "fare_available": True,
             "estimate_method": "Approximate road distance (1.3× geodesic distance using trained destination/district coordinates) × median per-km fare from the DoTM dataset.",
             "coordinate_source": "smarttrip_trained_destination_dataset",
             "fare_type": self.fare_type,
@@ -389,15 +436,15 @@ class TransportationService:
             "total_distance_km": round(road_distance, 2),
             "total_fare_npr": estimated_fare,
             "estimated_fare_range_npr": [
-                round(road_distance * low_rate, 2),
-                round(road_distance * high_rate, 2),
+                max(min_fare, round(road_distance * low_rate, 2)),
+                max(min_fare, round(road_distance * high_rate, 2)),
             ],
             "score": None,
             "legs": [{
                 "dotm_route_id": None,
                 "origin": origin,
                 "destination": destination,
-                "route": "Estimated route; verify locally before travel.",
+                "route": f"{origin} - {destination} ({'Local Valley Transit' if straight_distance <= 15.0 else 'Estimated Highway Route'})",
                 "distance_km": round(road_distance, 2),
                 "fare_npr": estimated_fare,
                 "fare_type": self.fare_type,
@@ -414,6 +461,8 @@ class TransportationService:
         query = TransportationService._normalize_location(place)
         if not query:
             return None
+        if query in TransportationService.NEPAL_HUB_COORDINATES:
+            return TransportationService.NEPAL_HUB_COORDINATES[query]
 
         def coordinates(row):
             try:
@@ -448,7 +497,6 @@ class TransportationService:
                 contained["_name_length"] = normalized_names.loc[contained.index].str.len()
                 return coordinates(contained.sort_values("_name_length", ascending=False).iloc[0])
         return None
-
 
     # ------------------------------------------------------------------
     # Direct route
@@ -536,129 +584,3 @@ class TransportationService:
             ),
             "fare_type": leg.fare_type,
         }
-
-
-# ----------------------------------------------------------------------
-# Manual test
-# ----------------------------------------------------------------------
-
-if __name__ == "__main__":
-
-    print("=" * 80)
-    print("SMARTTRIP AI - TRANSPORTATION SERVICE")
-    print("=" * 80)
-
-    service = TransportationService(
-        beam_width=5,
-        max_legs=3,
-        fare_type="normal",
-    )
-
-    # --------------------------------------------------------------
-    # Direct route
-    # --------------------------------------------------------------
-
-    print("\nDIRECT ROUTE")
-    print("-" * 80)
-
-    direct = service.direct(
-        "Kakadbhitta",
-        "Pokhara",
-    )
-
-    if direct:
-
-        print(
-            f"Route       : "
-            f"{direct['origin']} -> "
-            f"{direct['destination']}"
-        )
-
-        print(
-            f"Distance    : "
-            f"{direct['total_distance_km']} km"
-        )
-
-        print(
-            f"Fare        : "
-            f"NPR {direct['total_fare_npr']}"
-        )
-
-        print(
-            f"Fare type   : "
-            f"{direct['fare_type']}"
-        )
-
-    else:
-
-        print(
-            "No direct official DoTM route."
-        )
-
-    # --------------------------------------------------------------
-    # Recommendations
-    # --------------------------------------------------------------
-
-    print("\nRECOMMENDATIONS")
-    print("-" * 80)
-
-    recommendations = service.recommend(
-        origin="Kakadbhitta",
-        destination="Pokhara",
-        top_k=3,
-    )
-
-    if not recommendations:
-
-        print(
-            "No transportation path found "
-            "in the official DoTM dataset."
-        )
-
-    else:
-
-        for recommendation in recommendations:
-
-            print(
-                f"\nRecommendation "
-                f"#{recommendation['rank']}"
-            )
-
-            print(
-                f"  Locations : "
-                f"{' -> '.join(recommendation['locations'])}"
-            )
-
-            print(
-                f"  Legs      : "
-                f"{recommendation['total_legs']}"
-            )
-
-            print(
-                f"  Distance  : "
-                f"{recommendation['total_distance_km']} km"
-            )
-
-            print(
-                f"  Fare      : "
-                f"NPR {recommendation['total_fare_npr']}"
-            )
-
-            print(
-                f"  Score     : "
-                f"{recommendation['score']}"
-            )
-
-            for leg in recommendation["legs"]:
-
-                print(
-                    f"    "
-                    f"{leg['origin']} -> "
-                    f"{leg['destination']} | "
-                    f"{leg['distance_km']} km | "
-                    f"NPR {leg['fare_npr']}"
-                )
-
-    print("\n" + "=" * 80)
-    print("TRANSPORTATION SERVICE TEST COMPLETE")
-    print("=" * 80)

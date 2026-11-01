@@ -26,8 +26,6 @@ class Settings:
     host: str = os.getenv("AI_AGENT_HOST", "127.0.0.1")
     port: int = int(os.getenv("AI_AGENT_PORT", "8001"))
     google_routes_api_key: str | None = os.getenv("GOOGLE_MAPS_API_KEY")
-    booking_api_key: str | None = os.getenv("BOOKING_API_KEY")
-    booking_affiliate_id: str | None = os.getenv("BOOKING_AFFILIATE_ID")
 
 
 settings = Settings()

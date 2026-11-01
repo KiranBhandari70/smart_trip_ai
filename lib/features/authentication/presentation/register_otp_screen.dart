@@ -122,7 +122,7 @@ class _RegisterOtpScreenState extends State<RegisterOtpScreen>
       if (!mounted) return;
 
       if (response["success"] == true) {
-        _showSnackBar('Account created successfully! Please login.', isError: false);
+        _showSnackBar('Account verified! Welcome to Smart Trip AI.', isError: false);
         Future.delayed(const Duration(seconds: 1), () {
           if (!mounted) return;
           Navigator.of(context).popUntil((route) => route.isFirst);

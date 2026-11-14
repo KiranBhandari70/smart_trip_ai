@@ -91,9 +91,9 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
     final bool isSaved =
         rawId != null && rawId.isNotEmpty && rawId != 'null';
     final travelType =
-        (_currentItinerary['travelType'] ??
-                _currentItinerary['preferences']?['travel_type'])
-            ?.toString();
+    (_currentItinerary['travelType'] ??
+        _currentItinerary['preferences']?['travel_type'])
+        ?.toString();
 
     return Scaffold(
       appBar: AppBar(
@@ -319,14 +319,14 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
   Widget _buildBudgetIntelligenceCard(Map<String, dynamic> recs) {
     final summary = recs['summary']?.toString() ?? '';
     final upgrades = (recs['upgrade_options'] is List
-            ? recs['upgrade_options'] as List
-            : const [])
+        ? recs['upgrade_options'] as List
+        : const [])
         .whereType<Map>()
         .map(_object)
         .toList();
     final savers = (recs['cheaper_alternatives'] is List
-            ? recs['cheaper_alternatives'] as List
-            : const [])
+        ? recs['cheaper_alternatives'] as List
+        : const [])
         .whereType<Map>()
         .map(_object)
         .toList();
@@ -509,9 +509,9 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
                             Expanded(
                               child: Text(
                                 (food['name'] ??
-                                        food['food_name'] ??
-                                        food['restaurantName'] ??
-                                        'Local Specialty')
+                                    food['food_name'] ??
+                                    food['restaurantName'] ??
+                                    'Local Specialty')
                                     .toString(),
                                 style: const TextStyle(
                                   fontWeight: FontWeight.bold,
@@ -523,7 +523,7 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
                                 food['estimated_cost_npr'] != null)
                               Text(
                                 (food['priceRange'] ??
-                                        'NPR ${food['estimated_cost_npr']}')
+                                    'NPR ${food['estimated_cost_npr']}')
                                     .toString(),
                                 style: TextStyle(
                                   fontSize: 11,
@@ -543,9 +543,9 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
                             ]
                                 .where(
                                   (e) =>
-                                      e != null &&
-                                      e.toString().trim().isNotEmpty,
-                                )
+                              e != null &&
+                                  e.toString().trim().isNotEmpty,
+                            )
                                 .join(' • '),
                             style: const TextStyle(
                               fontSize: 11,
@@ -652,12 +652,12 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
     ];
     final images = hotel['image_urls'] is List
         ? (hotel['image_urls'] as List)
-              .whereType<String>()
-              .where(
-                (url) =>
-                    url.startsWith('https://') || url.startsWith('http://'),
-              )
-              .toList()
+        .whereType<String>()
+        .where(
+          (url) =>
+      url.startsWith('https://') || url.startsWith('http://'),
+    )
+        .toList()
         : <String>[];
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
@@ -742,8 +742,8 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
     final unpricedFees = _unpricedAttractionIds().isNotEmpty;
     final shownAttractionFees = unpricedFees
         ? (attractionFees is num && attractionFees > 0
-              ? '${_formatNpr(attractionFees)} + unpriced fees'
-              : 'Unpriced; excluded')
+        ? '${_formatNpr(attractionFees)} + unpriced fees'
+        : 'Unpriced; excluded')
         : attractionFees;
     return Column(
       children: [
@@ -771,9 +771,9 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
     final budgetSources = budget is Map ? budget['price_sources'] : null;
     final ids =
         (sources is Map ? sources['unpriced_attraction_ids'] : null) ??
-        (budgetSources is Map
-            ? budgetSources['unpriced_attraction_ids']
-            : null);
+            (budgetSources is Map
+                ? budgetSources['unpriced_attraction_ids']
+                : null);
     return ids is List ? ids.map((id) => id.toString()).toList() : const [];
   }
 
@@ -821,15 +821,15 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
     final rounded = value.round().toString();
     final formatted = rounded.replaceAllMapped(
       RegExp(r'\B(?=(\d{3})+(?!\d))'),
-      (match) => ',',
+          (match) => ',',
     );
     return "NPR $formatted";
   }
 
   Widget _buildDayCard(Map<String, dynamic> dayData) {
     final activities = (dayData['activities'] is List
-            ? dayData['activities'] as List
-            : const [])
+        ? dayData['activities'] as List
+        : const [])
         .whereType<Map>()
         .map(_object)
         .toList();
@@ -868,9 +868,9 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
   }
 
   Map<String, dynamic>? _findMatchingActivity(
-    Map<String, dynamic> scheduleItem,
-    List<Map<String, dynamic>> activities,
-  ) {
+      Map<String, dynamic> scheduleItem,
+      List<Map<String, dynamic>> activities,
+      ) {
     final id = scheduleItem['attractionId']?.toString();
     if (id != null && id.isNotEmpty) {
       for (final act in activities) {
@@ -887,16 +887,16 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
   }
 
   Widget _buildScheduleItem(
-    Map<String, dynamic> item,
-    List<Map<String, dynamic>> activities,
-  ) {
+      Map<String, dynamic> item,
+      List<Map<String, dynamic>> activities,
+      ) {
     final isActivity = item['kind'] == 'activity';
     final matchedAct =
-        isActivity ? _findMatchingActivity(item, activities) : null;
+    isActivity ? _findMatchingActivity(item, activities) : null;
     final matched =
         (item['matchesRequestedInterest'] ??
             matchedAct?['matchesRequestedInterest']) ==
-        true;
+            true;
     final icon = switch (item['kind']) {
       'meal' => Icons.restaurant,
       'return' => Icons.hotel,
@@ -911,9 +911,9 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
         item['attractionFeeStatus'] ?? matchedAct?['attractionFeeStatus'];
     final estimatedCost =
         item['estimatedCost'] ??
-        matchedAct?['estimatedCost'] ??
-        item['estimated_cost_npr'] ??
-        matchedAct?['estimated_cost_npr'];
+            matchedAct?['estimatedCost'] ??
+            item['estimated_cost_npr'] ??
+            matchedAct?['estimated_cost_npr'];
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),

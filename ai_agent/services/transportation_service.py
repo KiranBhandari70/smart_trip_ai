@@ -496,6 +496,14 @@ class TransportationService:
             if not contained.empty:
                 contained["_name_length"] = normalized_names.loc[contained.index].str.len()
                 return coordinates(contained.sort_values("_name_length", ascending=False).iloc[0])
+
+        try:
+            from services.district_boundaries import match_gazetteer_place
+            gaz_hit = match_gazetteer_place(place)
+            if gaz_hit is not None:
+                return float(gaz_hit["latitude"]), float(gaz_hit["longitude"])
+        except Exception:
+            pass
         return None
 
     # ------------------------------------------------------------------

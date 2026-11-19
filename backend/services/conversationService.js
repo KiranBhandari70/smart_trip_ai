@@ -165,18 +165,38 @@ export const processAgentMessage = async (userId, userMessage, conversationId = 
 
   // Confirm scope against the Python recommendation catalog. The ranker owns
   // destination-to-district mapping; Node keeps no duplicate destination list.
-  if (nluResult.preferences.destination &&
-      nluResult.preferences.destination !== conv.preferences.destination) {
+  const destinationChanged =
+    nluResult.preferences.destination &&
+    nluResult.preferences.destination !== conv.preferences.destination;
+  if (nluResult.preferences.destination) {
+    if (destinationChanged) {
+      nluResult.preferences.lat = null;
+      nluResult.preferences.lon = null;
+    }
     try {
-      const validation = await validateDestination(nluResult.preferences.destination);
-      if (Number.isFinite(validation.latitude) && Number.isFinite(validation.longitude)) {
+      let validation;
+      try {
+        validation = await validateDestination(nluResult.preferences.destination);
+      } catch (firstError) {
+        if (firstError.statusCode === 422) {
+          const geocoded = await getCoordinates(nluResult.preferences.destination);
+          if (geocoded && Number.isFinite(geocoded.latitude) && Number.isFinite(geocoded.longitude)) {
+            validation = await validateDestination(nluResult.preferences.destination, geocoded);
+          } else {
+            throw firstError;
+          }
+        } else {
+          throw firstError;
+        }
+      }
+      if (Number.isFinite(validation?.latitude) && Number.isFinite(validation?.longitude)) {
         nluResult.preferences.lat = validation.latitude;
         nluResult.preferences.lon = validation.longitude;
       }
     } catch (error) {
       if (error.statusCode === 422 && error.message.startsWith("Requested destination is outside")) {
         const aiReply = `Sorry, I can only build itineraries for destinations inside these trained districts: ${TRAINED_DISTRICT_NAMES.join(", ")}. Please choose a place within one of them.`;
-        nluResult.preferences.destination = conv.preferences.destination || null;
+        nluResult.preferences.destination = destinationChanged ? (conv.preferences.destination || null) : null;
         conv.preferences = nluResult.preferences;
         conv.messages.push({ sender: "user", text: userMessage });
         conv.messages.push({ sender: "ai", text: aiReply });
@@ -194,7 +214,7 @@ export const processAgentMessage = async (userId, userMessage, conversationId = 
   }
 
   // 3. Data Validation & Enrichment
-  if (nluResult.preferences.destination && nluResult.preferences.destination !== conv.preferences.destination) {
+  if (nluResult.preferences.destination) {
     const requestedDestination = nluResult.preferences.destination;
     if (!Number.isFinite(nluResult.preferences.lat) || !Number.isFinite(nluResult.preferences.lon)) {
       const coords = await getCoordinates(requestedDestination);

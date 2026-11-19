@@ -176,6 +176,83 @@ class HttpServiceTests(unittest.TestCase):
         self.assertEqual(budget["price_sources"]["attraction_fee_status"], "unknown")
         self.assertEqual(budget["price_sources"]["unpriced_attraction_ids"], ["a1"])
 
+    def test_real_ranker_resolves_annapurna_base_camp_and_boundary_places(self):
+        for place, expected_district in (
+            ("Annapurna Base Camp", "d001"),
+            ("ABC", "d001"),
+            ("Mardi Himal", "d001"),
+            ("Ghandruk", "d001"),
+            ("Kapuche Lake", "d001"),
+            ("Sundarijal", "d002"),
+            ("Madi Valley", "d003"),
+            ("Phulchoki", "d004"),
+            ("Ranikot", "d005"),
+            ("Dhumba Lake", "d006"),
+            ("Pashupatinagar", "d007"),
+            ("baldhunga", "d007"),
+            ("Bhaludhunga", "d007"),
+            ("baldhunga in illam", "d007"),
+        ):
+            status, response = dispatch("POST", "/validate-destination", {"destination": place})
+            self.assertEqual(status, 200, place)
+            self.assertTrue(response["supported"], place)
+            self.assertEqual(response["district_id"].lower(), expected_district, place)
+            self.assertIn("latitude", response)
+            self.assertIn("longitude", response)
+
+        # Even if stale/bogus Kathmandu coordinates are passed with 'baldhunga',
+        # it must snap to Ilam (d007) and never plan a Kathmandu itinerary.
+        baldhunga_result = generate_itinerary({
+            "origin": "Kathmandu",
+            "destination": "baldhunga",
+            "interests": ["nature", "adventure"],
+            "season": "autumn",
+            "number_of_days": 2,
+            "travelers": 2,
+            "budget": 35000,
+            "user_latitude": 27.7172,
+            "user_longitude": 85.3240,
+        })
+        self.assertEqual(len(baldhunga_result["final_itinerary"]["days"]), 2)
+        scheduled_names = [
+            item.get("attraction_name", "")
+            for day in baldhunga_result["final_itinerary"]["days"]
+            for item in day.get("items", [])
+        ]
+        self.assertTrue(len(scheduled_names) > 0)
+        for name in scheduled_names:
+            self.assertNotIn("Swayambhu", name)
+            self.assertNotIn("Pashupatinath", name)
+            self.assertNotIn("Boudhanath", name)
+
+        # Arbitrary geolocation inside Kaski district boundary polygon
+        status, boundary_resp = dispatch(
+            "POST",
+            "/validate-destination",
+            {
+                "destination": "Hidden Sanctuary Camp",
+                "latitude": 28.46,
+                "longitude": 83.88,
+            },
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(boundary_resp["district_id"].lower(), "d001")
+
+    def test_annapurna_base_camp_generates_complete_itinerary_without_crashing(self):
+        result = generate_itinerary({
+            "origin": "Kathmandu",
+            "destination": "Annapurna Base Camp",
+            "interests": ["nature", "hiking", "adventure"],
+            "season": "autumn",
+            "number_of_days": 3,
+            "travelers": 2,
+            "budget": 35000,
+        })
+        self.assertEqual(len(result["final_itinerary"]["days"]), 3)
+        self.assertGreater(result["final_itinerary"]["total_attractions"], 0)
+        self.assertTrue(result["accommodation"].get("hotel_name"))
+        self.assertIsNotNone(result["transportation"].get("total_fare_npr"))
+
 
 if __name__ == "__main__":
     unittest.main()

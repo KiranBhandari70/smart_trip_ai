@@ -252,6 +252,7 @@ class AccommodationService:
         recommendation,
         travelers,
         nights,
+        enforce_inventory=True,
     ):
         """
         Convert one AccommodationKNN result into the
@@ -328,7 +329,8 @@ class AccommodationService:
         # ----------------------------------------------------
 
         if (
-            available_rooms > 0
+            enforce_inventory
+            and available_rooms > 0
             and required_rooms > available_rooms
         ):
             return None
@@ -663,11 +665,23 @@ class AccommodationService:
                     recommendation=recommendation,
                     travelers=travelers,
                     nights=nights,
+                    enforce_inventory=True,
                 )
             )
 
             if result is not None:
                 results.append(result)
+
+        if not results:
+            for recommendation in recommendations:
+                result = self.build_accommodation_result(
+                    recommendation=recommendation,
+                    travelers=travelers,
+                    nights=nights,
+                    enforce_inventory=False,
+                )
+                if result is not None:
+                    results.append(result)
 
         # ----------------------------------------------------
         # Re-rank after room requirement calculation

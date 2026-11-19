@@ -227,6 +227,13 @@ class AttractionKNN:
 
         self.knn.fit(self.X)
 
+        self._core_count = min(365, len(self.attractions))
+        self.core_knn = NearestNeighbors(
+            metric="cosine",
+            algorithm="brute"
+        )
+        self.core_knn.fit(self.X[:self._core_count])
+
 
     # ------------------------------------------------------------------
     # CREATE INTEREST FEATURES
@@ -1050,7 +1057,8 @@ class AttractionKNN:
     def recommend(
         self,
         interests,
-        top_k=10
+        top_k=10,
+        core_only=False,
     ):
 
         preference_vector = (
@@ -1068,13 +1076,16 @@ class AttractionKNN:
         # This gives the ranking layer more candidates to work with.
         # --------------------------------------------------------------
 
+        pool_size = self._core_count if core_only else len(self.attractions)
+        active_knn = self.core_knn if core_only else self.knn
+
         candidate_count = min(
             max(top_k * 3, top_k),
-            len(self.attractions)
+            pool_size
         )
 
 
-        distances, indices = self.knn.kneighbors(
+        distances, indices = active_knn.kneighbors(
             preference_vector.reshape(1, -1),
             n_neighbors=candidate_count
         )

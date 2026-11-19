@@ -1,4 +1,5 @@
 import math
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -9,7 +10,8 @@ from models.optimization.greedy_scheduler import GreedyScheduler
 from models.optimization.itinerary_ga import ItineraryGA
 from models.recommendation.recommendation_ranker import RecommendationRanker
 from services.accommodation_service import AccommodationService
-from services.destination_scope import validate_trained_destination
+from services.destination_scope import destination_coordinates, validate_trained_destination
+from services.district_boundaries import haversine_km, is_within_nepal_bounds
 from services.transportation_service import TransportationService
 
 
@@ -725,9 +727,46 @@ class ItineraryService:
             raise ValueError("number_of_days must be greater than 0.")
 
         ranker = RecommendationRanker()
-        destination_scope = validate_trained_destination(ranker, destination)
+        destination_scope = validate_trained_destination(
+            ranker,
+            destination,
+            latitude=user_latitude,
+            longitude=user_longitude,
+        )
         district_id = str(destination_scope.get("district_id") or "").strip().lower()
-        district_catalog = ranker.add_destination_metadata(ranker.knn.attractions.copy())
+        resolved_coords = destination_coordinates(ranker, destination_scope)
+        if resolved_coords is not None:
+            if not is_within_nepal_bounds(user_latitude, user_longitude):
+                user_latitude, user_longitude = resolved_coords
+            else:
+                from services.district_boundaries import resolve_district_by_coordinates
+                coord_hit = resolve_district_by_coordinates(user_latitude, user_longitude)
+                coord_district_id = str((coord_hit or {}).get("district_id") or "").strip().lower()
+                coord_dist = haversine_km(
+                    user_latitude,
+                    user_longitude,
+                    resolved_coords[0],
+                    resolved_coords[1],
+                )
+                if (
+                    (district_id and coord_district_id and coord_district_id != district_id)
+                    or (coord_dist is not None and coord_dist > 15.0)
+                ):
+                    user_latitude, user_longitude = resolved_coords
+        req_dest_row = destination_scope.get("destination")
+        req_dest_id = ""
+        if req_dest_row is not None and hasattr(req_dest_row, "get"):
+            req_dest_id = str(req_dest_row.get("destination_id") or "").strip().lower()
+        is_core_dest = (
+            bool(re.fullmatch(r"dest0(?:0[1-9]|[1-6]\d|7[01])", req_dest_id))
+            and not bool(destination_scope.get("boundary_matched"))
+        )
+        base_attractions = (
+            ranker.knn.attractions.iloc[:365].copy()
+            if is_core_dest
+            else ranker.knn.attractions.copy()
+        )
+        district_catalog = ranker.add_destination_metadata(base_attractions)
         district_catalog = district_catalog[
             district_catalog["district_id"].astype(str).str.strip().str.lower() == district_id
         ]
@@ -793,7 +832,10 @@ class ItineraryService:
                 for schedule_index, (schedule_name, scheduler) in enumerate(scheduler_profiles):
                     scheduled_choice = None
                     selected_choice = None
-                    for size in range(len(ranked), 0, -1):
+                    current_best_count = 0 if best_schedule is None else sum(
+                        len(day.get("items") or []) for day in best_schedule.get("days", [])
+                    )
+                    for size in range(len(ranked), max(0, current_best_count), -1):
                         selected = ranked[:size]
                         try:
                             scheduled = scheduler.schedule(
@@ -982,6 +1024,8 @@ class ItineraryService:
         return {
             "destination": destination,
             "district_id": district_id,
+            "user_latitude": user_latitude,
+            "user_longitude": user_longitude,
             "interests": interests,
             "season": season,
             "number_of_days": number_of_days,
@@ -1060,6 +1104,8 @@ class ItineraryService:
             preferred_duration_hours=preferred_duration_hours,
             top_k=top_k,
         )
+        user_latitude = float(activity_result.get("user_latitude", user_latitude))
+        user_longitude = float(activity_result.get("user_longitude", user_longitude))
 
         # ---------------------------------------------------------
         # 2. ACCOMMODATION

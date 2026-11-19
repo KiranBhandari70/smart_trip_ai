@@ -1,6 +1,7 @@
 """Validate or suggest a requested place against the recommendation model's trained data."""
 
 import math
+from typing import Any, Optional
 
 
 class UnsupportedDestinationError(ValueError):
@@ -12,20 +13,66 @@ ERROR_MESSAGE = (
 )
 
 
-def validate_trained_destination(ranker, destination: str):
-    """Resolve a district or catalog destination and return its district mapping."""
-    requested = ranker.get_requested_destination(destination)
+def _call_get_requested_destination(
+    ranker,
+    destination: str,
+    latitude: Optional[float] = None,
+    longitude: Optional[float] = None,
+):
+    """Call ranker.get_requested_destination, passing coordinates when supported."""
+    try:
+        return ranker.get_requested_destination(
+            destination,
+            latitude=latitude,
+            longitude=longitude,
+        )
+    except TypeError:
+        return ranker.get_requested_destination(destination)
+
+
+def validate_trained_destination(
+    ranker,
+    destination: str,
+    latitude: Optional[float] = None,
+    longitude: Optional[float] = None,
+):
+    """Resolve a district, catalog destination, gazetteer place, or in-boundary geolocation."""
+    requested = _call_get_requested_destination(
+        ranker,
+        destination,
+        latitude=latitude,
+        longitude=longitude,
+    )
     district_values = ranker.districts.get("district_id")
     supported_ids = set()
     if district_values is not None:
         supported_ids = set(district_values.astype(str).str.strip().str.lower())
+
+    # If the ranker did not resolve the place directly (or is a custom ranker with real data),
+    # check our 7-district boundary & gazetteer engine when supported_ids intersect D001..D007.
     district_id = str((requested or {}).get("district_id") or "").strip().lower()
+    if (not requested or not district_id or district_id not in supported_ids) and hasattr(ranker, "destinations"):
+        from services.district_boundaries import resolve_place_in_trained_districts
+        boundary_resolved = resolve_place_in_trained_districts(
+            destination,
+            latitude=latitude,
+            longitude=longitude,
+            destinations_df=getattr(ranker, "destinations", None),
+            districts_df=getattr(ranker, "districts", None),
+            attractions_df=getattr(getattr(ranker, "knn", None), "attractions", None),
+        )
+        if boundary_resolved:
+            b_dist_id = str(boundary_resolved.get("district_id") or "").strip().lower()
+            if b_dist_id in supported_ids:
+                requested = boundary_resolved
+                district_id = b_dist_id
+
     if not requested or not district_id or district_id not in supported_ids:
         raise UnsupportedDestinationError(ERROR_MESSAGE)
     return requested
 
 
-def _finite_pair(latitude, longitude):
+def _finite_pair(latitude: Any, longitude: Any):
     try:
         lat = float(latitude)
         lon = float(longitude)
@@ -37,7 +84,7 @@ def _finite_pair(latitude, longitude):
 
 
 def destination_coordinates(ranker, requested):
-    """Return trained-data coordinates for a resolved destination or district."""
+    """Return trained-data or boundary-verified coordinates for a resolved destination or district."""
     if not isinstance(requested, dict):
         return None
     destination = requested.get("destination")
@@ -50,6 +97,9 @@ def destination_coordinates(ranker, requested):
         pair = _finite_pair(getter("latitude"), getter("longitude"))
         if pair:
             return pair
+    pair = _finite_pair(requested.get("latitude"), requested.get("longitude"))
+    if pair:
+        return pair
     district_id = str(requested.get("district_id") or "").strip().lower()
     destinations = getattr(ranker, "destinations", None)
     if district_id and destinations is not None and not destinations.empty and "district_id" in destinations.columns:

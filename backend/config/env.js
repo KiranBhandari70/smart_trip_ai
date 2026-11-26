@@ -16,6 +16,10 @@ export const config = {
   emailPassword: process.env.EMAIL_PASSWORD,
 
   geminiApiKey: process.env.GEMINI_API_KEY,
+  geminiModel: process.env.GEMINI_MODEL || "gemini-2.5-flash",
+  qwenApiKey: process.env.QWEN_API_KEY,
+  qwenModel: process.env.QWEN_MODEL || "qwen-plus",
+  qwenBaseUrl: process.env.QWEN_BASE_URL || "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions",
   groqApiKey: process.env.GROQ_API_KEY,
   groqModel: process.env.GROQ_MODEL || "openai/gpt-oss-20b",
   defaultTripOrigin: process.env.DEFAULT_TRIP_ORIGIN || "Kathmandu",

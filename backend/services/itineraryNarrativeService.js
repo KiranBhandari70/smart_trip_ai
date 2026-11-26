@@ -55,7 +55,7 @@ export const buildFallbackItineraryMessage = (trip) => {
       : `${transportation.origin ?? preferences.origin ?? "Origin"} → ${transportation.destination ?? data.destination ?? "Destination"}`;
     const fare = transportation.total_fare_npr;
     if (fare !== null && fare !== undefined) {
-      lines.push(`Transport: ${route} · NPR ${formatNpr(fare)} per traveler`);
+      lines.push(`Transport: ${route} · ${formatNpr(fare)} per traveler`);
     } else if (transportation.fare_amount !== null && transportation.fare_amount !== undefined) {
       lines.push(`Transport: ${route} · ${transportation.fare_amount} ${transportation.fare_currency ?? ""} per traveler; no NPR fare was available.`);
     } else {

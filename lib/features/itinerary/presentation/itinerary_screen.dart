@@ -221,7 +221,28 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
                         "Budget",
                         _formatNpr(_currentItinerary['estimatedBudget']),
                       ),
-                      if (_currentItinerary['budgetAllocation'] is Map) ...[
+                      if (_currentItinerary['budgetBreakdown'] is Map &&
+                          (_currentItinerary['budgetBreakdown'] as Map)
+                              .isNotEmpty) ...[
+                        const Divider(height: 20),
+                        const Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            'Estimated Cost Breakdown',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.indigo,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        _buildDetailedBudget(
+                          _object(_currentItinerary['budgetBreakdown']),
+                        ),
+                      ] else if (_currentItinerary['budgetAllocation'] is Map &&
+                          (_currentItinerary['budgetAllocation'] as Map)
+                              .isNotEmpty) ...[
                         const Divider(height: 20),
                         const Align(
                           alignment: Alignment.centerLeft,
@@ -238,11 +259,6 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
                           Map<String, dynamic>.from(
                             _currentItinerary['budgetAllocation'] as Map,
                           ),
-                        ),
-                      ] else if (_currentItinerary['budgetBreakdown'] != null) ...[
-                        const Divider(height: 20),
-                        _buildDetailedBudget(
-                          _object(_currentItinerary['budgetBreakdown']),
                         ),
                       ],
                       if (_unpricedAttractionIds().isNotEmpty) ...[

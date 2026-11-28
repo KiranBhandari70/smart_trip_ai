@@ -5,6 +5,7 @@ import '../../authentication/providers/auth_provider.dart';
 import '../../chat/providers/chat_provider.dart';
 import '../providers/trip_provider.dart';
 import '../services/pdf_service.dart';
+import '../widgets/itinerary_map_card.dart';
 import 'edit_itinerary_screen.dart';
 import 'generate_trip_screen.dart';
 
@@ -304,6 +305,8 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
                 const SizedBox(height: 15),
                 for (var day in days)
                   if (day is Map) _buildDayCard(_object(day)),
+                const SizedBox(height: 16),
+                ItineraryMapCard(itinerary: _currentItinerary),
               ],
             ),
           ),
@@ -609,19 +612,65 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
       ? value.map((key, item) => MapEntry(key.toString(), item))
       : <String, dynamic>{};
 
+  String _formatTransportType(dynamic raw) {
+    final text = raw?.toString().trim() ?? '';
+    if (text.isEmpty) return 'Bus';
+    switch (text.toLowerCase()) {
+      case 'bus':
+        return 'Public / Highway Bus';
+      case 'bus_and_mountain_jeep':
+        return 'Highway Bus & Mountain Jeep';
+      case 'local_transit':
+        return 'Local Transit';
+      case 'tourist_bus':
+        return 'Tourist Bus';
+      default:
+        return text
+            .replaceAll('_', ' ')
+            .split(' ')
+            .where((part) => part.isNotEmpty)
+            .map((part) => part[0].toUpperCase() + part.substring(1))
+            .join(' ');
+    }
+  }
+
   Widget _transportCard(dynamic value) {
     final transport = _object(value);
-    final fareNpr = transport['total_fare_npr'] ?? transport['fare_npr'];
+    final fareNpr =
+        transport['one_way_fare_per_person_npr'] ??
+        transport['total_fare_npr'] ??
+        transport['fare_npr'];
+    final roundTripNpr = transport['round_trip_fare_per_person_npr'];
     final apiFare = transport['fare_amount'];
     final fareCurrency = transport['fare_currency']?.toString();
+    final locations = transport['locations'] is List
+        ? (transport['locations'] as List)
+              .map((item) => item?.toString().trim() ?? '')
+              .where((item) => item.isNotEmpty)
+              .toList()
+        : <String>[];
+    final routeText = locations.length >= 2
+        ? locations.join(' → ')
+        : '${transport['origin'] ?? '?'} → ${transport['destination'] ?? '?'}';
+    final distKm = transport['total_distance_km'];
+    final priceSource = transport['price_source']?.toString().trim();
     final details = <String>[
       if (transport['transport_type'] != null)
-        'Type: ${transport['transport_type']}',
-      if (transport['origin'] != null || transport['destination'] != null)
-        'Route: ${transport['origin'] ?? '?'} → ${transport['destination'] ?? '?'}',
+        'Type: ${_formatTransportType(transport['transport_type'])}',
+      if (transport['origin'] != null ||
+          transport['destination'] != null ||
+          locations.length >= 2)
+        'Route: $routeText${distKm != null ? ' ($distKm km)' : ''}',
       if (transport['fare_type'] != null && transport['fare_type'] != 'transit')
-        'Fare class: ${transport['fare_type']}',
-      if (fareNpr != null) 'Fare per traveler: NPR $fareNpr',
+        'Fare class: ${transport['fare_type'].toString().replaceAll('_', ' ')}',
+      if (fareNpr != null)
+        'One-way fare: ${_formatNpr(fareNpr is num ? fareNpr : num.tryParse(fareNpr.toString()))} / traveler',
+      if (roundTripNpr != null &&
+          fareNpr != null &&
+          roundTripNpr.toString() != fareNpr.toString())
+        'Round-trip fare: ${_formatNpr(roundTripNpr is num ? roundTripNpr : num.tryParse(roundTripNpr.toString()))} / traveler',
+      if (priceSource != null && priceSource.isNotEmpty)
+        'Source: $priceSource',
       if (fareNpr == null && apiFare != null)
         'Live transit fare: $apiFare ${fareCurrency ?? ''} per traveler (not converted to NPR)',
       if (fareNpr == null && apiFare == null)
@@ -653,18 +702,38 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
     final room = [hotel['room_name'], hotel['bed_type'], hotel['view']]
         .where((part) => part != null && part.toString().trim().isNotEmpty)
         .join(' • ');
+    final starRating = hotel['star_rating'];
+    final reviewRating = hotel['review_rating'];
+    final ratingParts = <String>[
+      if (starRating is num && starRating > 0)
+        '${starRating.toStringAsFixed(starRating % 1 == 0 ? 0 : 1)}★',
+      if (reviewRating is num && reviewRating > 0)
+        'Review ${reviewRating.toStringAsFixed(1)}',
+    ];
+    final pricePerNight = hotel['price_per_night_npr'];
+    final stayTotal = hotel['total_cost_npr'];
+    final address = hotel['address']?.toString().trim();
+    final city = hotel['city']?.toString().trim();
+    final locationLine = (address != null && address.isNotEmpty)
+        ? address
+        : (city != null && city.isNotEmpty ? city : null);
+    final priceSource = hotel['price_source']?.toString().trim();
     final details = <String>[
+      if (ratingParts.isNotEmpty) 'Rating: ${ratingParts.join(' · ')}',
       if (room.isNotEmpty) 'Room: $room',
       if (hotel['capacity_per_room'] != null)
         'Sleeps ${hotel['capacity_per_room']} per room',
       if (hotel['rooms'] != null && hotel['nights'] != null)
         '${hotel['rooms']} room(s) · ${hotel['nights']} night(s)',
-      if (hotel['price_per_night_npr'] != null)
-        'NPR ${hotel['price_per_night_npr']} per room/night',
-      if (hotel['total_cost_npr'] != null)
-        'Stay total: NPR ${hotel['total_cost_npr']}',
-      if (hotel['address'] != null && hotel['address'].toString().isNotEmpty)
-        hotel['address'].toString(),
+      if (pricePerNight != null)
+        '${_formatNpr(pricePerNight is num ? pricePerNight : num.tryParse(pricePerNight.toString()))} per room/night',
+      if (stayTotal != null)
+        'Stay total: ${_formatNpr(stayTotal is num ? stayTotal : num.tryParse(stayTotal.toString()))}',
+      if (locationLine != null) 'Address: $locationLine',
+      if (hotel['avg_distance_to_attractions_km'] is num)
+        'Distance: ~${(hotel['avg_distance_to_attractions_km'] as num).toStringAsFixed(1)} km avg to planned stops',
+      if (priceSource != null && priceSource.isNotEmpty)
+        'Source: $priceSource',
     ];
     final images = hotel['image_urls'] is List
         ? (hotel['image_urls'] as List)
@@ -767,8 +836,8 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
         _budgetDetailRow("🍝 Food & Dining", breakdown['food']),
         _budgetDetailRow(
           _transportFareUnavailable
-              ? "🚕 Local Transport (not priced)"
-              : "🚕 Local Transport",
+              ? "🚍 Transportation (not priced)"
+              : "🚍 Transportation",
           _transportFareUnavailable ? "Not priced" : breakdown['transport'],
         ),
         _budgetDetailRow("🎟️ Attraction fees", shownAttractionFees),
@@ -960,12 +1029,12 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
                         ),
                       ),
                     ),
-                    if (isActivity)
-                      Text(
-                        matched ? 'INTEREST MATCH' : 'EXTRA SUGGESTION',
+                    if (isActivity && matched)
+                      const Text(
+                        'INTEREST MATCH',
                         style: TextStyle(
                           fontSize: 8,
-                          color: matched ? Colors.teal : Colors.deepOrange,
+                          color: Colors.teal,
                           fontWeight: FontWeight.bold,
                         ),
                       ),

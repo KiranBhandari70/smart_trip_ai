@@ -302,6 +302,15 @@ class AccommodationKNN:
                 .astype(str)
             )
 
+        # Exclude non-accommodation vehicle/car-rental listings scraped into the hotel directory.
+        non_hotel_mask = self.hotels["hotel_name"].str.lower().str.contains(
+            r"\b(?:micro\s*van|car\s*rental|sedan\s*cab|four\s*wheel\s*jeep|seater\s*(?:van|bus|jeep|coaster|hiace)|vehicle\s*rental)\b",
+            regex=True,
+            na=False,
+        )
+        if non_hotel_mask.any():
+            self.hotels = self.hotels.loc[~non_hotel_mask].reset_index(drop=True)
+
         for column in [
             "room_name",
             "bed_type",
@@ -348,7 +357,9 @@ class AccommodationKNN:
         # ----------------------------------------------------
 
         self.rooms["price_valid"] = (
-            (self.rooms["price_npr"] > 0)
+            (self.rooms["price_npr"] >= 300)
+            &
+            (self.rooms["price_npr"] <= 100000)
             &
             self.rooms["price_npr"].notna()
             &

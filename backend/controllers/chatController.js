@@ -3,6 +3,7 @@ import { generateAndSaveTrip } from '../services/tripGenerationService.js';
 import Conversation from '../models/conversationModel.js';
 import { createItineraryNarrative } from '../services/itineraryNarrativeService.js';
 import { TRAINED_DISTRICT_NAMES } from '../data/trainedDistricts.js';
+import { BUDGET_TOO_LOW_CODE, TRIP_TOO_LONG_CODE } from '../utils/tripLimits.js';
 
 const appendAssistantReply = async (conversationId, userId, text, { trip = null, complete = false } = {}) => {
   try {
@@ -21,6 +22,9 @@ const UNSUPPORTED_DESTINATION = "Requested destination is outside SmartTrip's se
 
 export const buildGenerationFailureMessage = (error, preferences = {}) => {
   const destination = preferences.destination || "that destination";
+  if (error.code === BUDGET_TOO_LOW_CODE || error.code === TRIP_TOO_LONG_CODE) {
+    return error.message;
+  }
   if (error.message === UNSUPPORTED_DESTINATION) {
     return `I can only create itineraries for places inside these trained districts: ${TRAINED_DISTRICT_NAMES.join(', ')}. Please choose a destination within one of them.`;
   }
@@ -87,6 +91,16 @@ export const handleChatMessage = async (req, res, next) => {
         console.error(`[chat] itinerary generation failed: ${generationError.message}`);
         const message = buildGenerationFailureMessage(generationError, preferences);
         await appendAssistantReply(result.conversationId, userId, message);
+        if (generationError.code === BUDGET_TOO_LOW_CODE || generationError.code === TRIP_TOO_LONG_CODE) {
+          // Friendly guidance, not a failure: show it as a normal chat reply.
+          return res.status(200).json({
+            success: true,
+            type: 'chat',
+            message,
+            preferences,
+            conversationId: result.conversationId,
+          });
+        }
         return res.status(generationError.statusCode === 422 ? 422 : 503).json({
           success: false,
           message,

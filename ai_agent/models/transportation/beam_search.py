@@ -310,16 +310,32 @@ class BeamSearch:
             origin,
             destination,
         )
+        reversed_route = False
+
+        if route is None:
+            route = self.route_matrix.get_reverse_route(
+                origin,
+                destination,
+            )
+            reversed_route = route is not None
 
         if route is None:
             return None
 
         fare = self._get_fare(route)
+        leg_origin = str(route["destination"] if reversed_route else route["origin"])
+        leg_destination = str(route["origin"] if reversed_route else route["destination"])
+        raw_route_label = str(route["route"])
+        if reversed_route and "-" in raw_route_label:
+            parts = [part.strip() for part in raw_route_label.split("-") if part.strip()]
+            leg_route = "-".join(reversed(parts)) if len(parts) >= 2 else f"{leg_origin}-{leg_destination}"
+        else:
+            leg_route = raw_route_label
 
         leg = TransportLeg(
-            origin=str(route["origin"]),
-            destination=str(route["destination"]),
-            route=str(route["route"]),
+            origin=leg_origin,
+            destination=leg_destination,
+            route=leg_route,
             distance_km=float(
                 route["distance_km"]
             ),
@@ -332,8 +348,8 @@ class BeamSearch:
 
         return TransportPath(
             locations=[
-                str(route["origin"]),
-                str(route["destination"]),
+                leg_origin,
+                leg_destination,
             ],
             legs=[leg],
             total_distance_km=leg.distance_km,

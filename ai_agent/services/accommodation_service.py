@@ -376,6 +376,26 @@ class AccommodationService:
                 )
             ),
 
+            "address": self._clean_text(
+                recommendation.get(
+                    "address"
+                )
+            ),
+
+            "latitude": self._safe_float(
+                recommendation.get(
+                    "latitude"
+                ),
+                default=None,
+            ),
+
+            "longitude": self._safe_float(
+                recommendation.get(
+                    "longitude"
+                ),
+                default=None,
+            ),
+
             "room_id": self._clean_text(
                 recommendation.get(
                     "room_id"
@@ -474,6 +494,13 @@ class AccommodationService:
                     "review_rating"
                 ),
                 default=None,
+            ),
+
+            "review_count": self._safe_int(
+                recommendation.get(
+                    "review_count"
+                ),
+                default=0,
             ),
 
             "final_score": self._safe_float(

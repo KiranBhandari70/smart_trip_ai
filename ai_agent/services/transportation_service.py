@@ -76,6 +76,182 @@ class TransportationService:
         "dhulikhel": (27.6222, 85.5428),
     }
 
+    KATHMANDU_VALLEY_PLACES = {
+        "kathmandu",
+        "ktm",
+        "lalitpur",
+        "patan",
+        "bhaktapur",
+        "nagarkot",
+        "kirtipur",
+        "changunarayan",
+        "godawari",
+        "thamel",
+        "bouddha",
+        "budhanilkantha",
+        "dhulikhel",
+    }
+
+    # Map district/tourist places to their official DoTM bus hub.
+    DOTM_HUB_ALIASES = {
+        "ktm": "Kathmandu",
+        "kaski": "Pokhara",
+        "sarangkot": "Pokhara",
+        "phewa lake": "Pokhara",
+        "lakeside": "Pokhara",
+        "begnas": "Pokhara",
+        "dhampus": "Pokhara",
+        "lekhnath": "Pokhara",
+        "lakhnath": "Pokhara",
+        "chitwan": "Narayangadh",
+        "sauraha": "Narayangadh",
+        "bharatpur": "Narayangadh",
+        "narayangarh": "Narayangadh",
+        "meghauli": "Narayangadh",
+        "ratnanagar": "Narayangadh",
+        "tandi": "Narayangadh",
+        "kanyam": "Ilam",
+        "antu": "Ilam",
+        "shree antu": "Ilam",
+        "sandakpur": "Ilam",
+        "maipokhari": "Ilam",
+        "fikkal": "Ilam",
+    }
+
+    # Mustang places are reached via Pokhara + Beni-Jomsom mountain highway.
+    MUSTANG_HIGHWAY_FROM_POKHARA_KM = {
+        "mustang": 155.0,
+        "jomsom": 155.0,
+        "marpha": 150.0,
+        "kagbeni": 165.0,
+        "muktinath": 176.0,
+        "lo manthang": 235.0,
+    }
+
+    # Verified Nepal highway road distances (km) for key corridors absent as direct rows in transport.csv.
+    KNOWN_HIGHWAY_DISTANCES_KM = {
+        ("kathmandu", "narayangadh"): 155.0,
+        ("kathmandu", "chitwan"): 155.0,
+        ("kathmandu", "sauraha"): 165.0,
+        ("kathmandu", "bharatpur"): 152.0,
+        ("kathmandu", "meghauli"): 175.0,
+        ("pokhara", "sauraha"): 142.0,
+        ("pokhara", "chitwan"): 135.0,
+        ("pokhara", "bharatpur"): 130.0,
+        ("pokhara", "jomsom"): 155.0,
+        ("pokhara", "mustang"): 155.0,
+        ("pokhara", "muktinath"): 176.0,
+        ("pokhara", "lo manthang"): 235.0,
+        ("kathmandu", "nagarkot"): 28.0,
+        ("kathmandu", "bhaktapur"): 14.0,
+        ("kathmandu", "lalitpur"): 8.0,
+        ("kathmandu", "patan"): 8.0,
+        ("lalitpur", "bhaktapur"): 13.0,
+    }
+
+    def _resolve_dotm_hub(self, place: str, other_place: str) -> str:
+        key = self._normalize_location(place)
+        other_key = self._normalize_location(other_place)
+        if key in self.DOTM_HUB_ALIASES:
+            return self.DOTM_HUB_ALIASES[key]
+        if key in self.KATHMANDU_VALLEY_PLACES and other_key not in self.KATHMANDU_VALLEY_PLACES:
+            return "Kathmandu"
+        return place.strip()
+
+    def _dotm_rate_stats(self) -> tuple[float, float, float]:
+        fare_column = self.searcher.VALID_FARE_TYPES[self.fare_type]
+        data = self.searcher.route_matrix.data
+        rates = []
+        for _, row in data.iterrows():
+            distance = float(row.get("distance_km") or 0.0)
+            fare = float(row.get(fare_column) or 0.0)
+            if distance > 0 and fare > 0 and math.isfinite(distance) and math.isfinite(fare):
+                rates.append(fare / distance)
+        if not rates:
+            return 3.8, 3.4, 4.4
+        sorted_rates = sorted(rates)
+        return (
+            statistics.median(sorted_rates),
+            sorted_rates[int((len(sorted_rates) - 1) * 0.25)],
+            sorted_rates[int((len(sorted_rates) - 1) * 0.75)],
+        )
+
+    def _mustang_multi_leg_route(self, origin: str, destination: str) -> Optional[dict]:
+        orig_key = self._normalize_location(origin)
+        dest_key = self._normalize_location(destination)
+        dest_is_mustang = dest_key in self.MUSTANG_HIGHWAY_FROM_POKHARA_KM
+        orig_is_mustang = orig_key in self.MUSTANG_HIGHWAY_FROM_POKHARA_KM
+        if dest_is_mustang == orig_is_mustang:
+            return None
+
+        mustang_place = destination if dest_is_mustang else origin
+        mustang_key = dest_key if dest_is_mustang else orig_key
+        other_place = origin if dest_is_mustang else destination
+        other_hub = self._resolve_dotm_hub(other_place, "Pokhara")
+
+        median_rate, _, _ = self._dotm_rate_stats()
+        # Mountain off-road/hill highway (Beni-Jomsom) costs roughly 2.1x standard highway per-km rate.
+        mountain_km = self.MUSTANG_HIGHWAY_FROM_POKHARA_KM[mustang_key]
+        mountain_fare = round(mountain_km * median_rate * 2.1, 2)
+
+        legs = []
+        total_distance = 0.0
+        total_fare = 0.0
+        locations = []
+
+        if self._normalize_location(other_hub) != "pokhara":
+            pokhara_leg = (
+                self.direct(other_hub, "Pokhara")
+                if dest_is_mustang
+                else self.direct("Pokhara", other_hub)
+            )
+            if pokhara_leg is not None:
+                legs.extend(pokhara_leg["legs"])
+                total_distance += float(pokhara_leg["total_distance_km"])
+                total_fare += float(pokhara_leg["total_fare_npr"])
+
+        mountain_leg = {
+            "dotm_route_id": None,
+            "origin": "Pokhara" if dest_is_mustang else mustang_place,
+            "destination": mustang_place if dest_is_mustang else "Pokhara",
+            "route": (
+                f"Pokhara-Beni-{mustang_place} (Mountain Highway Bus/Jeep)"
+                if dest_is_mustang
+                else f"{mustang_place}-Beni-Pokhara (Mountain Highway Bus/Jeep)"
+            ),
+            "distance_km": round(mountain_km, 2),
+            "fare_npr": mountain_fare,
+            "fare_type": self.fare_type,
+            "estimated": True,
+        }
+
+        if dest_is_mustang:
+            legs.append(mountain_leg)
+            locations = [origin, "Pokhara", destination] if self._normalize_location(other_hub) != "pokhara" else [origin, destination]
+        else:
+            legs.insert(0, mountain_leg)
+            locations = [origin, "Pokhara", destination] if self._normalize_location(other_hub) != "pokhara" else [origin, destination]
+
+        total_distance = round(total_distance + mountain_km, 2)
+        total_fare = round(total_fare + mountain_fare, 2)
+        return {
+            "rank": 1,
+            "transport_type": "bus_and_mountain_jeep",
+            "source_type": "dotm_plus_mountain_estimate",
+            "estimated": True,
+            "fare_available": True,
+            "fare_type": self.fare_type,
+            "origin": origin,
+            "destination": destination,
+            "locations": locations,
+            "total_legs": len(legs),
+            "total_distance_km": total_distance,
+            "total_fare_npr": total_fare,
+            "score": None,
+            "legs": legs,
+            "message": "Combines official DoTM highway bus fare to Pokhara with Beni-Jomsom mountain road estimate.",
+        }
+
     def __init__(
         self,
         beam_width: int = 5,
@@ -179,6 +355,30 @@ class TransportationService:
 
         if direct_route is not None:
             return direct_route
+
+        hub_origin = self._resolve_dotm_hub(origin, destination)
+        hub_destination = self._resolve_dotm_hub(destination, origin)
+        if (
+            self._normalize_location(hub_origin) != self._normalize_location(hub_destination)
+            and (
+                self._normalize_location(hub_origin) != self._normalize_location(origin)
+                or self._normalize_location(hub_destination) != self._normalize_location(destination)
+            )
+        ):
+            hub_direct = self.direct(
+                origin=hub_origin,
+                destination=hub_destination,
+            )
+            if hub_direct is not None:
+                hub_direct["origin"] = origin
+                hub_direct["destination"] = destination
+                hub_direct["hub_origin"] = hub_origin
+                hub_direct["hub_destination"] = hub_destination
+                return hub_direct
+
+        mustang_route = self._mustang_multi_leg_route(origin, destination)
+        if mustang_route is not None:
+            return mustang_route
 
         recommendations = self.recommend(
             origin=origin,
@@ -317,7 +517,9 @@ class TransportationService:
                 return query_key
             matches = [
                 key for key in names
-                if key and (key in query_key or query_key in key)
+                if key
+                and "one-way" not in key
+                and (key in query_key or query_key in key)
             ]
             return max(matches, key=len) if matches else None
 
@@ -402,31 +604,38 @@ class TransportationService:
         haversine = math.sin(d_phi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(d_lambda / 2) ** 2
         straight_distance = 2 * radius_km * math.asin(min(1.0, math.sqrt(haversine)))
 
-        fare_column = self.searcher.VALID_FARE_TYPES[self.fare_type]
-        data = self.searcher.route_matrix.data
-        rates = []
-        for _, row in data.iterrows():
-            distance = float(row.get("distance_km") or 0.0)
-            fare = float(row.get(fare_column) or 0.0)
-            if distance > 0 and fare > 0 and math.isfinite(distance) and math.isfinite(fare):
-                rates.append(fare / distance)
-        if not rates:
-            return None
-
-        road_distance = max(8.0, straight_distance * 1.3)
-        rate_per_km = statistics.median(rates)
-        min_fare = 150.0 if straight_distance <= 15.0 else 250.0
+        orig_key = self._normalize_location(origin)
+        dest_key = self._normalize_location(destination)
+        known_km = (
+            self.KNOWN_HIGHWAY_DISTANCES_KM.get((orig_key, dest_key))
+            or self.KNOWN_HIGHWAY_DISTANCES_KM.get((dest_key, orig_key))
+        )
+        is_valley_local = (
+            orig_key in self.KATHMANDU_VALLEY_PLACES
+            and dest_key in self.KATHMANDU_VALLEY_PLACES
+        )
+        road_distance = (
+            float(known_km)
+            if known_km is not None
+            else max(8.0, straight_distance * (1.3 if straight_distance <= 15.0 else 1.5))
+        )
+        rate_per_km, low_rate, high_rate = self._dotm_rate_stats()
+        if is_valley_local or straight_distance <= 15.0:
+            min_fare = 50.0
+        else:
+            min_fare = 250.0
         estimated_fare = max(min_fare, round(road_distance * rate_per_km, 2))
-        sorted_rates = sorted(rates)
-        low_rate = sorted_rates[int((len(sorted_rates) - 1) * 0.25)]
-        high_rate = sorted_rates[int((len(sorted_rates) - 1) * 0.75)]
         return {
             "rank": 1,
-            "transport_type": "local_transit" if straight_distance <= 15.0 else "estimated_bus",
+            "transport_type": "local_transit" if (is_valley_local or straight_distance <= 15.0) else "bus",
             "source_type": "dataset_based_estimate",
             "estimated": True,
             "fare_available": True,
-            "estimate_method": "Approximate road distance (1.3× geodesic distance using trained destination/district coordinates) × median per-km fare from the DoTM dataset.",
+            "estimate_method": (
+                "Verified Nepal highway distance × median per-km DoTM bus fare."
+                if known_km is not None
+                else "Approximate road distance (1.5× geodesic distance using trained destination/district coordinates) × median per-km fare from the DoTM dataset."
+            ),
             "coordinate_source": "smarttrip_trained_destination_dataset",
             "fare_type": self.fare_type,
             "origin": origin,
@@ -444,7 +653,7 @@ class TransportationService:
                 "dotm_route_id": None,
                 "origin": origin,
                 "destination": destination,
-                "route": f"{origin} - {destination} ({'Local Valley Transit' if straight_distance <= 15.0 else 'Estimated Highway Route'})",
+                "route": f"{origin} - {destination} ({'Local Valley Transit' if (is_valley_local or straight_distance <= 15.0) else 'Highway Bus Estimate'})",
                 "distance_km": round(road_distance, 2),
                 "fare_npr": estimated_fare,
                 "fare_type": self.fare_type,

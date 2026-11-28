@@ -423,181 +423,103 @@ test("llmService tries direct Qwen provider when qwenApiKey is configured", asyn
   assert.deepEqual(JSON.parse(result.text), { fare: 1200 });
 });
 
-test("enrichTripWithAiModels replaces all corrupt dataset prices with LLM prices without leaking dataset numbers", async () => {
+test("enrichTripWithAiModels preserves verified Yatra For Fun hotel and DoTM transport prices without LLM hallucination", async () => {
   const { tripDoc, payload } = buildCorruptDatasetTrip({ origin: "Kathmandu", destination: "Pokhara", budget: 25000 });
-  let capturedPrompt = "";
+  // Set real verified dataset values (Yatra For Fun hotel, official DoTM bus fare, dataset foods/activities)
+  tripDoc.aiResult.accommodation.price_per_night_npr = 3780;
+  tripDoc.aiResult.accommodation.nightly_cost_npr = 3780;
+  tripDoc.aiResult.accommodation.total_cost_npr = 3780;
+  tripDoc.aiResult.accommodation.address = "Lakeside, Street no 6";
+  tripDoc.aiResult.transportation.total_fare_npr = 783;
+  tripDoc.aiResult.transportation.legs = [
+    { origin: "Kathmandu", destination: "Pokhara", route: "Kathmandu-Pokhara", distance_km: 202, fare_npr: 783, fare_type: "normal", dotm_route_id: 44 },
+  ];
+  tripDoc.aiResult.transportation.total_legs = 1;
+  tripDoc.aiResult.transportation.total_distance_km = 202;
+  tripDoc.restaurants[0].estimated_cost_npr = 550;
+  tripDoc.restaurants[1].estimated_cost_npr = 200;
+  tripDoc.days[0].activities[0].estimatedCost = 350;
+  tripDoc.days[0].activities[0].attractionFeeStatus = "priced";
+  tripDoc.days[0].activities[1].estimatedCost = 100;
+  tripDoc.days[0].activities[1].attractionFeeStatus = "priced";
+  tripDoc.days[0].activities[2].estimatedCost = 250;
+  tripDoc.days[0].activities[2].attractionFeeStatus = "priced";
+  tripDoc.days[1].activities[0].estimatedCost = 150;
+  tripDoc.days[1].activities[0].attractionFeeStatus = "priced";
 
   await enrichTripWithAiModels(tripDoc, payload, {
-    generateResult: async (prompt) => {
-      capturedPrompt = prompt;
-      return {
-        provider: "gemini",
-        model: "gemini-2.5-flash",
-        text: JSON.stringify({
-          accommodation: {
-            price_per_night_npr: 3500,
-            tier: "mid-range",
-            pricing_note: "Lakeside mid-range twin room in autumn",
-          },
-          transport: {
-            one_way_fare_per_person_npr: 1200,
-            local_transport_per_person_per_day_npr: 400,
-            total_distance_km: 200,
-            transport_type: "tourist_bus",
-            route_summary: "Kathmandu to Pokhara tourist bus",
-          },
-          food: {
-            cost_per_person_per_day_npr: 1200,
-            pricing_note: "3 meals per day in Pokhara",
-          },
-          miscellaneous: {
-            cost_per_person_per_day_npr: 300,
-            pricing_note: "Water and snacks",
-          },
-          activityPrices: [
-            { attractionId: "ATT1", title: "Phewa Lake Boating", estimatedCostNpr: 600 },
-            { attractionId: "ATT2", title: "World Peace Pagoda", estimatedCostNpr: 0 },
-            { attractionId: "ATT3", title: "International Mountain Museum", estimatedCostNpr: 400 },
-            { attractionId: "ATT4", title: "Devi's Fall", estimatedCostNpr: 100 },
-          ],
-          localFoodPrices: [
-            { name: "Thakali Khana Set", minCostNpr: 450, maxCostNpr: 750, avgCostNpr: 600 },
-            { name: "Momo", minCostNpr: 150, maxCostNpr: 280, avgCostNpr: 220 },
-          ],
-          extraActivitiesByDay: [
-            {
-              day: 2,
-              activities: [
-                {
-                  title: "Sarangkot Viewpoint",
-                  category: "Viewpoint",
-                  description: "Panoramic Himalayan sunrise viewpoint above Pokhara.",
-                  estimatedCostNpr: 0,
-                  startTime: "11:00 AM",
-                  endTime: "12:30 PM",
-                },
-                {
-                  title: "Bindhyabasini Temple",
-                  category: "Temple",
-                  description: "Historic hilltop shrine in Pokhara old bazaar.",
-                  estimatedCostNpr: 0,
-                  startTime: "2:00 PM",
-                  endTime: "3:30 PM",
-                },
-              ],
-            },
-          ],
-          budgetIntelligence: {
-            upgradeOptions: [
+    // Even if an LLM were to try returning hallucinated prices, verified prices must NOT be overwritten.
+    generateResult: async () => ({
+      provider: "gemini",
+      model: "gemini-2.5-flash",
+      text: JSON.stringify({
+        accommodation: { price_per_night_npr: 9999 },
+        transport: { one_way_fare_per_person_npr: 4500 },
+        extraActivitiesByDay: [
+          {
+            day: 2,
+            activities: [
               {
-                title: "Paragliding over Phewa Lake",
-                category: "Adventure",
-                costPerPersonNpr: 8500,
-                message: "Add NPR 17,000 for tandem paragliding for 2 travelers.",
-                description: "25-30 minute tandem flight from Sarangkot.",
+                title: "Sarangkot Viewpoint",
+                category: "Viewpoint",
+                description: "Panoramic Himalayan sunrise viewpoint above Pokhara.",
+                startTime: "11:00 AM",
+                endTime: "12:30 PM",
               },
-            ],
-            cheaperAlternatives: [
               {
-                title: "Local Microbus & Lakeside Guesthouse",
-                category: "Budget Stay & Transit",
-                savingsNpr: 2800,
-                costPerPersonNpr: 1800,
-                message: "Save NPR 2,800 with a standard guesthouse and highway microbus.",
-                description: "Comfortable budget option near Lakeside.",
+                title: "Bindhyabasini Temple",
+                category: "Temple",
+                description: "Historic hilltop shrine in Pokhara old bazaar.",
+                startTime: "2:00 PM",
+                endTime: "3:30 PM",
               },
             ],
           },
-        }),
-      };
-    },
+        ],
+      }),
+    }),
   });
 
-  // Verify corrupt dataset prices were NOT sent to the LLM prompt
-  for (const sentinel of ["37891", "99991", "99992", "88881", "84321", "77777", "66666", "55555", "626764"]) {
-    assert.equal(capturedPrompt.includes(sentinel), false, `Prompt leaked dataset price ${sentinel}`);
-  }
-
-  // Deterministic math checks (2 days, 1 night, 1 room, 2 travelers)
-  // Accommodation: 3500 * 1 room * 1 night = 3500
-  // Transport: (1200 * 2 * 2) + (400 * 2 * 2) = 4800 + 1600 = 6400
-  // Food: 1200 * 2 * 2 = 4800
-  // Attractions: (600 + 0 + 400 + 100 + 0 + 0) * 2 = 2200
-  // Miscellaneous: 300 * 2 * 2 = 1200
-  // Total: 3500 + 6400 + 4800 + 2200 + 1200 = 18100
-  assert.equal(tripDoc.estimatedBudget, 18100);
-  assert.deepEqual(
-    {
-      accommodation: tripDoc.budgetBreakdown.accommodation,
-      food: tripDoc.budgetBreakdown.food,
-      transport: tripDoc.budgetBreakdown.transport,
-      attractions: tripDoc.budgetBreakdown.attractions,
-      miscellaneous: tripDoc.budgetBreakdown.miscellaneous,
-      total: tripDoc.budgetBreakdown.total,
-    },
-    {
-      accommodation: 3500,
-      food: 4800,
-      transport: 6400,
-      attractions: 2200,
-      miscellaneous: 1200,
-      total: 18100,
-    },
-  );
-  assert.deepEqual(tripDoc.budgetAllocation, {
-    accommodation: 3500,
-    food: 4800,
-    transport: 6400,
-    attractions: 2200,
-    miscellaneous: 1200,
-    total: 18100,
-  });
-
-  // Accommodation metadata preserved, prices replaced
+  // Real Yatra For Fun hotel price & metadata preserved
   assert.equal(tripDoc.aiResult.accommodation.hotel_name, "Hotel Fewa Heritage");
-  assert.equal(tripDoc.aiResult.accommodation.price_per_night_npr, 3500);
-  assert.equal(tripDoc.aiResult.accommodation.total_cost_npr, 3500);
-  assert.equal(tripDoc.aiResult.accommodation.price_source, "LLM Pricing (gemini: gemini-2.5-flash)");
+  assert.equal(tripDoc.aiResult.accommodation.address, "Lakeside, Street no 6");
+  assert.equal(tripDoc.aiResult.accommodation.price_per_night_npr, 3780);
+  assert.equal(tripDoc.aiResult.accommodation.total_cost_npr, 3780);
+  assert.equal(tripDoc.aiResult.accommodation.price_source, "Yatra For Fun");
 
-  // Multi-leg transport fares re-allocated proportionally to 1200
-  assert.equal(tripDoc.aiResult.transportation.total_fare_npr, 1200);
-  assert.equal(tripDoc.aiResult.transportation.total_trip_transport_npr, 6400);
-  assert.equal(tripDoc.aiResult.transportation.legs.length, 2);
-  assert.equal(
-    tripDoc.aiResult.transportation.legs.reduce((sum, l) => sum + l.fare_npr, 0),
-    1200,
-  );
+  // Real official DoTM bus fare & route leg preserved
+  assert.equal(tripDoc.aiResult.transportation.total_fare_npr, 783);
+  assert.equal(tripDoc.aiResult.transportation.round_trip_fare_per_person_npr, 1566);
+  assert.equal(tripDoc.aiResult.transportation.source_type, "dotm_official_fare");
+  assert.equal(tripDoc.aiResult.transportation.estimated, false);
+  assert.equal(tripDoc.aiResult.transportation.legs.length, 1);
+  assert.equal(tripDoc.aiResult.transportation.legs[0].fare_npr, 783);
 
-  // Free (0 NPR) attractions preserved as priced, and sparse Day 2 enriched to 3 activities
-  assert.equal(tripDoc.days[0].activities[0].estimatedCost, 600);
-  assert.equal(tripDoc.days[0].activities[1].estimatedCost, 0);
-  assert.equal(tripDoc.days[0].activities[1].attractionFeeStatus, "priced");
+  // Deterministic totals:
+  // Accommodation: 3780 * 1 room * 1 night = 3780
+  // Transport: round-trip (783 * 2 * 2 = 3132) + local (300 * 2 * 2 = 1200) = 4332
+  // Food: 1100 * 2 * 2 = 4400
+  // Attractions: (350 + 100 + 250 + 150 + 100 + 100) * 2 = 2100
+  // Miscellaneous: 300 * 2 * 2 = 1200
+  // Total: 3780 + 4332 + 4400 + 2100 + 1200 = 15812
+  assert.equal(tripDoc.budgetBreakdown.accommodation, 3780);
+  assert.equal(tripDoc.budgetBreakdown.transport, 4332);
+  assert.equal(tripDoc.budgetBreakdown.food, 4400);
+  assert.equal(tripDoc.budgetBreakdown.attractions, 2100);
+  assert.equal(tripDoc.budgetBreakdown.miscellaneous, 1200);
+  assert.equal(tripDoc.estimatedBudget, 15812);
+
+  // Sparse Day 2 enriched to 3 activities
   assert.equal(tripDoc.days[1].activities.length, 3);
-  assert.equal(tripDoc.days[1].activities[0].estimatedCost, 100);
-  assert.equal(tripDoc.days[1].activities[1].estimatedCost, 0);
-  assert.equal(tripDoc.days[1].activities[1].attractionFeeStatus, "priced");
 
-  // Local foods priced
-  assert.equal(tripDoc.restaurants[0].estimated_cost_npr, 600);
-  assert.equal(tripDoc.restaurants[0].priceRange, "NPR 450 - 750");
-  assert.equal(tripDoc.restaurants[1].estimated_cost_npr, 220);
+  // Verified food.csv dish prices preserved
+  assert.equal(tripDoc.restaurants[0].estimated_cost_npr, 550);
+  assert.equal(tripDoc.restaurants[1].estimated_cost_npr, 200);
 
-  // Budget intelligence updated with both message and recommendation_text
-  assert.equal(tripDoc.budgetRecommendations.within_budget, true);
-  assert.equal(tripDoc.budgetRecommendations.estimated_total_npr, 18100);
-  assert.equal(tripDoc.budgetRecommendations.remaining_budget_npr, 6900);
-  assert.ok(tripDoc.budgetRecommendations.upgrade_options[0].message);
-  assert.ok(tripDoc.budgetRecommendations.upgrade_options[0].recommendation_text);
-  assert.ok(tripDoc.budgetRecommendations.cheaper_alternatives[0].message);
-  assert.ok(tripDoc.budgetRecommendations.cheaper_alternatives[0].recommendation_text);
+  // Sources attribute real datasets, never "LLM Pricing"
+  assert.equal(tripDoc.aiResult.sources.accommodation, "Yatra For Fun");
+  assert.equal(tripDoc.aiResult.sources.transportation, "DoTM Official Fare");
 
-  // Sources updated cleanly while keeping recommendation dataset attribution
-  assert.equal(tripDoc.aiResult.sources.activities, "smarttrip_recommendation_dataset");
-  assert.equal(tripDoc.aiResult.sources.accommodation, "LLM Pricing (gemini: gemini-2.5-flash)");
-  assert.equal(tripDoc.aiResult.sources.transportation, "LLM Pricing (gemini: gemini-2.5-flash)");
-  assert.deepEqual(tripDoc.aiResult.budget_optimization.price_sources.unpriced_attraction_ids, []);
-
-  // Narrative formatting has no double "NPR NPR"
   const narrative = buildFallbackItineraryMessage(tripDoc);
   assert.equal(/NPR\s+NPR/i.test(narrative), false);
 });
@@ -608,39 +530,27 @@ test("enrichTripWithAiModels avoids doubling intercity fare for same-city trips"
     destination: "Kathmandu",
     budget: 20000,
   });
+  tripDoc.aiResult.accommodation.price_per_night_npr = 2800;
+  tripDoc.aiResult.transportation.total_fare_npr = 50;
+  tripDoc.aiResult.transportation.transport_type = "local_transit";
+  tripDoc.aiResult.transportation.source_type = "dataset_based_estimate";
 
   await enrichTripWithAiModels(tripDoc, payload, {
-    generateResult: async () => ({
-      provider: "groq",
-      model: "qwen/qwen3-32b",
-      text: JSON.stringify({
-        accommodation: { price_per_night_npr: 2800 },
-        transport: {
-          one_way_fare_per_person_npr: 250,
-          local_transport_per_person_per_day_npr: 450,
-          total_distance_km: 12,
-          transport_type: "local_valley_transit",
-        },
-        food: { cost_per_person_per_day_npr: 1000 },
-        miscellaneous: { cost_per_person_per_day_npr: 200 },
-        activityPrices: [
-          { attractionId: "ATT1", title: "Phewa Lake Boating", estimatedCostNpr: 0 },
-          { attractionId: "ATT2", title: "World Peace Pagoda", estimatedCostNpr: 100 },
-          { attractionId: "ATT3", title: "International Mountain Museum", estimatedCostNpr: 200 },
-          { attractionId: "ATT4", title: "Devi's Fall", estimatedCostNpr: 100 },
-        ],
-        localFoodPrices: [],
-      }),
-    }),
+    generateResult: async () => {
+      throw new Error("skip llm");
+    },
   });
 
-  // Same city: localTransitCost = 450 * 2 * 2 = 1800 vs oneWay * travelers = 500 -> max = 1800 (no round-trip intercity added)
-  assert.equal(tripDoc.budgetBreakdown.transport, 1800);
-  assert.equal(tripDoc.aiResult.transportation.round_trip_fare_per_person_npr, 250);
+  // Same city: localTransitCost = 300 * 2 * 2 = 1200 vs oneWay * travelers = 100 -> max = 1200 (no round-trip intercity added)
+  assert.equal(tripDoc.budgetBreakdown.transport, 1200);
+  assert.equal(tripDoc.aiResult.transportation.round_trip_fare_per_person_npr, 50);
 });
 
-test("enrichTripWithAiModels falls back safely when LLM fails and discards corrupt dataset prices", async () => {
+test("enrichTripWithAiModels falls back safely when dataset prices are missing or corrupt", async () => {
   const { tripDoc, payload } = buildCorruptDatasetTrip({ origin: "Kathmandu", destination: "Pokhara", budget: 30000 });
+  // Simulate corrupt/missing prices (outside valid NPR bounds)
+  tripDoc.aiResult.accommodation.price_per_night_npr = 0;
+  tripDoc.aiResult.transportation.total_fare_npr = 99991;
 
   await enrichTripWithAiModels(tripDoc, payload, {
     generateResult: async () => {
@@ -649,24 +559,28 @@ test("enrichTripWithAiModels falls back safely when LLM fails and discards corru
   });
 
   assert.ok(tripDoc.estimatedBudget > 0 && tripDoc.estimatedBudget < 100000);
-  assert.notEqual(tripDoc.aiResult.accommodation.price_per_night_npr, 37891);
-  assert.notEqual(tripDoc.aiResult.transportation.total_fare_npr, 99991);
-  assert.notEqual(tripDoc.days[0].activities[0].estimatedCost, 1);
-  assert.notEqual(tripDoc.days[0].activities[1].estimatedCost, 2);
+  assert.equal(tripDoc.aiResult.accommodation.price_per_night_npr, 3000);
+  assert.equal(tripDoc.aiResult.transportation.total_fare_npr, 783);
   assert.notEqual(tripDoc.restaurants[0].estimated_cost_npr, 99992);
   assert.match(tripDoc.aiResult.sources.accommodation, /Fallback/i);
   assert.equal(tripDoc.days[1].activities.length, 3);
 });
 
-test("createTripGenerationService saves LLM-priced itinerary end-to-end", async () => {
+test("createTripGenerationService saves dataset-priced itinerary end-to-end", async () => {
   const { tripDoc: templateDoc, payload } = buildCorruptDatasetTrip();
+  templateDoc.aiResult.accommodation.price_per_night_npr = 3780;
+  templateDoc.aiResult.transportation.total_fare_npr = 783;
+  templateDoc.aiResult.transportation.source_type = "dotm_official_fare";
+  templateDoc.aiResult.transportation.legs = [
+    { origin: "Kathmandu", destination: "Pokhara", route: "Kathmandu-Pokhara", distance_km: 202, fare_npr: 783 },
+  ];
   const saved = [];
   const service = createTripGenerationService({
     tripModel: {
       countDocuments: async () => 0,
       create: async (doc) => {
         saved.push(doc);
-        return { _id: "trip-llm-1", ...doc };
+        return { _id: "trip-dataset-1", ...doc };
       },
     },
     aiRequest: async () => templateDoc.aiResult,
@@ -687,35 +601,17 @@ test("createTripGenerationService saves LLM-priced itinerary end-to-end", async 
       })),
     enrichmentService: (doc, reqPayload) =>
       enrichTripWithAiModels(doc, reqPayload, {
-        generateResult: async () => ({
-          provider: "gemini",
-          model: "gemini-2.5-flash",
-          text: JSON.stringify({
-            accommodation: { price_per_night_npr: 3200 },
-            transport: { one_way_fare_per_person_npr: 1100, local_transport_per_person_per_day_npr: 300 },
-            food: { cost_per_person_per_day_npr: 1000 },
-            miscellaneous: { cost_per_person_per_day_npr: 250 },
-            activityPrices: [
-              { attractionId: "ATT1", title: "Phewa Lake Boating", estimatedCostNpr: 500 },
-              { attractionId: "ATT2", title: "World Peace Pagoda", estimatedCostNpr: 0 },
-              { attractionId: "ATT3", title: "International Mountain Museum", estimatedCostNpr: 300 },
-              { attractionId: "ATT4", title: "Devi's Fall", estimatedCostNpr: 100 },
-            ],
-            localFoodPrices: [
-              { name: "Thakali Khana Set", minCostNpr: 400, maxCostNpr: 650, avgCostNpr: 500 },
-              { name: "Momo", minCostNpr: 150, maxCostNpr: 250, avgCostNpr: 200 },
-            ],
-          }),
-        }),
+        generateResult: async () => {
+          throw new Error("no llm needed for pricing");
+        },
       }),
   });
 
   const trip = await service.generateAndSave("user-1", payload);
   assert.equal(saved.length, 1);
-  assert.equal(trip._id, "trip-llm-1");
-  assert.equal(trip.aiResult.accommodation.price_per_night_npr, 3200);
-  assert.equal(trip.aiResult.transportation.total_fare_npr, 1100);
-  assert.equal(trip.budgetBreakdown.accommodation, 3200);
-  assert.equal(trip.budgetBreakdown.food, 4000);
-  assert.equal(trip.budgetBreakdown.transport, 5600);
+  assert.equal(trip._id, "trip-dataset-1");
+  assert.equal(trip.aiResult.accommodation.price_per_night_npr, 3780);
+  assert.equal(trip.aiResult.transportation.total_fare_npr, 783);
+  assert.equal(trip.budgetBreakdown.accommodation, 3780);
+  assert.equal(trip.budgetBreakdown.transport, 4332);
 });

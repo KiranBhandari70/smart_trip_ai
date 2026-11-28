@@ -192,7 +192,7 @@ class _GenerateTripScreenState extends State<GenerateTripScreen> {
                 Padding(
                   padding: const EdgeInsets.only(bottom: 14),
                   child: DropdownButtonFormField<String>(
-                    value: _travelType,
+                    initialValue: _travelType,
                     decoration: InputDecoration(
                       labelText: 'Travel Type',
                       border: const OutlineInputBorder(),
@@ -223,7 +223,13 @@ class _GenerateTripScreenState extends State<GenerateTripScreen> {
                         _days,
                         'Days',
                         keyboardType: TextInputType.number,
-                        validator: (value) => _positiveInteger(value, 30),
+                        validator: (value) {
+                          final parsed = int.tryParse(value ?? '');
+                          if (parsed != null && parsed > 30) {
+                            return 'Smart Trip AI plans short trips of up to 30 days (one month).';
+                          }
+                          return _positiveInteger(value, 30);
+                        },
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -251,7 +257,7 @@ class _GenerateTripScreenState extends State<GenerateTripScreen> {
                   validator: _required,
                 ),
                 DropdownButtonFormField<String>(
-                  value: _season,
+                  initialValue: _season,
                   decoration: InputDecoration(
                     labelText: 'Season',
                     errorText: _submitted && _season == null

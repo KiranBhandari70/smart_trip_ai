@@ -69,9 +69,11 @@ const parseBudget = (message) => {
 
 const parseDuration = (message) => {
   const text = message.toLowerCase();
+  const month = text.match(/\b(?:(\d+)\s+months?|a\s+month|one\s+month|1\s+month)\b/i);
+  if (month) return { value: Number(month[1] ?? 1) * 30, unit: "days" };
   const week = text.match(/\b(?:(\d+)\s+weeks?|a\s+week|one\s+week|1\s+week)\b/i);
   if (week) return { value: Number(week[1] ?? 1) * 7, unit: "days" };
-  const days = text.match(/\b(\d{1,2})\s+days?\b/i);
+  const days = text.match(/\b(\d{1,3})\s+days?\b/i);
   return days ? { value: Number(days[1]), unit: "days" } : null;
 };
 

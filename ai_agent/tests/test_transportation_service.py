@@ -219,3 +219,33 @@ def test_deluxe_fare():
 
     assert result["total_fare_npr"] == 2379.0
     assert result["fare_type"] == "deluxe"
+
+
+def test_reverse_direct_dotm_route_pokhara_to_kathmandu():
+    service = TransportationService()
+    result = service.best("Pokhara", "Kathmandu")
+    assert result is not None
+    assert result["source_type"] == "dotm_official_fare"
+    assert result["origin"] == "Pokhara"
+    assert result["destination"] == "Kathmandu"
+    assert result["total_distance_km"] == 202.0
+    assert result["total_fare_npr"] == 783.0
+
+
+def test_hub_alias_dotm_routes_and_mustang_multileg():
+    service = TransportationService()
+
+    pokhara_chitwan = service.best("Pokhara", "Chitwan")
+    assert pokhara_chitwan["source_type"] == "dotm_official_fare"
+    assert pokhara_chitwan["total_fare_npr"] == 488.0
+    assert pokhara_chitwan["total_distance_km"] == 127.0
+
+    ktm_kanyam = service.best("Kathmandu", "Kanyam")
+    assert ktm_kanyam["source_type"] == "dotm_official_fare"
+    assert ktm_kanyam["total_fare_npr"] == 2464.0
+
+    ktm_mustang = service.best("Kathmandu", "Mustang")
+    assert ktm_mustang["source_type"] == "dotm_plus_mountain_estimate"
+    assert ktm_mustang["locations"] == ["Kathmandu", "Pokhara", "Mustang"]
+    assert ktm_mustang["total_distance_km"] == 357.0
+    assert ktm_mustang["total_fare_npr"] > 1500.0

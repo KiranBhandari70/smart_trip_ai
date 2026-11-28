@@ -8,6 +8,13 @@ import { TRAINED_DISTRICT_NAMES } from "../data/trainedDistricts.js";
 import { generateAssistantText, looksLikeRefusal } from "./llmService.js";
 import { buildCatalogFallbackAnswer } from "./catalogAnswerService.js";
 import Conversation from "../models/conversationModel.js";
+import {
+  MAX_TRIP_DAYS,
+  buildBudgetTooLowMessage,
+  buildTripTooLongMessage,
+  isBudgetTooLow,
+  isTripTooLong,
+} from "../utils/tripLimits.js";
 
 const seasonForDate = (date) => {
   const month = date.getMonth() + 1;
@@ -37,7 +44,7 @@ export const coerceTripPreferences = (preferences = {}) => {
   const next = { ...preferences };
   const travelers = asBoundedInt(next.travelers, 1, 20);
   if (travelers !== null) next.travelers = travelers;
-  const days = asBoundedInt(next.duration?.value, 1, 30);
+  const days = asBoundedInt(next.duration?.value, 1, MAX_TRIP_DAYS);
   if (days !== null) next.duration = { ...next.duration, value: days, unit: "days" };
   const budgetAmount = asFiniteNumber(next.budget?.amount);
   if (budgetAmount !== null && budgetAmount > 0) {
@@ -51,7 +58,7 @@ export const coerceTripPreferences = (preferences = {}) => {
 };
 
 export const applyAgentDefaults = (preferences = {}, { now = new Date() } = {}) => {
-  const configuredDays = Number.isInteger(config.defaultTripDays) && config.defaultTripDays >= 1 && config.defaultTripDays <= 30
+  const configuredDays = Number.isInteger(config.defaultTripDays) && config.defaultTripDays >= 1 && config.defaultTripDays <= MAX_TRIP_DAYS
     ? config.defaultTripDays
     : 3;
   const coerced = coerceTripPreferences(preferences);
@@ -227,7 +234,22 @@ export const processAgentMessage = async (userId, userMessage, conversationId = 
     conv.title = `Trip to ${requestedDestination}`;
   }
 
-  // 4. Update Memory
+  // 4. Planning limits: short trips only (<= 1 month) and a realistic budget.
+  const limitReply = checkTripLimits(nluResult.preferences);
+  if (limitReply) {
+    conv.preferences = limitReply.preferences;
+    conv.messages.push({ sender: "user", text: userMessage });
+    conv.messages.push({ sender: "ai", text: limitReply.aiReply });
+    await conv.save();
+    return {
+      status: limitReply.status,
+      aiReply: limitReply.aiReply,
+      preferences: conv.preferences,
+      conversationId: conv._id,
+    };
+  }
+
+  // 5. Update Memory
   conv.preferences = nluResult.preferences;
 
   conv.messages.push({ sender: 'user', text: userMessage });
@@ -261,6 +283,32 @@ export const processAgentMessage = async (userId, userMessage, conversationId = 
     preferences: conv.preferences,
     conversationId: conv._id,
   };
+};
+
+/**
+ * Enforce SmartTrip's planning limits on the gathered preferences. Returns a
+ * friendly reply (and preferences with the offending value cleared so the
+ * user can supply a new one) or null when the trip is plannable.
+ */
+export const checkTripLimits = (preferences = {}) => {
+  const days = asFiniteNumber(preferences.duration?.value);
+  if (isTripTooLong(days)) {
+    return {
+      status: "TRIP_TOO_LONG",
+      aiReply: buildTripTooLongMessage(days),
+      preferences: { ...preferences, duration: { value: null, unit: "days" } },
+    };
+  }
+  const budget = asFiniteNumber(preferences.budget?.amount);
+  const travelers = asFiniteNumber(preferences.travelers) || 1;
+  if (budget !== null && budget > 0 && isBudgetTooLow(budget, days || 1, travelers)) {
+    return {
+      status: "BUDGET_TOO_LOW",
+      aiReply: buildBudgetTooLowMessage(budget, days || 1, travelers),
+      preferences: { ...preferences, budget: { amount: null, currency: "NPR" } },
+    };
+  }
+  return null;
 };
 
 export const isGenerationFailureQuestion = (message = "") =>

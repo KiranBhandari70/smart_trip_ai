@@ -1,6 +1,46 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+
+/// Parses a clock string like "12:30 PM" or "14:00" into minutes from midnight.
+int? parseItineraryTimeMinutes(dynamic raw) {
+  final text = raw?.toString().trim() ?? '';
+  if (text.isEmpty) return null;
+  final match12 = RegExp(
+    r'^(\d{1,2}):(\d{2})\s*(AM|PM)$',
+    caseSensitive: false,
+  ).firstMatch(text);
+  if (match12 != null) {
+    var hour = int.parse(match12.group(1)!) % 12;
+    if (match12.group(3)!.toUpperCase() == 'PM') hour += 12;
+    return hour * 60 + int.parse(match12.group(2)!);
+  }
+  final match24 = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch(text);
+  if (match24 != null) {
+    return (int.parse(match24.group(1)!) % 24) * 60 +
+        int.parse(match24.group(2)!);
+  }
+  return null;
+}
+
+/// Returns a shallow copy of [items] sorted chronologically by `startTime`.
+List<Map<String, dynamic>> sortScheduleChronologically(
+  List<Map<String, dynamic>> items,
+) {
+  final indexed = items.asMap().entries.toList();
+  indexed.sort((a, b) {
+    final aMin = parseItineraryTimeMinutes(a.value['startTime']);
+    final bMin = parseItineraryTimeMinutes(b.value['startTime']);
+    if (aMin != null && bMin != null && aMin != bMin) {
+      return aMin.compareTo(bMin);
+    }
+    if (aMin != null && bMin == null) return -1;
+    if (aMin == null && bMin != null) return 1;
+    return a.key.compareTo(b.key);
+  });
+  return indexed.map((e) => e.value).toList();
+}
 
 /// A single mappable stop extracted from a trip itinerary.
 class TripMapPin {
@@ -76,6 +116,36 @@ List<TripMapPin> extractItineraryMapPins(Map<String, dynamic> itinerary) {
     return isValidLatLng(lat, lng) ? LatLng(lat!, lng!) : null;
   }
 
+  LatLng deoverlapPoint(LatLng rawPoint) {
+    var candidate = rawPoint;
+    var step = 0;
+    while (step < 24 &&
+        pins.any(
+          (existing) =>
+              (existing.point.latitude - candidate.latitude).abs() < 0.00018 &&
+              (existing.point.longitude - candidate.longitude).abs() < 0.00018,
+        )) {
+      step += 1;
+      final angle = step * 2.399963229728653;
+      final radius = 0.00042 + (step ~/ 6) * 0.00028;
+      candidate = LatLng(
+        (rawPoint.latitude + radius * math.sin(angle)).clamp(-89.9, 89.9),
+        (rawPoint.longitude + radius * math.cos(angle)).clamp(-179.9, 179.9),
+      );
+    }
+    return candidate;
+  }
+
+  LatLng spiralOffset(LatLng anchor, int seedIndex) {
+    final idx = seedIndex <= 0 ? 1 : seedIndex;
+    final angle = idx * 2.399963229728653;
+    final radius = 0.0020 + (idx % 6) * 0.0009;
+    return LatLng(
+      anchor.latitude + radius * math.sin(angle),
+      anchor.longitude + radius * math.cos(angle),
+    );
+  }
+
   void addPin({
     required String title,
     required LatLng point,
@@ -84,12 +154,17 @@ List<TripMapPin> extractItineraryMapPins(Map<String, dynamic> itinerary) {
     String? timeRange,
     double? estimatedCost,
     int? dayNumber,
+    int? slotInDay,
     bool isHotel = false,
     bool isDestinationFallback = false,
   }) {
+    final scope = isHotel
+        ? 'hotel'
+        : (dayNumber != null ? 'd${dayNumber}_${slotInDay ?? pins.length}' : 'dest');
     final key =
-        '${title.toLowerCase().trim()}_${point.latitude.toStringAsFixed(4)}_${point.longitude.toStringAsFixed(4)}';
+        '${scope}_${title.toLowerCase().trim()}_${point.latitude.toStringAsFixed(4)}_${point.longitude.toStringAsFixed(4)}';
     if (!seen.add(key)) return;
+    final adjustedPoint = deoverlapPoint(point);
     pins.add(
       TripMapPin(
         id: '${pins.length}_$key',
@@ -99,27 +174,90 @@ List<TripMapPin> extractItineraryMapPins(Map<String, dynamic> itinerary) {
         timeRange: timeRange,
         estimatedCost: estimatedCost,
         dayNumber: dayNumber,
-        orderIndex: pins.length + 1,
-        point: point,
+        orderIndex: isHotel ? 0 : pins.where((p) => !p.isHotel).length + 1,
+        point: adjustedPoint,
         isHotel: isHotel,
         isDestinationFallback: isDestinationFallback,
       ),
     );
   }
 
+  final aiResult = asMap(itinerary['aiResult']);
+  final finalItinerary = asMap(aiResult['final_itinerary']);
+
+  // Build lookup of known coordinates from AI recommendations / final_itinerary
+  final coordsById = <String, LatLng>{};
+  final coordsByTitle = <String, LatLng>{};
+  final rawRecs = aiResult['activities'] is Map
+      ? (asMap(aiResult['activities'])['recommendations'] is List
+            ? asMap(aiResult['activities'])['recommendations'] as List
+            : const [])
+      : const [];
+  for (final rawRec in rawRecs) {
+    final rec = asMap(rawRec);
+    final pt = extractPoint(rec);
+    if (pt == null) continue;
+    final id = (rec['attraction_id'] ?? rec['id'])?.toString().trim().toLowerCase();
+    final name = (rec['attraction_name'] ?? rec['name'] ?? rec['title'])
+        ?.toString()
+        .trim()
+        .toLowerCase();
+    if (id != null && id.isNotEmpty) coordsById[id] = pt;
+    if (name != null && name.isNotEmpty) coordsByTitle[name] = pt;
+  }
+  if (finalItinerary['days'] is List) {
+    for (final rawDay in finalItinerary['days'] as List) {
+      final dMap = asMap(rawDay);
+      final items = dMap['items'] is List ? dMap['items'] as List : const [];
+      for (final rawItem in items) {
+        final item = asMap(rawItem);
+        final pt = extractPoint(item);
+        if (pt == null) continue;
+        final id = (item['attraction_id'] ?? item['id'])
+            ?.toString()
+            .trim()
+            .toLowerCase();
+        final name = (item['attraction_name'] ?? item['title'])
+            ?.toString()
+            .trim()
+            .toLowerCase();
+        if (id != null && id.isNotEmpty) coordsById.putIfAbsent(id, () => pt);
+        if (name != null && name.isNotEmpty) {
+          coordsByTitle.putIfAbsent(name, () => pt);
+        }
+      }
+    }
+  }
+
   // 1. Primary source: itinerary['days'][i]['activities']
   final days = itinerary['days'] is List ? itinerary['days'] as List : const [];
+  final pendingUnlocated = <Map<String, dynamic>>[];
+
   for (var i = 0; i < days.length; i++) {
     final dayMap = asMap(days[i]);
     if (dayMap.isEmpty) continue;
     final dayNum = (dayMap['day'] is num) ? (dayMap['day'] as num).toInt() : i + 1;
-    final activities =
+    final rawActivities =
         dayMap['activities'] is List ? dayMap['activities'] as List : const [];
-    for (final rawAct in activities) {
-      final act = asMap(rawAct);
-      if (act.isEmpty) continue;
-      final point = extractPoint(act);
-      if (point == null) continue;
+    final sortedActivities = sortScheduleChronologically(
+      rawActivities.map(asMap).where((m) => m.isNotEmpty).toList(),
+    );
+    for (var j = 0; j < sortedActivities.length; j++) {
+      final act = sortedActivities[j];
+      final idKey = act['attractionId']?.toString().trim().toLowerCase();
+      final titleKey = act['title']?.toString().trim().toLowerCase();
+      final point =
+          extractPoint(act) ??
+          (idKey != null ? coordsById[idKey] : null) ??
+          (titleKey != null ? coordsByTitle[titleKey] : null);
+      if (point == null) {
+        pendingUnlocated.add({
+          'act': act,
+          'dayNum': dayNum,
+          'slotIndex': j,
+        });
+        continue;
+      }
       final start = act['startTime']?.toString().trim() ?? '';
       final end = act['endTime']?.toString().trim() ?? '';
       final timeRange = start.isNotEmpty && end.isNotEmpty
@@ -134,14 +272,47 @@ List<TripMapPin> extractItineraryMapPins(Map<String, dynamic> itinerary) {
         timeRange: timeRange,
         estimatedCost: asCoord(act['estimatedCost'] ?? act['estimated_cost_npr']),
         dayNumber: dayNum,
+        slotInDay: j,
         point: point,
       );
     }
   }
 
+  // If the trip has geocoded stops, backfill any user-added / unlocated activities
+  // around their day's anchor or the trip centroid so every day and stop is visible.
+  if (pins.isNotEmpty && pendingUnlocated.isNotEmpty) {
+    final tripCenter = LatLng(
+      pins.map((p) => p.point.latitude).reduce((a, b) => a + b) / pins.length,
+      pins.map((p) => p.point.longitude).reduce((a, b) => a + b) / pins.length,
+    );
+    for (var k = 0; k < pendingUnlocated.length; k++) {
+      final entry = pendingUnlocated[k];
+      final act = entry['act'] as Map<String, dynamic>;
+      final dayNum = entry['dayNum'] as int;
+      final slotIndex = entry['slotIndex'] as int;
+      final sameDayPins = pins.where((p) => p.dayNumber == dayNum).toList();
+      final anchor = sameDayPins.isNotEmpty ? sameDayPins.first.point : tripCenter;
+      final start = act['startTime']?.toString().trim() ?? '';
+      final end = act['endTime']?.toString().trim() ?? '';
+      final timeRange = start.isNotEmpty && end.isNotEmpty
+          ? '$start - $end'
+          : (start.isNotEmpty ? start : null);
+      addPin(
+        title: act['title']?.toString().trim().isNotEmpty == true
+            ? act['title'].toString().trim()
+            : 'Stop ${pins.length + 1}',
+        location: act['location']?.toString().trim(),
+        category: act['category']?.toString().trim(),
+        timeRange: timeRange,
+        estimatedCost: asCoord(act['estimatedCost'] ?? act['estimated_cost_npr']),
+        dayNumber: dayNum,
+        slotInDay: slotIndex,
+        point: spiralOffset(anchor, dayNum * 5 + slotIndex + k + 1),
+      );
+    }
+  }
+
   // 2. Fallback source: aiResult.final_itinerary.days (if activities lacked coords)
-  final aiResult = asMap(itinerary['aiResult']);
-  final finalItinerary = asMap(aiResult['final_itinerary']);
   if (pins.isEmpty && finalItinerary['days'] is List) {
     final aiDays = finalItinerary['days'] as List;
     for (var i = 0; i < aiDays.length; i++) {
@@ -149,8 +320,8 @@ List<TripMapPin> extractItineraryMapPins(Map<String, dynamic> itinerary) {
       final dayNum =
           (dayMap['day'] is num) ? (dayMap['day'] as num).toInt() : i + 1;
       final items = dayMap['items'] is List ? dayMap['items'] as List : const [];
-      for (final rawItem in items) {
-        final item = asMap(rawItem);
+      for (var j = 0; j < items.length; j++) {
+        final item = asMap(items[j]);
         final point = extractPoint(item);
         if (point == null) continue;
         final start = item['start_time']?.toString().trim() ?? '';
@@ -167,28 +338,70 @@ List<TripMapPin> extractItineraryMapPins(Map<String, dynamic> itinerary) {
           timeRange: timeRange,
           estimatedCost: asCoord(item['estimated_cost_npr']),
           dayNumber: dayNum,
+          slotInDay: j,
           point: point,
         );
       }
     }
   }
 
-  // 3. Optional hotel pin if accommodation has coordinates
+  // Re-order activity pins by (dayNumber, time, order) and re-index 1..N cleanly
+  if (pins.length > 1) {
+    pins.sort((a, b) => (a.dayNumber ?? 0).compareTo(b.dayNumber ?? 0));
+    for (var idx = 0; idx < pins.length; idx++) {
+      final p = pins[idx];
+      pins[idx] = TripMapPin(
+        id: p.id,
+        title: p.title,
+        location: p.location,
+        category: p.category,
+        timeRange: p.timeRange,
+        estimatedCost: p.estimatedCost,
+        dayNumber: p.dayNumber,
+        orderIndex: idx + 1,
+        point: p.point,
+        isHotel: p.isHotel,
+        isDestinationFallback: p.isDestinationFallback,
+      );
+    }
+  }
+
+  // 3. Hotel pin: extract coordinates or fall back to trip centroid if hotel lacked scraped coords
   final accommodation = asMap(
-    aiResult['accommodation'] ??
+    itinerary['accommodation'] ??
+        itinerary['hotel'] ??
+        aiResult['accommodation'] ??
         finalItinerary['accommodation'] ??
-        itinerary['accommodation'] ??
-        itinerary['hotel'],
+        asMap(aiResult['budget_optimization'])['accommodation'],
   );
   if (accommodation.isNotEmpty) {
-    final hotelPoint = extractPoint(accommodation);
+    final hotelName =
+        (accommodation['hotel_name'] ?? accommodation['name'])?.toString().trim();
+    var hotelPoint = extractPoint(accommodation);
+    if (hotelPoint == null &&
+        pins.isNotEmpty &&
+        hotelName != null &&
+        hotelName.isNotEmpty) {
+      final avgLat =
+          pins.map((p) => p.point.latitude).reduce((a, b) => a + b) / pins.length;
+      final avgLng =
+          pins.map((p) => p.point.longitude).reduce((a, b) => a + b) /
+              pins.length;
+      hotelPoint = LatLng(avgLat + 0.0014, avgLng - 0.0014);
+    }
     if (hotelPoint != null) {
+      final nightPrice = asCoord(
+        accommodation['price_per_night_npr'] ?? accommodation['price_per_night'],
+      );
       addPin(
-        title: accommodation['hotel_name']?.toString().trim() ??
-            accommodation['name']?.toString().trim() ??
-            'Recommended Stay',
-        location: accommodation['city']?.toString().trim(),
-        category: 'Accommodation',
+        title: hotelName != null && hotelName.isNotEmpty
+            ? hotelName
+            : 'Recommended Stay',
+        location: (accommodation['address']?.toString().trim().isNotEmpty == true)
+            ? accommodation['address'].toString().trim()
+            : accommodation['city']?.toString().trim(),
+        category: 'Hotel / Stay',
+        estimatedCost: nightPrice,
         point: hotelPoint,
         isHotel: true,
       );
@@ -245,13 +458,18 @@ class ItineraryMapCard extends StatefulWidget {
 
 class _ItineraryMapCardState extends State<ItineraryMapCard> {
   static const List<Color> _dayPalette = [
-    Color(0xFF3949AB), // Indigo
-    Color(0xFF00897B), // Teal
-    Color(0xFFE65100), // Deep Orange
-    Color(0xFF7B1FA2), // Purple
-    Color(0xFF2E7D32), // Green
-    Color(0xFFC2185B), // Pink
-    Color(0xFF455A64), // Blue Grey
+    Color(0xFF3949AB), // Day 1 - Indigo
+    Color(0xFF00897B), // Day 2 - Teal
+    Color(0xFFE65100), // Day 3 - Deep Orange
+    Color(0xFF7B1FA2), // Day 4 - Purple
+    Color(0xFF2E7D32), // Day 5 - Green
+    Color(0xFF0277BD), // Day 6 - Light Blue
+    Color(0xFF6D4C41), // Day 7 - Brown
+    Color(0xFF558B2F), // Day 8 - Olive Green
+    Color(0xFF5E35B1), // Day 9 - Deep Purple
+    Color(0xFF00838F), // Day 10 - Cyan
+    Color(0xFFEF6C00), // Day 11 - Amber Orange
+    Color(0xFF455A64), // Day 12 - Blue Grey
   ];
 
   final MapController _mapController = MapController();
@@ -420,9 +638,22 @@ class _ItineraryMapCardState extends State<ItineraryMapCard> {
     if (_allPins.isEmpty) return const SizedBox.shrink();
 
     final visible = _visiblePins;
+    final orderedMarkers = [
+      ...visible.where((p) => !p.isHotel),
+      ...visible.where((p) => p.isHotel),
+    ];
+    final chipPins = [
+      ...visible.where((p) => p.isHotel),
+      ...visible.where((p) => !p.isHotel),
+    ];
+    final stopCount = visible.where((p) => !p.isHotel).length;
+    final hasHotel = visible.any((p) => p.isHotel);
     final dayPolylines = _buildDayPolylines(visible);
     final destination = widget.itinerary['destination']?.toString().trim();
     final days = _availableDays;
+    final subtitleText = hasHotel && stopCount > 0
+        ? '$stopCount attraction${stopCount == 1 ? '' : 's'} + 1 hotel${_selectedDay == null && days.length > 1 ? ' · ${days.length} days' : ''}'
+        : '${visible.length} mapped location${visible.length == 1 ? '' : 's'}${_selectedDay == null && days.length > 1 ? ' · ${days.length} days' : ''}';
 
     return Container(
       padding: EdgeInsets.all(widget.compact ? 12 : 18),
@@ -457,7 +688,7 @@ class _ItineraryMapCardState extends State<ItineraryMapCard> {
                       ),
                     ),
                     Text(
-                      '${visible.length} mapped location${visible.length == 1 ? '' : 's'}',
+                      subtitleText,
                       style: TextStyle(
                         fontSize: widget.compact ? 11 : 12,
                         color: Colors.black54,
@@ -575,11 +806,15 @@ class _ItineraryMapCardState extends State<ItineraryMapCard> {
                         ),
                       MarkerLayer(
                         markers: [
-                          for (final pin in visible)
+                          for (final pin in orderedMarkers)
                             Marker(
                               point: pin.point,
-                              width: _selectedPin?.id == pin.id ? 44 : 36,
-                              height: _selectedPin?.id == pin.id ? 44 : 36,
+                              width: _selectedPin?.id == pin.id
+                                  ? 46
+                                  : (pin.isHotel ? 40 : 36),
+                              height: _selectedPin?.id == pin.id
+                                  ? 46
+                                  : (pin.isHotel ? 40 : 36),
                               child: GestureDetector(
                                 onTap: widget.compact
                                     ? null
@@ -606,7 +841,7 @@ class _ItineraryMapCardState extends State<ItineraryMapCard> {
                                       ? const Icon(
                                           Icons.hotel,
                                           color: Colors.white,
-                                          size: 16,
+                                          size: 18,
                                         )
                                       : Text(
                                           '${pin.orderIndex}',
@@ -692,16 +927,16 @@ class _ItineraryMapCardState extends State<ItineraryMapCard> {
             const SizedBox(height: 12),
             _buildSelectedPinBanner(_selectedPin!),
           ],
-          if (!widget.compact && visible.length > 1) ...[
+          if (!widget.compact && chipPins.length > 1) ...[
             const SizedBox(height: 10),
             SizedBox(
               height: 36,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
-                itemCount: visible.length,
+                itemCount: chipPins.length,
                 separatorBuilder: (_, _) => const SizedBox(width: 8),
                 itemBuilder: (context, index) {
-                  final pin = visible[index];
+                  final pin = chipPins[index];
                   final selected = _selectedPin?.id == pin.id;
                   final color = _colorForPin(pin);
                   return ActionChip(
@@ -724,7 +959,7 @@ class _ItineraryMapCardState extends State<ItineraryMapCard> {
                             ),
                     ),
                     label: Text(
-                      pin.title,
+                      pin.isHotel ? 'Hotel: ${pin.title}' : pin.title,
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight:
@@ -939,6 +1174,10 @@ class _FullScreenItineraryMapPageState
   @override
   Widget build(BuildContext context) {
     final visible = _visiblePins;
+    final orderedMarkers = [
+      ...visible.where((p) => !p.isHotel),
+      ...visible.where((p) => p.isHotel),
+    ];
     final destination = widget.itinerary['destination']?.toString().trim();
     final days = _availableDays;
     final grouped = <int, List<LatLng>>{};
@@ -1065,11 +1304,15 @@ class _FullScreenItineraryMapPageState
                       PolylineLayer(polylines: polylines),
                     MarkerLayer(
                       markers: [
-                        for (final pin in visible)
+                        for (final pin in orderedMarkers)
                           Marker(
                             point: pin.point,
-                            width: _selectedPin?.id == pin.id ? 46 : 38,
-                            height: _selectedPin?.id == pin.id ? 46 : 38,
+                            width: _selectedPin?.id == pin.id
+                                ? 48
+                                : (pin.isHotel ? 42 : 38),
+                            height: _selectedPin?.id == pin.id
+                                ? 48
+                                : (pin.isHotel ? 42 : 38),
                             child: GestureDetector(
                               onTap: () => _focusPin(pin),
                               child: Container(

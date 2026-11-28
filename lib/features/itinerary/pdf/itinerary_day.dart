@@ -3,6 +3,7 @@ import 'package:pdf/widgets.dart' as pw;
 
 import '../../../core/constants/pdf_assets.dart';
 import '../../../core/constants/pdf_theme.dart';
+import '../widgets/itinerary_map_card.dart';
 import 'footer.dart';
 
 void buildItineraryPages(pw.Document pdf, Map<String, dynamic> itinerary) {
@@ -10,10 +11,12 @@ void buildItineraryPages(pw.Document pdf, Map<String, dynamic> itinerary) {
 
   for (final day in days) {
     if (day is! Map) continue;
-    final activities = (day["activities"] as List<dynamic>? ?? [])
-        .whereType<Map>()
-        .map((item) => Map<String, dynamic>.from(item))
-        .toList();
+    final activities = sortScheduleChronologically(
+      (day["activities"] as List<dynamic>? ?? [])
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList(),
+    );
 
     pdf.addPage(
       pw.MultiPage(

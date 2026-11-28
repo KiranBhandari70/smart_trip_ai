@@ -336,6 +336,10 @@ export const mapAiResultToTrip = (aiResult, payload, userId) => {
   if (travelType) tripDoc.travelType = travelType;
   if (localFoods.length) tripDoc.restaurants = localFoods;
   if (budgetRecommendations) tripDoc.budgetRecommendations = budgetRecommendations;
+  const hotelObj = aiResult.accommodation || itinerary.accommodation;
+  if (hotelObj && typeof hotelObj === "object") tripDoc.accommodation = hotelObj;
+  const transportObj = aiResult.transportation || itinerary.transportation;
+  if (transportObj && typeof transportObj === "object") tripDoc.transportation = transportObj;
   return tripDoc;
 };
 

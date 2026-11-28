@@ -729,15 +729,20 @@ def _select_best_accommodation(
         hotel_lat = _optional_float(opt.get("latitude"))
         hotel_lon = _optional_float(opt.get("longitude"))
 
+        has_hotel_coords = (
+            hotel_lat is not None
+            and hotel_lon is not None
+            and is_within_nepal_bounds(hotel_lat, hotel_lon)
+        )
         dest_km = _optional_float(opt.get("distance_km"))
-        if hotel_lat is not None and hotel_lon is not None:
+        if has_hotel_coords:
             computed_dest_km = haversine_km(hotel_lat, hotel_lon, dest_latitude, dest_longitude)
             if computed_dest_km is not None:
                 dest_km = computed_dest_km
         if dest_km is None:
-            dest_km = 5.0
+            dest_km = 12.0 if not has_hotel_coords else 5.0
 
-        if attraction_points and hotel_lat is not None and hotel_lon is not None:
+        if attraction_points and has_hotel_coords:
             dists = [
                 haversine_km(hotel_lat, hotel_lon, alat, alon)
                 for alat, alon in attraction_points
@@ -750,6 +755,8 @@ def _select_best_accommodation(
         opt["avg_distance_to_attractions_km"] = round(avg_attr_km, 2)
         combined_dist_km = 0.70 * avg_attr_km + 0.30 * dest_km
         proximity_score = 1.0 / (1.0 + combined_dist_km / 3.0)
+        if not has_hotel_coords:
+            proximity_score *= 0.65
 
         budget_share = stay_total / max(1.0, float(user_budget))
         if budget_share <= ideal_hotel_share:
@@ -1325,6 +1332,12 @@ class ItineraryService:
             round_trip_transport_total=round_trip_transport_total,
             is_luxury=is_luxury,
         )
+        sel_lat = _optional_float(selected_accommodation.get("latitude"))
+        sel_lon = _optional_float(selected_accommodation.get("longitude"))
+        if sel_lat is None or sel_lon is None or not is_within_nepal_bounds(sel_lat, sel_lon):
+            selected_accommodation["latitude"] = round(float(search_latitude) + 0.0014, 6)
+            selected_accommodation["longitude"] = round(float(search_longitude) - 0.0014, 6)
+            selected_accommodation["coordinates_estimated"] = True
 
         budget_tolerance = min(5000.0, max(500.0, float(budget) * 0.15))
         soft_budget_limit = float(budget) + budget_tolerance

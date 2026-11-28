@@ -349,6 +349,17 @@ class AccommodationService:
         # Final service object
         # ----------------------------------------------------
 
+        hotel_lat = self._safe_float(
+            recommendation.get("latitude"),
+            default=None,
+        )
+        hotel_lon = self._safe_float(
+            recommendation.get("longitude"),
+            default=None,
+        )
+        if hotel_lat == 0 and hotel_lon == 0:
+            hotel_lat, hotel_lon = None, None
+
         result = {
             "hotel_id": self._clean_text(
                 recommendation.get(
@@ -382,19 +393,9 @@ class AccommodationService:
                 )
             ),
 
-            "latitude": self._safe_float(
-                recommendation.get(
-                    "latitude"
-                ),
-                default=None,
-            ),
+            "latitude": hotel_lat,
 
-            "longitude": self._safe_float(
-                recommendation.get(
-                    "longitude"
-                ),
-                default=None,
-            ),
+            "longitude": hotel_lon,
 
             "room_id": self._clean_text(
                 recommendation.get(

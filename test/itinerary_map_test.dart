@@ -92,6 +92,73 @@ void main() {
       final pins = extractItineraryMapPins({'destination': 'Pokhara', 'days': []});
       expect(pins, isEmpty);
     });
+
+    test('maps all 7 days, de-overlaps stacked attractions, and keeps hotel pin even without scraped hotel coords', () {
+      final days = List.generate(7, (i) {
+        final dayNum = i + 1;
+        return {
+          'day': dayNum,
+          'activities': [
+            {
+              'title': 'Morning Stop Day $dayNum',
+              'startTime': '9:00 AM',
+              'endTime': '10:30 AM',
+              'coordinates': {'latitude': 28.2096, 'longitude': 83.9596},
+            },
+            {
+              'title': 'Midday Stop Day $dayNum',
+              'startTime': '11:00 AM',
+              'endTime': '12:30 PM',
+              'coordinates': {'latitude': 28.2096, 'longitude': 83.9596},
+            },
+            {
+              'title': 'Afternoon Stop Day $dayNum',
+              'startTime': '2:00 PM',
+              'endTime': '3:30 PM',
+            },
+          ],
+        };
+      });
+
+      final pins = extractItineraryMapPins({
+        'destination': 'Pokhara',
+        'days': days,
+        'accommodation': {
+          'hotel_name': 'Om Guest House',
+          'city': 'Pokhara',
+        },
+      });
+
+      final stopPins = pins.where((p) => !p.isHotel).toList();
+      final hotelPins = pins.where((p) => p.isHotel).toList();
+      final mappedDays = stopPins.map((p) => p.dayNumber).toSet();
+
+      expect(stopPins.length, 21);
+      expect(mappedDays, {1, 2, 3, 4, 5, 6, 7});
+      expect(hotelPins.length, 1);
+      expect(hotelPins.first.title, 'Om Guest House');
+    });
+
+    test('sortScheduleChronologically places 12:30 PM lunch before 2:00 PM activity', () {
+      final sorted = sortScheduleChronologically([
+        {'startTime': '7:30 AM', 'title': 'Breakfast', 'kind': 'meal'},
+        {'startTime': '9:30 AM', 'title': 'Morning Stop', 'kind': 'activity'},
+        {'startTime': '2:00 PM', 'title': 'Afternoon Stop', 'kind': 'activity'},
+        {'startTime': '12:30 PM', 'title': 'Lunch & Midday Break', 'kind': 'meal'},
+        {'startTime': '7:00 PM', 'title': 'Dinner', 'kind': 'meal'},
+      ]);
+
+      expect(
+        sorted.map((s) => s['title']).toList(),
+        [
+          'Breakfast',
+          'Morning Stop',
+          'Lunch & Midday Break',
+          'Afternoon Stop',
+          'Dinner',
+        ],
+      );
+    });
   });
 
   testWidgets('ItineraryMapCard hides itself when there are no coordinates', (tester) async {

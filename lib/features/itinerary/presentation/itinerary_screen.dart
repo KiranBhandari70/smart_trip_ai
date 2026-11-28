@@ -34,7 +34,19 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
 
     if (auth.token == null) return;
 
-    final payload = Map<String, dynamic>.from(_currentItinerary)
+    final aiRes = _currentItinerary['aiResult'];
+    final payload = Map<String, dynamic>.from(_currentItinerary);
+    if (payload['accommodation'] == null &&
+        aiRes is Map &&
+        aiRes['accommodation'] != null) {
+      payload['accommodation'] = aiRes['accommodation'];
+    }
+    if (payload['transportation'] == null &&
+        aiRes is Map &&
+        aiRes['transportation'] != null) {
+      payload['transportation'] = aiRes['transportation'];
+    }
+    payload
       ..remove('aiResult')
       ..remove('createdAt')
       ..remove('updatedAt')
@@ -603,6 +615,7 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
   }
 
   dynamic _aiSection(String key) {
+    if (_currentItinerary[key] != null) return _currentItinerary[key];
     final result = _currentItinerary['aiResult'];
     if (result is Map) return result[key];
     return null;
@@ -912,15 +925,22 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
   }
 
   Widget _buildDayCard(Map<String, dynamic> dayData) {
-    final activities = (dayData['activities'] is List
-        ? dayData['activities'] as List
-        : const [])
-        .whereType<Map>()
-        .map(_object)
-        .toList();
-    final schedule = dayData['schedule'] is List
-        ? dayData['schedule'] as List<dynamic>
-        : <dynamic>[];
+    final activities = sortScheduleChronologically(
+      (dayData['activities'] is List
+              ? dayData['activities'] as List
+              : const [])
+          .whereType<Map>()
+          .map(_object)
+          .toList(),
+    );
+    final schedule = sortScheduleChronologically(
+      (dayData['schedule'] is List
+              ? dayData['schedule'] as List<dynamic>
+              : const <dynamic>[])
+          .whereType<Map>()
+          .map(_object)
+          .toList(),
+    );
 
     return Container(
       margin: const EdgeInsets.only(bottom: 20),
@@ -943,8 +963,8 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
           ),
           const SizedBox(height: 15),
           if (schedule.isNotEmpty)
-            for (final item in schedule.whereType<Map>())
-              _buildScheduleItem(_object(item), activities)
+            for (final item in schedule)
+              _buildScheduleItem(item, activities)
           else
             for (var act in activities) _buildActivityItem(act),
         ],

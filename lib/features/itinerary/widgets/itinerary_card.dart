@@ -181,9 +181,14 @@ class ItineraryCard extends StatelessWidget {
 
   Widget _buildTransportAndStay() {
     final aiResult = data['aiResult'];
-    if (aiResult is! Map) return const SizedBox.shrink();
-    final transport = aiResult['transportation'];
-    final hotel = aiResult['accommodation'];
+    final transport =
+        data['transportation'] ??
+        (aiResult is Map ? aiResult['transportation'] : null);
+    final hotel =
+        data['accommodation'] ??
+        data['hotel'] ??
+        (aiResult is Map ? aiResult['accommodation'] : null);
+    if (transport is! Map && hotel is! Map) return const SizedBox.shrink();
     String? fare;
     String? route;
     String? transportType;
@@ -293,13 +298,22 @@ class ItineraryCard extends StatelessWidget {
   }
 
   Widget _buildDaySection(Map<String, dynamic> dayData) {
-    final activities =
-        (dayData['activities'] is List
-                ? dayData['activities'] as List
-                : const [])
-            .whereType<Map>()
-            .map((item) => Map<String, dynamic>.from(item))
-            .toList();
+    final activities = sortScheduleChronologically(
+      (dayData['activities'] is List
+              ? dayData['activities'] as List
+              : const [])
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList(),
+    );
+    final sortedSchedule = sortScheduleChronologically(
+      (dayData['schedule'] is List
+              ? dayData['schedule'] as List
+              : const [])
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList(),
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -311,10 +325,8 @@ class ItineraryCard extends StatelessWidget {
             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
           ),
         ),
-        if (dayData['schedule'] is List &&
-            (dayData['schedule'] as List).isNotEmpty)
-          ...(dayData['schedule'] as List).whereType<Map>().map((item) {
-            final event = Map<String, dynamic>.from(item);
+        if (sortedSchedule.isNotEmpty)
+          ...sortedSchedule.map((event) {
             return Padding(
               padding: const EdgeInsets.only(left: 8, bottom: 7),
               child: Row(

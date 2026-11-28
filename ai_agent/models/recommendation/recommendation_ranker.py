@@ -1425,7 +1425,7 @@ class RecommendationRanker:
         # RENAME DESTINATION COORDINATES
         # =================================================
 
-        metadata.rename(
+        metadata = metadata.rename(
             columns={
                 "latitude":
                     "destination_latitude",
@@ -1433,7 +1433,6 @@ class RecommendationRanker:
                 "longitude":
                     "destination_longitude",
             },
-            inplace=True,
         )
 
         # =================================================
@@ -1540,6 +1539,46 @@ class RecommendationRanker:
                     ],
                     inplace=True,
                 )
+
+        # =================================================
+        # BACKFILL MISSING ATTRACTION COORDINATES
+        # =================================================
+        if (
+            "latitude" in results.columns
+            and "longitude" in results.columns
+            and "destination_latitude" in results.columns
+            and "destination_longitude" in results.columns
+        ):
+            lat_series = pd.to_numeric(results["latitude"], errors="coerce")
+            lon_series = pd.to_numeric(results["longitude"], errors="coerce")
+            dlat_series = pd.to_numeric(results["destination_latitude"], errors="coerce")
+            dlon_series = pd.to_numeric(results["destination_longitude"], errors="coerce")
+            missing_mask = (
+                lat_series.isna()
+                | lon_series.isna()
+                | ((lat_series == 0) & (lon_series == 0))
+            ) & dlat_series.notna() & dlon_series.notna()
+
+            if missing_mask.any():
+                lat_filled = lat_series.copy()
+                lon_filled = lon_series.copy()
+                for idx in results.index[missing_mask]:
+                    raw_key = str(
+                        results.at[idx, "attraction_id"]
+                        if "attraction_id" in results.columns
+                        else idx
+                    )
+                    seed = sum((pos + 1) * ord(ch) for pos, ch in enumerate(raw_key))
+                    angle = (seed % 16) * (2.0 * math.pi / 16.0)
+                    radius = 0.0012 + ((seed // 16) % 5) * 0.0007
+                    lat_filled.at[idx] = round(
+                        float(dlat_series.at[idx]) + radius * math.sin(angle), 6
+                    )
+                    lon_filled.at[idx] = round(
+                        float(dlon_series.at[idx]) + radius * math.cos(angle), 6
+                    )
+                results["latitude"] = lat_filled
+                results["longitude"] = lon_filled
 
         return results
 

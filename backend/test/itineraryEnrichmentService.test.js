@@ -615,3 +615,132 @@ test("createTripGenerationService saves dataset-priced itinerary end-to-end", as
   assert.equal(trip.budgetBreakdown.accommodation, 3780);
   assert.equal(trip.budgetBreakdown.transport, 4332);
 });
+
+test("enrichTripWithAiModels produces 7 distinct days of unique mappable pins, hotel coordinates, and lunch before 2:00 PM", async () => {
+  const aiResult = {
+    input: { origin: "Kathmandu", destination: "Bhaktapur", number_of_days: 7, travelers: 2, budget_npr: 85000 },
+    accommodation: {
+      hotel_id: "HB1",
+      hotel_name: "Bhaktapur Heritage Guest House",
+      city: "Bhaktapur",
+      rooms: 1,
+      nights: 6,
+      price_per_night_npr: 2800,
+      total_cost_npr: 16800,
+      latitude: null,
+      longitude: null,
+      price_source: "Yatra For Fun",
+    },
+    transportation: {
+      origin: "Kathmandu",
+      destination: "Bhaktapur",
+      transport_type: "local_transit",
+      source_type: "dotm_official_fare",
+      fare_available: true,
+      total_distance_km: 14,
+      total_fare_npr: 50,
+    },
+    activities: {
+      recommendations: [
+        {
+          attraction_id: "B1",
+          attraction_name: "Bhaktapur Durbar Square",
+          category: "Heritage",
+          description: "Historic royal palace complex.",
+          latitude: 27.672,
+          longitude: 85.4281,
+          visit_duration_hours: 2,
+          estimated_cost_npr: 250,
+          matched_interests: ["culture"],
+          score: 0.95,
+        },
+        {
+          attraction_id: "B2",
+          attraction_name: "Taumadhi Square",
+          category: "Heritage",
+          description: "Home to Nyatapola Temple.",
+          latitude: 27.6714,
+          longitude: 85.4286,
+          visit_duration_hours: 1.5,
+          estimated_cost_npr: 150,
+          matched_interests: ["culture"],
+          score: 0.91,
+        },
+        {
+          attraction_id: "B3",
+          attraction_name: "Pottery Square",
+          category: "Craft",
+          description: "Traditional clay pottery square.",
+          latitude: 27.67,
+          longitude: 85.426,
+          visit_duration_hours: 1.5,
+          estimated_cost_npr: 100,
+          matched_interests: ["culture"],
+          score: 0.88,
+        },
+      ],
+    },
+    budget_optimization: {
+      baseline_budget: { accommodation: 16800, food: 15400, transport: 4200, attractions: 1000, miscellaneous: 4200, total: 41600 },
+      optimized_budget: { accommodation: 16800, food: 15400, transport: 4200, attractions: 1000, miscellaneous: 4200, total: 41600 },
+    },
+    final_itinerary: {
+      origin: "Kathmandu",
+      destination: "Bhaktapur",
+      duration_days: 7,
+      travelers: 2,
+      days: [
+        { day: 1, items: [{ attraction_id: "B1", attraction_name: "Bhaktapur Durbar Square", category: "Heritage", description: "Palace.", start_time: "9:00 AM", end_time: "11:00 AM", latitude: 27.672, longitude: 85.4281, matched_interests: ["culture"], score: 0.95 }] },
+        { day: 2, items: [
+          { attraction_id: "B2", attraction_name: "Taumadhi Square", category: "Heritage", description: "Square.", start_time: "9:00 AM", end_time: "11:00 AM", latitude: 27.6714, longitude: 85.4286, matched_interests: ["culture"], score: 0.91 },
+          { attraction_id: "B3", attraction_name: "Pottery Square", category: "Craft", description: "Pottery.", start_time: "2:00 PM", end_time: "4:00 PM", latitude: 27.67, longitude: 85.426, matched_interests: ["culture"], score: 0.88 },
+        ] },
+        { day: 3, items: [] },
+        { day: 4, items: [] },
+        { day: 5, items: [] },
+        { day: 6, items: [] },
+        { day: 7, items: [] },
+      ],
+    },
+  };
+
+  const payload = {
+    origin: "Kathmandu",
+    destination: "Bhaktapur",
+    season: "autumn",
+    number_of_days: 7,
+    travelers: 2,
+    budget: 85000,
+    interests: ["culture", "nature"],
+    user_latitude: 27.672,
+    user_longitude: 85.4281,
+  };
+
+  const tripDoc = mapAiResultToTrip(aiResult, payload, "user-7");
+  await enrichTripWithAiModels(tripDoc, payload, {
+    generateResult: async () => {
+      throw new Error("offline");
+    },
+  });
+
+  assert.equal(tripDoc.days.length, 7);
+  const seenPinKeys = new Set();
+  for (const day of tripDoc.days) {
+    assert.equal(day.activities.length, 3, `Day ${day.day} must have 3 activities`);
+    for (const act of day.activities) {
+      assert.ok(Number.isFinite(act.coordinates?.latitude) && Number.isFinite(act.coordinates?.longitude));
+      const key = `${act.title.toLowerCase()}_${act.coordinates.latitude.toFixed(4)}_${act.coordinates.longitude.toFixed(4)}`;
+      assert.equal(seenPinKeys.has(key), false, `Duplicate pin key across 7 days: ${key}`);
+      seenPinKeys.add(key);
+    }
+
+    const lunchIdx = day.schedule.findIndex((s) => /lunch/i.test(s.title));
+    const twoPmIdx = day.schedule.findIndex((s) => s.startTime === "2:00 PM");
+    assert.ok(lunchIdx > 0, `Day ${day.day} must include Lunch`);
+    assert.ok(twoPmIdx > lunchIdx, `Day ${day.day} must place 12:30 PM Lunch (${lunchIdx}) before 2:00 PM stop (${twoPmIdx})`);
+  }
+
+  assert.equal(seenPinKeys.size, 21);
+  assert.ok(Number.isFinite(tripDoc.accommodation?.latitude) && Number.isFinite(tripDoc.accommodation?.longitude));
+  assert.ok(Number.isFinite(tripDoc.aiResult.accommodation.latitude) && Number.isFinite(tripDoc.aiResult.accommodation.longitude));
+});

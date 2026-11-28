@@ -198,6 +198,42 @@ const transportSourceLabel = (sourceType = "") => {
   }
 };
 
+const offsetCoordinatesAround = (anchor, stepIndex) => {
+  const latBase = Number.isFinite(Number(anchor?.latitude)) ? Number(anchor.latitude) : 27.7172;
+  const lonBase = Number.isFinite(Number(anchor?.longitude)) ? Number(anchor.longitude) : 85.324;
+  const idx = Math.max(1, Number(stepIndex) || 1);
+  const angle = idx * 2.399963229728653; // Golden angle in radians for non-overlapping distribution
+  const radius = 0.0022 + (idx % 7) * 0.0011;
+  return {
+    latitude: Number((latBase + radius * Math.sin(angle)).toFixed(6)),
+    longitude: Number((lonBase + radius * Math.cos(angle)).toFixed(6)),
+  };
+};
+
+const isValidNepalCoord = (lat, lon) =>
+  Number.isFinite(lat) &&
+  Number.isFinite(lon) &&
+  !(lat === 0 && lon === 0) &&
+  lat >= 26.0 &&
+  lat <= 31.0 &&
+  lon >= 79.5 &&
+  lon <= 89.0;
+
+const parseScheduleTimeToMinutes = (value) => {
+  const text = String(value || "").trim();
+  const match12 = text.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+  if (match12) {
+    let hour = Number(match12[1]) % 12;
+    if (match12[3].toUpperCase() === "PM") hour += 12;
+    return hour * 60 + Number(match12[2]);
+  }
+  const match24 = text.match(/^(\d{1,2}):(\d{2})$/);
+  if (match24) {
+    return (Number(match24[1]) % 24) * 60 + Number(match24[2]);
+  }
+  return null;
+};
+
 const buildFallbackActivitiesForDestination = (destination, existingTitles, baseCoords) => {
   const dest = String(destination || "Nepal").trim();
   const templates = [
@@ -236,35 +272,165 @@ const buildFallbackActivitiesForDestination = (destination, existingTitles, base
       estimatedCost: 100,
       matchedInterests: ["heritage", "culture"],
     },
+    {
+      title: `${dest} Morning Hilltop Panorama Walk`,
+      category: "Viewpoint",
+      description: `Take in crisp morning mountain air and sweeping ridge views overlooking ${dest}.`,
+      estimatedCost: 100,
+      matchedInterests: ["scenic", "hiking"],
+    },
+    {
+      title: `${dest} Historic Courtyard & Architecture Stroll`,
+      category: "Heritage",
+      description: `Discover carved wooden windows, stone spouts, and centuries-old shrines around ${dest}.`,
+      estimatedCost: 200,
+      matchedInterests: ["heritage", "culture"],
+    },
+    {
+      title: `${dest} Local Tea Garden & Farm Trail`,
+      category: "Nature",
+      description: `Walk past terraced hillsides, gardens, and rural homesteads surrounding ${dest}.`,
+      estimatedCost: 150,
+      matchedInterests: ["nature", "culture"],
+    },
+    {
+      title: `${dest} Artisan Workshop & Souvenir Lane`,
+      category: "Cultural Experience",
+      description: `Meet local craftspeople producing traditional pottery, weaving, or metalwork in ${dest}.`,
+      estimatedCost: 250,
+      matchedInterests: ["culture", "heritage"],
+    },
+    {
+      title: `${dest} Riverside & Forest Nature Walk`,
+      category: "Nature & Ecological",
+      description: `Follow a tranquil riverside and woodland path rich in local birdlife near ${dest}.`,
+      estimatedCost: 150,
+      matchedInterests: ["nature", "wildlife"],
+    },
+    {
+      title: `${dest} Sacred Monastery & Prayer Wheel Visit`,
+      category: "Spiritual & Cultural",
+      description: `Experience peaceful monastery grounds, prayer flags, and spiritual heritage in ${dest}.`,
+      estimatedCost: 100,
+      matchedInterests: ["culture", "religious"],
+    },
+    {
+      title: `${dest} Culinary Alley & Local Tasting Walk`,
+      category: "Food & Culture",
+      description: `Sample regional snacks, spiced tea, and traditional delicacies in ${dest}'s lively bazaar.`,
+      estimatedCost: 300,
+      matchedInterests: ["food", "culture"],
+    },
+    {
+      title: `${dest} Valley Ridge Hiking Loop`,
+      category: "Hiking & Scenic",
+      description: `Hike a gentle ridge loop connecting scenic overlooks and hillside hamlets near ${dest}.`,
+      estimatedCost: 150,
+      matchedInterests: ["hiking", "scenic"],
+    },
+    {
+      title: `${dest} Cultural Museum & Folklore Gallery`,
+      category: "Museum & Heritage",
+      description: `Learn about regional history, traditional attire, and mountain heritage in ${dest}.`,
+      estimatedCost: 250,
+      matchedInterests: ["heritage", "culture"],
+    },
+    {
+      title: `${dest} Botanical & Eco Park Visit`,
+      category: "Nature & Park",
+      description: `Stroll through native flora, shaded picnic lawns, and peaceful lookouts in ${dest}.`,
+      estimatedCost: 150,
+      matchedInterests: ["nature", "relaxation"],
+    },
+    {
+      title: `${dest} Old Town Bazaar & Spice Walk`,
+      category: "Local Experience",
+      description: `Wander historic trading streets lined with brassware, spices, and local eateries in ${dest}.`,
+      estimatedCost: 150,
+      matchedInterests: ["culture", "food"],
+    },
+    {
+      title: `${dest} Lakeside & Wetland Birding Spot`,
+      category: "Nature & Wildlife",
+      description: `Observe native waterfowl and tranquil reflections at a scenic waterbody near ${dest}.`,
+      estimatedCost: 150,
+      matchedInterests: ["nature", "wildlife"],
+    },
+    {
+      title: `${dest} Evening Aarti & Heritage Square`,
+      category: "Spiritual & Heritage",
+      description: `Take in oil lamps, temple bells, and evening community life at a historic square in ${dest}.`,
+      estimatedCost: 100,
+      matchedInterests: ["culture", "heritage"],
+    },
+    {
+      title: `${dest} Terraced Foothills & Village Walk`,
+      category: "Cultural Walk",
+      description: `Explore stone-paved village paths and scenic terraced fields on the outskirts of ${dest}.`,
+      estimatedCost: 150,
+      matchedInterests: ["culture", "hiking"],
+    },
+    {
+      title: `${dest} Panoramic Watchtower & Picnic Point`,
+      category: "Viewpoint",
+      description: `Climb to a scenic lookout point offering 360-degree valley and mountain views in ${dest}.`,
+      estimatedCost: 100,
+      matchedInterests: ["scenic", "nature"],
+    },
+    {
+      title: `${dest} Traditional Homestay Cultural Exchange`,
+      category: "Community Tourism",
+      description: `Connect with local hosts to learn about everyday customs, music, and hospitality in ${dest}.`,
+      estimatedCost: 250,
+      matchedInterests: ["culture"],
+    },
   ];
   return templates
     .filter((item) => !existingTitles.has(item.title.toLowerCase()))
     .map((item, idx) => ({
       ...item,
-      coordinates: {
-        latitude: Number((baseCoords.latitude + (idx - 2) * 0.004).toFixed(5)),
-        longitude: Number((baseCoords.longitude + (idx - 2) * 0.004).toFixed(5)),
-      },
+      coordinates: offsetCoordinatesAround(baseCoords, idx + 1),
     }));
 };
 
-const rebuildDayScheduleFromActivities = (activities = []) => {
-  const slots = [
+const slotsForActivityCount = (count) => {
+  if (count <= 1) {
+    return [{ startTime: "9:30 AM", endTime: "11:30 AM" }];
+  }
+  if (count === 2) {
+    return [
+      { startTime: "9:30 AM", endTime: "11:30 AM" },
+      { startTime: "2:00 PM", endTime: "4:00 PM" },
+    ];
+  }
+  return [
     { startTime: "9:00 AM", endTime: "10:30 AM" },
     { startTime: "11:00 AM", endTime: "12:30 PM" },
     { startTime: "2:00 PM", endTime: "3:30 PM" },
-    { startTime: "4:00 PM", endTime: "5:30 PM" },
-    { startTime: "5:45 PM", endTime: "6:45 PM" },
+    { startTime: "3:45 PM", endTime: "5:15 PM" },
+    { startTime: "5:30 PM", endTime: "6:30 PM" },
+    { startTime: "6:35 PM", endTime: "7:20 PM" },
   ];
+};
+
+const rebuildDayScheduleFromActivities = (activities = []) => {
+  const slots = slotsForActivityCount(activities.length);
 
   const normalizedActivities = activities.map((act, idx) => {
-    const slot = slots[idx] || { startTime: act.startTime || "2:00 PM", endTime: act.endTime || "3:30 PM" };
+    const slot = slots[idx] || { startTime: "4:00 PM", endTime: "5:30 PM" };
     return {
       ...act,
-      startTime: act.startTime || slot.startTime,
-      endTime: act.endTime || slot.endTime,
+      startTime: slot.startTime,
+      endTime: slot.endTime,
     };
   });
+
+  const lastEndMinutes =
+    normalizedActivities.length > 0
+      ? parseScheduleTimeToMinutes(normalizedActivities[normalizedActivities.length - 1].endTime) ?? 0
+      : 0;
+  const dinnerStart = lastEndMinutes > 19 * 60 ? "7:30 PM" : "7:00 PM";
+  const dinnerEnd = lastEndMinutes > 19 * 60 ? "8:30 PM" : "8:00 PM";
 
   const schedule = [
     {
@@ -274,18 +440,16 @@ const rebuildDayScheduleFromActivities = (activities = []) => {
       description: "Have breakfast at your hotel or a nearby local cafe before starting the day.",
       kind: "meal",
     },
+    {
+      startTime: "12:30 PM",
+      endTime: "1:30 PM",
+      title: "Lunch & Midday Break",
+      description: "Enjoy an authentic Nepali lunch near your midday stop.",
+      kind: "meal",
+    },
   ];
 
   normalizedActivities.forEach((act, idx) => {
-    if (idx === 2) {
-      schedule.push({
-        startTime: "12:30 PM",
-        endTime: "1:30 PM",
-        title: "Lunch & Midday Break",
-        description: "Enjoy an authentic Nepali lunch near your midday stop.",
-        kind: "meal",
-      });
-    }
     const event = {
       startTime: act.startTime,
       endTime: act.endTime,
@@ -298,7 +462,7 @@ const rebuildDayScheduleFromActivities = (activities = []) => {
       visitDurationHours: act.visitDurationHours,
       travelInfo: act.travelInfo,
       estimatedCost: act.estimatedCost,
-      attractionFeeStatus: "priced",
+      attractionFeeStatus: act.attractionFeeStatus || "priced",
       matchedInterests: act.matchedInterests || [],
       matchesRequestedInterest: act.matchesRequestedInterest === true,
       suggestedTime: true,
@@ -307,32 +471,31 @@ const rebuildDayScheduleFromActivities = (activities = []) => {
     schedule.push(event);
   });
 
-  if (normalizedActivities.length <= 2) {
-    schedule.push({
-      startTime: "12:30 PM",
-      endTime: "1:30 PM",
-      title: "Lunch & Midday Break",
-      description: "Enjoy an authentic Nepali lunch near your midday stop.",
-      kind: "meal",
-    });
-  }
-
   schedule.push({
-    startTime: "7:00 PM",
-    endTime: "8:00 PM",
+    startTime: dinnerStart,
+    endTime: dinnerEnd,
     title: "Dinner",
     description: "Enjoy dinner at your hotel or try a recommended local specialty restaurant.",
     kind: "meal",
   });
 
+  schedule.sort((a, b) => {
+    const aMin = parseScheduleTimeToMinutes(a.startTime) ?? 0;
+    const bMin = parseScheduleTimeToMinutes(b.startTime) ?? 0;
+    if (aMin !== bMin) return aMin - bMin;
+    const aEnd = parseScheduleTimeToMinutes(a.endTime) ?? aMin;
+    const bEnd = parseScheduleTimeToMinutes(b.endTime) ?? bMin;
+    return aEnd - bEnd;
+  });
+
   return { activities: normalizedActivities, schedule };
 };
 
-const invokeSparseActivityModel = async ({ userPrompt, systemPrompt, generateResult, generateText }) => {
+const invokeSparseActivityModel = async ({ userPrompt, systemPrompt, maxOutputTokens = 1400, generateResult, generateText }) => {
   const options = {
     systemPrompt,
     temperature: 0.2,
-    maxOutputTokens: 900,
+    maxOutputTokens,
     json: true,
   };
 
@@ -454,10 +617,12 @@ const runPricingPass = async (
 
   const days = Array.isArray(tripDoc.days) ? tripDoc.days : [];
   const transport =
+    tripDoc.transportation ||
     tripDoc.aiResult?.transportation ||
     tripDoc.aiResult?.final_itinerary?.transportation ||
     {};
   const accommodation =
+    tripDoc.accommodation ||
     tripDoc.aiResult?.accommodation ||
     tripDoc.aiResult?.final_itinerary?.accommodation ||
     {};
@@ -524,6 +689,7 @@ const runPricingPass = async (
         const response = await invokeSparseActivityModel({
           systemPrompt:
             "You are a Nepal travel guide. Return ONLY valid JSON with real sightseeing stops in or near the destination to fill sparse itinerary days. Do not include prices.",
+          maxOutputTokens: Math.min(3500, Math.max(900, sparseDays.length * 350)),
           userPrompt: JSON.stringify({
             destination,
             interests,
@@ -579,12 +745,32 @@ const runPricingPass = async (
   const totalAccommodationCost = Math.round(nightlyCost * nights);
 
   const hasAccommodationObj =
+    Boolean(tripDoc.accommodation && typeof tripDoc.accommodation === "object") ||
     Boolean(tripDoc.aiResult?.accommodation && typeof tripDoc.aiResult.accommodation === "object") ||
     Boolean(tripDoc.aiResult?.final_itinerary?.accommodation && typeof tripDoc.aiResult.final_itinerary.accommodation === "object");
+
+  const rawHotelLat = Number(accommodation.latitude ?? accommodation.coordinates?.latitude);
+  const rawHotelLon = Number(
+    accommodation.longitude ?? accommodation.lon ?? accommodation.lng ?? accommodation.coordinates?.longitude,
+  );
+  const resolvedHotelLat = isValidNepalCoord(rawHotelLat, rawHotelLon)
+    ? rawHotelLat
+    : Number((baseCoords.latitude + 0.0014).toFixed(6));
+  const resolvedHotelLon = isValidNepalCoord(rawHotelLat, rawHotelLon)
+    ? rawHotelLon
+    : Number((baseCoords.longitude - 0.0014).toFixed(6));
 
   if (hasAccommodationObj) {
     const enrichedAccommodation = {
       ...accommodation,
+      hotel_name: accommodation.hotel_name || accommodation.name || `${destination} Recommended Stay`,
+      city: accommodation.city || destination,
+      latitude: resolvedHotelLat,
+      longitude: resolvedHotelLon,
+      coordinates: {
+        latitude: resolvedHotelLat,
+        longitude: resolvedHotelLon,
+      },
       rooms,
       nights,
       price_per_night_npr: pricePerNight,
@@ -592,6 +778,7 @@ const runPricingPass = async (
       total_cost_npr: totalAccommodationCost,
       price_source: accommodationPriceSource,
     };
+    tripDoc.accommodation = enrichedAccommodation;
     if (tripDoc.aiResult) {
       tripDoc.aiResult.accommodation = enrichedAccommodation;
       if (tripDoc.aiResult.final_itinerary) {
@@ -600,6 +787,8 @@ const runPricingPass = async (
       if (tripDoc.aiResult.budget_optimization?.accommodation) {
         tripDoc.aiResult.budget_optimization.accommodation = {
           ...tripDoc.aiResult.budget_optimization.accommodation,
+          latitude: resolvedHotelLat,
+          longitude: resolvedHotelLon,
           rooms,
           nights,
           price_per_night_npr: pricePerNight,
@@ -610,6 +799,8 @@ const runPricingPass = async (
       if (tripDoc.aiResult.budget_optimization?.itinerary?.budget_optimization?.accommodation) {
         tripDoc.aiResult.budget_optimization.itinerary.budget_optimization.accommodation = {
           ...tripDoc.aiResult.budget_optimization.itinerary.budget_optimization.accommodation,
+          latitude: resolvedHotelLat,
+          longitude: resolvedHotelLon,
           rooms,
           nights,
           price_per_night_npr: pricePerNight,
@@ -705,6 +896,7 @@ const runPricingPass = async (
     legs,
   };
 
+  tripDoc.transportation = enrichedTransport;
   if (tripDoc.aiResult) {
     tripDoc.aiResult.transportation = enrichedTransport;
     if (tripDoc.aiResult.final_itinerary) {
@@ -732,7 +924,8 @@ const runPricingPass = async (
     updateBoTransport(tripDoc.aiResult.budget_optimization?.itinerary?.budget_optimization);
   }
 
-  // 3. Enrich Sparse Days (< 3 activities) with Additional Destination Activities
+  // 3. Enrich Sparse Days (< 3 activities) & Ensure Unique Coordinates + Chronological Schedules
+  let globalEnrichedIndex = 0;
   if (sparseDays.length > 0) {
     const llmExtraByDay = new Map(
       (Array.isArray(llmExtraActivities) ? llmExtraActivities : []).map(
@@ -740,40 +933,45 @@ const runPricingPass = async (
       ),
     );
     const fallbackPool = buildFallbackActivitiesForDestination(destination, existingTitles, baseCoords);
-    let fallbackCursor = 0;
 
     for (const day of days) {
       if (!Array.isArray(day.activities)) day.activities = [];
       const needed = Math.max(0, 3 - day.activities.length);
       if (needed === 0) continue;
 
+      const dayAnchorAct = day.activities.find(
+        (a) => isValidNepalCoord(Number(a?.coordinates?.latitude), Number(a?.coordinates?.longitude)),
+      );
+      const dayAnchor = dayAnchorAct
+        ? {
+            latitude: Number(dayAnchorAct.coordinates.latitude),
+            longitude: Number(dayAnchorAct.coordinates.longitude),
+          }
+        : baseCoords;
+
       const llmCandidates = llmExtraByDay.get(Number(day.day)) || [];
       for (let i = 0; i < needed; i += 1) {
+        globalEnrichedIndex += 1;
         const llmAct = llmCandidates[i];
-        const fbAct = fallbackPool[fallbackCursor % Math.max(1, fallbackPool.length)];
-        fallbackCursor += 1;
+        const fbAct = fallbackPool.find((item) => !existingTitles.has(item.title.toLowerCase())) || null;
 
-        const chosenTitle =
+        let chosenTitle =
           llmAct?.title && !existingTitles.has(String(llmAct.title).toLowerCase())
             ? String(llmAct.title).trim()
-            : fbAct?.title || `${destination} Cultural & Scenic Stop ${day.day}-${i + 1}`;
+            : fbAct?.title || `${destination} Scenic & Cultural Stop (Day ${day.day}, Stop ${i + 1})`;
+        if (existingTitles.has(chosenTitle.toLowerCase())) {
+          chosenTitle = `${chosenTitle} — Day ${day.day}`;
+        }
         existingTitles.add(chosenTitle.toLowerCase());
 
         const chosenCategory = String(llmAct?.category || fbAct?.category || "Local Experience").trim();
         const chosenCost = estimateCategoryCostNpr(chosenTitle, chosenCategory);
-
-        const defaultSlots = [
-          { startTime: "9:00 AM", endTime: "10:30 AM" },
-          { startTime: "11:00 AM", endTime: "12:30 PM" },
-          { startTime: "2:00 PM", endTime: "3:30 PM" },
-          { startTime: "4:00 PM", endTime: "5:30 PM" },
-        ];
-        const slot = defaultSlots[day.activities.length] || { startTime: "4:00 PM", endTime: "5:30 PM" };
         const attractionId = `AI_ENRICHED_D${day.day}_${i + 1}`;
+        const uniqueCoords = offsetCoordinatesAround(dayAnchor, globalEnrichedIndex + Number(day.day || 1) * 3);
 
         day.activities.push({
-          startTime: llmAct?.startTime || slot.startTime,
-          endTime: llmAct?.endTime || slot.endTime,
+          startTime: llmAct?.startTime || "2:00 PM",
+          endTime: llmAct?.endTime || "3:30 PM",
           title: chosenTitle,
           description:
             llmAct?.description ||
@@ -782,10 +980,7 @@ const runPricingPass = async (
           location: `${chosenTitle}, ${destination}`,
           attractionId,
           category: chosenCategory,
-          coordinates: fbAct?.coordinates || {
-            latitude: Number((baseCoords.latitude + (i + 1) * 0.003).toFixed(5)),
-            longitude: Number((baseCoords.longitude + (i + 1) * 0.003).toFixed(5)),
-          },
+          coordinates: uniqueCoords,
           recommendationScore: 0.78,
           visitDurationHours: 1.5,
           distanceFromPreviousKm: 1.8,
@@ -796,11 +991,26 @@ const runPricingPass = async (
           estimatedCost: chosenCost,
         });
       }
-
-      const rebuilt = rebuildDayScheduleFromActivities(day.activities);
-      day.activities = rebuilt.activities;
-      day.schedule = rebuilt.schedule;
     }
+  }
+
+  // Ensure every activity on every day has valid coordinates and chronological daily schedule around 12:30 PM Lunch
+  for (let dIdx = 0; dIdx < days.length; dIdx += 1) {
+    const day = days[dIdx];
+    if (!Array.isArray(day.activities)) day.activities = [];
+    for (let aIdx = 0; aIdx < day.activities.length; aIdx += 1) {
+      const act = day.activities[aIdx];
+      const lat = Number(act?.coordinates?.latitude ?? act?.latitude);
+      const lon = Number(act?.coordinates?.longitude ?? act?.longitude);
+      if (!isValidNepalCoord(lat, lon)) {
+        act.coordinates = offsetCoordinatesAround(baseCoords, (dIdx + 1) * 7 + aIdx + 1);
+      } else {
+        act.coordinates = { latitude: lat, longitude: lon };
+      }
+    }
+    const rebuilt = rebuildDayScheduleFromActivities(day.activities);
+    day.activities = rebuilt.activities;
+    day.schedule = rebuilt.schedule;
   }
 
   // 4. Activity Costs — Preserve verified dataset costs; fill missing/corrupt with category defaults.

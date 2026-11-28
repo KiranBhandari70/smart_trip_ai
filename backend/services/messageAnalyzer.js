@@ -67,14 +67,34 @@ const parseBudget = (message) => {
   return Number.isFinite(amount) ? amount * ((match[2] ?? match[4]) ? 1000 : 1) : null;
 };
 
+const WORD_NUMBERS = {
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7,
+  eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13,
+  fourteen: 14, fifteen: 15, twenty: 20, thirty: 30,
+};
+
+const parseCountToken = (token) => {
+  if (!token) return null;
+  const lower = String(token).trim().toLowerCase();
+  if (WORD_NUMBERS[lower]) return WORD_NUMBERS[lower];
+  const num = Number(lower);
+  return Number.isFinite(num) && num > 0 ? num : null;
+};
+
 const parseDuration = (message) => {
   const text = message.toLowerCase();
-  const month = text.match(/\b(?:(\d+)\s+months?|a\s+month|one\s+month|1\s+month)\b/i);
-  if (month) return { value: Number(month[1] ?? 1) * 30, unit: "days" };
-  const week = text.match(/\b(?:(\d+)\s+weeks?|a\s+week|one\s+week|1\s+week)\b/i);
-  if (week) return { value: Number(week[1] ?? 1) * 7, unit: "days" };
-  const days = text.match(/\b(\d{1,3})\s+days?\b/i);
-  return days ? { value: Number(days[1]), unit: "days" } : null;
+  const month = text.match(/\b(?:(\d+|one|two|three)\s*-?\s*months?|a\s+month)\b/i);
+  if (month) return { value: (parseCountToken(month[1]) ?? 1) * 30, unit: "days" };
+  const week = text.match(/\b(?:(\d+|one|two|three|four)\s*-?\s*weeks?|a\s+week)\b/i);
+  if (week) return { value: (parseCountToken(week[1]) ?? 1) * 7, unit: "days" };
+  const days = text.match(
+    /\b(\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|twenty|thirty)\s*-?\s*days?\b/i,
+  );
+  if (days) {
+    const val = parseCountToken(days[1]);
+    if (val !== null) return { value: val, unit: "days" };
+  }
+  return null;
 };
 
 const isExplicitItineraryRequest = (text) =>

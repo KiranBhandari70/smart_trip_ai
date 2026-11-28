@@ -507,11 +507,13 @@ class GreedyScheduler:
 
         if any(
             value is None
+            or not isinstance(value, (int, float))
+            or not math.isfinite(float(value))
             for value in (
-                current_lat,
-                current_lon,
-                attraction_lat,
-                attraction_lon,
+                safe_float(current_lat, None),
+                safe_float(current_lon, None),
+                safe_float(attraction_lat, None),
+                safe_float(attraction_lon, None),
             )
         ):
 
@@ -1082,6 +1084,19 @@ class GreedyScheduler:
                 )
             )
 
+            raw_lat = safe_float(attraction.get("latitude"), None)
+            raw_lon = safe_float(attraction.get("longitude"), None)
+            item_lat = (
+                raw_lat
+                if raw_lat is not None and math.isfinite(raw_lat)
+                else safe_float(start_location.get("latitude"), None)
+            )
+            item_lon = (
+                raw_lon
+                if raw_lon is not None and math.isfinite(raw_lon)
+                else safe_float(start_location.get("longitude"), None)
+            )
+
             item = {
 
                 "order":
@@ -1179,20 +1194,10 @@ class GreedyScheduler:
                     ),
 
                 "latitude":
-                    safe_float(
-                        attraction.get(
-                            "latitude"
-                        ),
-                        None,
-                    ),
+                    item_lat,
 
                 "longitude":
-                    safe_float(
-                        attraction.get(
-                            "longitude"
-                        ),
-                        None,
-                    ),
+                    item_lon,
             }
 
             itinerary_items.append(

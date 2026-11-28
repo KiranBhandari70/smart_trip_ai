@@ -7,6 +7,7 @@ import 'footer.dart';
 pw.Page buildHotelPage(Map<String, dynamic> itinerary) {
   final aiResult = itinerary["aiResult"];
   final hotel =
+      itinerary["accommodation"] ??
       itinerary["hotel"] ??
       (aiResult is Map ? aiResult["accommodation"] : null);
 

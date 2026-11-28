@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../models/trip_model.dart';
 import '../presentation/edit_itinerary_screen.dart';
 import '../presentation/itinerary_screen.dart';
 import '../services/pdf_service.dart';
@@ -46,7 +47,10 @@ class ItineraryCard extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    data['title']?.toString() ?? "Your Trip Itinerary",
+                    formatTripDisplayTitle(
+                      data,
+                      fallback: "Your Trip Itinerary",
+                    ),
                     style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.bold,

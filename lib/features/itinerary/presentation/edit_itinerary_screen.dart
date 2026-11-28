@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../authentication/providers/auth_provider.dart';
 import '../../chat/providers/chat_provider.dart';
+import '../models/trip_model.dart';
 import '../providers/trip_provider.dart';
 import '../widgets/itinerary_map_card.dart';
 
@@ -25,7 +26,7 @@ class _EditItineraryScreenState extends State<EditItineraryScreen> {
   void initState() {
     super.initState();
     _titleController = TextEditingController(
-      text: widget.itinerary['title']?.toString() ?? '',
+      text: formatTripDisplayTitle(widget.itinerary, fallback: ''),
     );
     _summaryController = TextEditingController(
       text: widget.itinerary['summary']?.toString() ?? '',
@@ -211,7 +212,10 @@ class _EditItineraryScreenState extends State<EditItineraryScreen> {
 
       final updatePayload = <String, dynamic>{
         'title': _titleController.text.trim().isEmpty
-            ? (widget.itinerary['title']?.toString() ?? 'My Trip Itinerary')
+            ? formatTripDisplayTitle(
+                widget.itinerary,
+                fallback: 'My Trip Itinerary',
+              )
             : _titleController.text.trim(),
         'summary': _summaryController.text.trim(),
         'destination': widget.itinerary['destination'],

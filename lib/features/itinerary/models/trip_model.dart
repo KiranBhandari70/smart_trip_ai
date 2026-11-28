@@ -1,3 +1,26 @@
+/// Formats an itinerary title for UI display, stripping legacy `Trip_Itinerary_N`
+/// download-filename prefixes while preserving user-customized titles.
+String formatTripDisplayTitle(
+  Map<dynamic, dynamic> itinerary, {
+  String fallback = 'Trip Itinerary',
+}) {
+  final rawTitle = itinerary['title']?.toString().trim() ?? '';
+  final destination = itinerary['destination']?.toString().trim() ?? '';
+  final legacyMatch = RegExp(
+    r'^Trip_Itinerary_\d+\s*(?:\(([^)]+)\))?$',
+    caseSensitive: false,
+  ).firstMatch(rawTitle);
+
+  if (legacyMatch != null) {
+    final extractedPlace = legacyMatch.group(1)?.trim() ?? '';
+    final place = extractedPlace.isNotEmpty ? extractedPlace : destination;
+    return place.isNotEmpty ? 'Trip to $place' : fallback;
+  }
+
+  if (rawTitle.isNotEmpty) return rawTitle;
+  return destination.isNotEmpty ? 'Trip to $destination' : fallback;
+}
+
 /// A JSON-safe view of a trip returned by Express.
 ///
 /// The complete payload is retained so itinerary, transport, accommodation,

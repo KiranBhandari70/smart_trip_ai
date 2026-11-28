@@ -86,6 +86,7 @@ test("generation persists exactly one existing Trip document after AI succeeds",
   assert.equal(created.length, 1);
   assert.equal(trip._id, "trip-1");
   assert.equal(created[0].userId, "user-1");
+  assert.equal(trip.title, "Trip to Pokhara");
 });
 
 test("generation controller delegates once and uses the established response envelope", async (t) => {

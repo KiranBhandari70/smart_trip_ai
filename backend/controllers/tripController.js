@@ -83,17 +83,12 @@ export const saveTrip = async (req, res, next) => {
       mongoose.Types.ObjectId.isValid(String(rawId));
 
     const cleanFields = sanitizeTripPayload(req.body);
-    if (
-      !hasValidId &&
-      (!cleanFields.title ||
-        /^Trip to /i.test(String(cleanFields.title).trim()) ||
-        /^Your Trip Itinerary$/i.test(String(cleanFields.title).trim()))
-    ) {
-      const existingCount = await Trip.countDocuments({ userId: req.user.id });
-      const nextIndex = existingCount + 1;
-      cleanFields.title = cleanFields.destination
-        ? `Trip_Itinerary_${nextIndex} (${cleanFields.destination})`
-        : `Trip_Itinerary_${nextIndex}`;
+    const legacyMatch = String(cleanFields.title || "")
+      .trim()
+      .match(/^Trip_Itinerary_\d+(?:\s*\(([^)]+)\))?$/i);
+    if (!cleanFields.title || legacyMatch) {
+      const dest = (legacyMatch?.[1] || cleanFields.destination || "").toString().trim();
+      cleanFields.title = dest ? `Trip to ${dest}` : "Your Trip Itinerary";
     }
     const tripData = {
       ...cleanFields,

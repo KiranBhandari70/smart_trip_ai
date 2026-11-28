@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../../../shared/widgets/app_background.dart';
 import '../../authentication/providers/auth_provider.dart';
 import '../../chat/providers/chat_provider.dart';
+import '../models/trip_model.dart';
 import '../providers/trip_provider.dart';
 import '../services/pdf_service.dart';
 import '../widgets/itinerary_map_card.dart';
@@ -110,7 +111,9 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(_currentItinerary['title'] ?? "Trip Itinerary"),
+        title: Text(
+          formatTripDisplayTitle(_currentItinerary, fallback: "Trip Itinerary"),
+        ),
         backgroundColor: Colors.transparent,
         elevation: 0,
         foregroundColor: Colors.indigo,

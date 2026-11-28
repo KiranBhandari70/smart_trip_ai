@@ -3,15 +3,16 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import '../../../core/constants/pdf_assets.dart';
 import '../../../core/constants/pdf_theme.dart';
+import '../models/trip_model.dart';
 import 'footer.dart';
 
 pw.Page buildCoverPage(Map<String, dynamic> itinerary) {
   final now = DateFormat("MMMM d, yyyy").format(DateTime.now());
 
-  final destination =
-      itinerary["title"] ??
-      itinerary["destination"] ??
-      "Your Destination";
+  final destination = formatTripDisplayTitle(
+    itinerary,
+    fallback: "Your Destination",
+  );
 
   final duration =
       itinerary["totalDays"] ??

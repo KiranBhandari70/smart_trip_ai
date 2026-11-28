@@ -376,18 +376,9 @@ export const createTripGenerationService = ({
     aiResult.daily_schedule = await schedulePlanner(aiResult, payload);
     const tripDocument = mapAiResultToTrip(aiResult, payload, userId);
     await enrichmentService(tripDocument, payload);
-    let nextIndex = 1;
-    if (typeof tripModel.countDocuments === "function") {
-      try {
-        const existingCount = await tripModel.countDocuments({ userId });
-        nextIndex = existingCount + 1;
-      } catch {
-        nextIndex = 1;
-      }
-    }
     tripDocument.title = tripDocument.destination
-      ? `Trip_Itinerary_${nextIndex} (${tripDocument.destination})`
-      : `Trip_Itinerary_${nextIndex}`;
+      ? `Trip to ${tripDocument.destination}`
+      : "Your Trip Itinerary";
     return tripModel.create(tripDocument);
   },
 });

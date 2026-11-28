@@ -1,4 +1,4 @@
-﻿activity_id,destination_id,activity_name,category,best_season,estimated_cost_npr,min_cost_npr,max_cost_npr,avg_cost_npr
+activity_id,destination_id,activity_name,category,best_season,estimated_cost_npr,min_cost_npr,max_cost_npr,avg_cost_npr
 ACT001,DEST001,Boating,Water / Leisure,Oct-Apr,600-1500,600.0,1500.0,1050.0
 ACT002,DEST001,Kayaking,Water / Adventure,Sep-May,1500-3000,1500.0,3000.0,2250.0
 ACT003,DEST001,Stand-up Paddleboarding,Water / Adventure,Sep-May,1500-2500,1500.0,2500.0,2000.0
@@ -352,3 +352,71 @@ ACT350,DEST070,Sunrise and sunset viewing at Siddhithumka,Sightseeing,Oct-Feb,0,
 ACT351,DEST070,Rural village walk,Cultural,Oct-Dec,0,0.0,0.0,0.0
 ACT352,DEST071,Forest walk and wildlife watching,Wildlife,Oct-Dec,1500,1500.0,1500.0,1500.0
 ACT353,DEST071,Hilltop view visit at Hangetham,Sightseeing,Oct-Dec,0,0.0,0.0,0.0
+ACT354,DEST072,Guided Annapurna Base Camp Trekking & Viewpoint Excursion,Trekking,"Autumn, Spring",800-1500,800.0,1500.0,1150.0
+ACT355,DEST072,Annapurna Base Camp Sunrise Photography & Trail Walk,Hiking / Photography,Year-round,200-500,200.0,500.0,350.0
+ACT356,DEST073,Guided Machhapuchhre Base Camp Trekking & Viewpoint Excursion,Trekking,"Autumn, Spring",800-1500,800.0,1500.0,1150.0
+ACT357,DEST073,Machhapuchhre Base Camp Sunrise Photography & Trail Walk,Hiking / Photography,Year-round,200-500,200.0,500.0,350.0
+ACT358,DEST074,Guided Mardi Himal Trekking & Viewpoint Excursion,Trekking,"Autumn, Spring",800-1500,800.0,1500.0,1150.0
+ACT359,DEST074,Mardi Himal Sunrise Photography & Trail Walk,Hiking / Photography,Year-round,200-500,200.0,500.0,350.0
+ACT360,DEST075,Guided Ghandruk Trekking & Viewpoint Excursion,Trekking,"Autumn, Spring",800-1500,800.0,1500.0,1150.0
+ACT361,DEST075,Ghandruk Sunrise Photography & Trail Walk,Hiking / Photography,Year-round,200-500,200.0,500.0,350.0
+ACT362,DEST076,Guided Chhomrong & Jhinu Danda Heritage & Nature Tour,Sightseeing / Culture,"Autumn, Spring",800-1500,800.0,1500.0,1150.0
+ACT363,DEST076,Chhomrong & Jhinu Danda Sunrise Photography & Trail Walk,Hiking / Photography,Year-round,200-500,200.0,500.0,350.0
+ACT364,DEST077,Guided Dhampus & Australian Camp Trekking & Viewpoint Excursion,Trekking,"Autumn, Spring",800-1500,800.0,1500.0,1150.0
+ACT365,DEST077,Dhampus & Australian Camp Sunrise Photography & Trail Walk,Hiking / Photography,Year-round,200-500,200.0,500.0,350.0
+ACT366,DEST078,Guided Sikles & Kapuche Lake Heritage & Nature Tour,Sightseeing / Culture,"Autumn, Spring",800-1500,800.0,1500.0,1150.0
+ACT367,DEST078,Sikles & Kapuche Lake Sunrise Photography & Trail Walk,Hiking / Photography,Year-round,200-500,200.0,500.0,350.0
+ACT368,DEST079,Guided Khumai Danda & Korchan Trekking & Viewpoint Excursion,Trekking,"Autumn, Spring",800-1500,800.0,1500.0,1150.0
+ACT369,DEST079,Khumai Danda & Korchan Sunrise Photography & Trail Walk,Hiking / Photography,Year-round,200-500,200.0,500.0,350.0
+ACT370,DEST080,Guided Kori Danda & Tangting Trekking & Viewpoint Excursion,Trekking,"Autumn, Spring",800-1500,800.0,1500.0,1150.0
+ACT371,DEST080,Kori Danda & Tangting Sunrise Photography & Trail Walk,Hiking / Photography,Year-round,200-500,200.0,500.0,350.0
+ACT372,DEST081,Guided Pumdikot & World Peace Pagoda Ridge Heritage & Nature Tour,Sightseeing / Culture,"Autumn, Spring",800-1500,800.0,1500.0,1150.0
+ACT373,DEST081,Pumdikot & World Peace Pagoda Ridge Sunrise Photography & Trail Walk,Hiking / Photography,Year-round,200-500,200.0,500.0,350.0
+ACT374,DEST082,Guided Lwang Ghalel & Astam Village Heritage & Nature Tour,Sightseeing / Culture,"Autumn, Spring",800-1500,800.0,1500.0,1150.0
+ACT375,DEST082,Lwang Ghalel & Astam Village Sunrise Photography & Trail Walk,Hiking / Photography,Year-round,200-500,200.0,500.0,350.0
+ACT376,DEST083,Guided Landruk & Tadapani Trekking & Viewpoint Excursion,Trekking,"Autumn, Spring",800-1500,800.0,1500.0,1150.0
+ACT377,DEST083,Landruk & Tadapani Sunrise Photography & Trail Walk,Hiking / Photography,Year-round,200-500,200.0,500.0,350.0
+ACT378,DEST084,Guided Sundarijal & Chisapani Heritage & Nature Tour,Sightseeing / Culture,"Autumn, Spring",800-1500,800.0,1500.0,1150.0
+ACT379,DEST084,Sundarijal & Chisapani Sunrise Photography & Trail Walk,Hiking / Photography,Year-round,200-500,200.0,500.0,350.0
+ACT380,DEST085,Guided Sankhu & Bajrayogini Heritage & Nature Tour,Sightseeing / Culture,"Autumn, Spring",800-1500,800.0,1500.0,1150.0
+ACT381,DEST085,Sankhu & Bajrayogini Sunrise Photography & Trail Walk,Hiking / Photography,Year-round,200-500,200.0,500.0,350.0
+ACT382,DEST086,Guided Pharping & Champadevi Hill Heritage & Nature Tour,Sightseeing / Culture,"Autumn, Spring",800-1500,800.0,1500.0,1150.0
+ACT383,DEST086,Pharping & Champadevi Hill Sunrise Photography & Trail Walk,Hiking / Photography,Year-round,200-500,200.0,500.0,350.0
+ACT384,DEST087,Guided Chobhar Gorge & Taudaha Lake Heritage & Nature Tour,Sightseeing / Culture,"Autumn, Spring",800-1500,800.0,1500.0,1150.0
+ACT385,DEST087,Chobhar Gorge & Taudaha Lake Sunrise Photography & Trail Walk,Hiking / Photography,Year-round,200-500,200.0,500.0,350.0
+ACT386,DEST088,Guided Dahachok & White Gumba Trekking & Viewpoint Excursion,Trekking,"Autumn, Spring",800-1500,800.0,1500.0,1150.0
+ACT387,DEST088,Dahachok & White Gumba Sunrise Photography & Trail Walk,Hiking / Photography,Year-round,200-500,200.0,500.0,350.0
+ACT388,DEST089,Guided Madi Valley & Someshwor Heritage & Nature Tour,Sightseeing / Culture,"Autumn, Spring",800-1500,800.0,1500.0,1150.0
+ACT389,DEST089,Madi Valley & Someshwor Sunrise Photography & Trail Walk,Hiking / Photography,Year-round,200-500,200.0,500.0,350.0
+ACT390,DEST090,Guided Upardangadhi & Chepang Hill Trail Trekking & Viewpoint Excursion,Trekking,"Autumn, Spring",800-1500,800.0,1500.0,1150.0
+ACT391,DEST090,Upardangadhi & Chepang Hill Trail Sunrise Photography & Trail Walk,Hiking / Photography,Year-round,200-500,200.0,500.0,350.0
+ACT392,DEST091,Guided Jalbire Waterfall & Kurintar Heritage & Nature Tour,Sightseeing / Culture,"Autumn, Spring",800-1500,800.0,1500.0,1150.0
+ACT393,DEST091,Jalbire Waterfall & Kurintar Sunrise Photography & Trail Walk,Hiking / Photography,Year-round,200-500,200.0,500.0,350.0
+ACT394,DEST092,Guided Patihani & Jagatpur Heritage & Nature Tour,Sightseeing / Culture,"Autumn, Spring",800-1500,800.0,1500.0,1150.0
+ACT395,DEST092,Patihani & Jagatpur Sunrise Photography & Trail Walk,Hiking / Photography,Year-round,200-500,200.0,500.0,350.0
+ACT396,DEST093,Guided Phulchoki Hill Trekking & Viewpoint Excursion,Trekking,"Autumn, Spring",800-1500,800.0,1500.0,1150.0
+ACT397,DEST093,Phulchoki Hill Sunrise Photography & Trail Walk,Hiking / Photography,Year-round,200-500,200.0,500.0,350.0
+ACT398,DEST094,Guided Lakuri Bhanjyang & Lamatar Heritage & Nature Tour,Sightseeing / Culture,"Autumn, Spring",800-1500,800.0,1500.0,1150.0
+ACT399,DEST094,Lakuri Bhanjyang & Lamatar Sunrise Photography & Trail Walk,Hiking / Photography,Year-round,200-500,200.0,500.0,350.0
+ACT400,DEST095,"Guided Lele, Tika Bhairab & Bhattedanda Trekking & Viewpoint Excursion",Trekking,"Autumn, Spring",800-1500,800.0,1500.0,1150.0
+ACT401,DEST095,"Lele, Tika Bhairab & Bhattedanda Sunrise Photography & Trail Walk",Hiking / Photography,Year-round,200-500,200.0,500.0,350.0
+ACT402,DEST096,Guided Gotikhel & Simba Falls Heritage & Nature Tour,Sightseeing / Culture,"Autumn, Spring",800-1500,800.0,1500.0,1150.0
+ACT403,DEST096,Gotikhel & Simba Falls Sunrise Photography & Trail Walk,Hiking / Photography,Year-round,200-500,200.0,500.0,350.0
+ACT404,DEST097,"Guided Ranikot, Ghyampedanda & Pilot Baba Trekking & Viewpoint Excursion",Trekking,"Autumn, Spring",800-1500,800.0,1500.0,1150.0
+ACT405,DEST097,"Ranikot, Ghyampedanda & Pilot Baba Sunrise Photography & Trail Walk",Hiking / Photography,Year-round,200-500,200.0,500.0,350.0
+ACT406,DEST098,Guided Sanga (Kailashnath Mahadev) Heritage & Nature Tour,Sightseeing / Culture,"Autumn, Spring",800-1500,800.0,1500.0,1150.0
+ACT407,DEST098,Sanga (Kailashnath Mahadev) Sunrise Photography & Trail Walk,Hiking / Photography,Year-round,200-500,200.0,500.0,350.0
+ACT408,DEST099,Guided Doleshwor Mahadev (Sipadole) Heritage & Nature Tour,Sightseeing / Culture,"Autumn, Spring",800-1500,800.0,1500.0,1150.0
+ACT409,DEST099,Doleshwor Mahadev (Sipadole) Sunrise Photography & Trail Walk,Hiking / Photography,Year-round,200-500,200.0,500.0,350.0
+ACT410,DEST100,Guided Dhumba Lake & Kuchab Terenga Trekking & Viewpoint Excursion,Trekking,"Autumn, Spring",800-1500,800.0,1500.0,1150.0
+ACT411,DEST100,Dhumba Lake & Kuchab Terenga Sunrise Photography & Trail Walk,Hiking / Photography,Year-round,200-500,200.0,500.0,350.0
+ACT412,DEST101,"Guided Kalopani, Lete & Titi Lake Trekking & Viewpoint Excursion",Trekking,"Autumn, Spring",800-1500,800.0,1500.0,1150.0
+ACT413,DEST101,"Kalopani, Lete & Titi Lake Sunrise Photography & Trail Walk",Hiking / Photography,Year-round,200-500,200.0,500.0,350.0
+ACT414,DEST102,Guided Lupra (Lubra) Bon Village Heritage & Nature Tour,Sightseeing / Culture,"Autumn, Spring",800-1500,800.0,1500.0,1150.0
+ACT415,DEST102,Lupra (Lubra) Bon Village Sunrise Photography & Trail Walk,Hiking / Photography,Year-round,200-500,200.0,500.0,350.0
+ACT416,DEST103,Guided Chhoser Sky Caves & Kora La Border Heritage & Nature Tour,Sightseeing / Culture,"Autumn, Spring",800-1500,800.0,1500.0,1150.0
+ACT417,DEST103,Chhoser Sky Caves & Kora La Border Sunrise Photography & Trail Walk,Hiking / Photography,Year-round,200-500,200.0,500.0,350.0
+ACT418,DEST104,Guided Pashupatinagar & Karfok Trekking & Viewpoint Excursion,Trekking,"Autumn, Spring",800-1500,800.0,1500.0,1150.0
+ACT419,DEST104,Pashupatinagar & Karfok Sunrise Photography & Trail Walk,Hiking / Photography,Year-round,200-500,200.0,500.0,350.0
+ACT420,DEST105,Guided Panitar Tea Garden & Todke Waterfall Heritage & Nature Tour,Sightseeing / Culture,"Autumn, Spring",800-1500,800.0,1500.0,1150.0
+ACT421,DEST105,Panitar Tea Garden & Todke Waterfall Sunrise Photography & Trail Walk,Hiking / Photography,Year-round,200-500,200.0,500.0,350.0

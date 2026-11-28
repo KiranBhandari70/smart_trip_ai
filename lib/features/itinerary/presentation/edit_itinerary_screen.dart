@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../authentication/providers/auth_provider.dart';
 import '../../chat/providers/chat_provider.dart';
+import '../models/trip_model.dart';
 import '../providers/trip_provider.dart';
+import '../widgets/itinerary_map_card.dart';
 
 class EditItineraryScreen extends StatefulWidget {
   final Map<String, dynamic> itinerary;
@@ -24,7 +26,7 @@ class _EditItineraryScreenState extends State<EditItineraryScreen> {
   void initState() {
     super.initState();
     _titleController = TextEditingController(
-      text: widget.itinerary['title']?.toString() ?? '',
+      text: formatTripDisplayTitle(widget.itinerary, fallback: ''),
     );
     _summaryController = TextEditingController(
       text: widget.itinerary['summary']?.toString() ?? '',
@@ -149,14 +151,17 @@ class _EditItineraryScreenState extends State<EditItineraryScreen> {
             )
             .toList();
 
+        final sortedActs = sortScheduleChronologically(acts);
+        final combinedSchedule = sortScheduleChronologically([
+          ...breakfastItems,
+          ...activitySchedule,
+          ...otherMealsAndEvents,
+        ]);
+
         return <String, dynamic>{
           'day': day['day'],
-          'activities': acts,
-          'schedule': [
-            ...breakfastItems,
-            ...activitySchedule,
-            ...otherMealsAndEvents,
-          ],
+          'activities': sortedActs,
+          'schedule': combinedSchedule,
         };
       }).toList();
 
@@ -207,7 +212,10 @@ class _EditItineraryScreenState extends State<EditItineraryScreen> {
 
       final updatePayload = <String, dynamic>{
         'title': _titleController.text.trim().isEmpty
-            ? (widget.itinerary['title']?.toString() ?? 'My Trip Itinerary')
+            ? formatTripDisplayTitle(
+                widget.itinerary,
+                fallback: 'My Trip Itinerary',
+              )
             : _titleController.text.trim(),
         'summary': _summaryController.text.trim(),
         'destination': widget.itinerary['destination'],
@@ -224,6 +232,22 @@ class _EditItineraryScreenState extends State<EditItineraryScreen> {
           'restaurants': widget.itinerary['restaurants'],
         if (widget.itinerary['preferences'] != null)
           'preferences': widget.itinerary['preferences'],
+        if ((widget.itinerary['accommodation'] ??
+                (widget.itinerary['aiResult'] is Map
+                    ? widget.itinerary['aiResult']['accommodation']
+                    : null)) !=
+            null)
+          'accommodation':
+              widget.itinerary['accommodation'] ??
+              widget.itinerary['aiResult']['accommodation'],
+        if ((widget.itinerary['transportation'] ??
+                (widget.itinerary['aiResult'] is Map
+                    ? widget.itinerary['aiResult']['transportation']
+                    : null)) !=
+            null)
+          'transportation':
+              widget.itinerary['transportation'] ??
+              widget.itinerary['aiResult']['transportation'],
       };
 
       final Map<String, dynamic> result;

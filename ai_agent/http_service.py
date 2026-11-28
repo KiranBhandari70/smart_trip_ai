@@ -64,7 +64,9 @@ def validate_destination(payload: Any, ranker_factory=None) -> dict:
             travel_type=payload.get("travel_type") if isinstance(payload.get("travel_type"), str) else None,
             origin=payload.get("origin") if isinstance(payload.get("origin"), str) else None,
         )
-    resolved = validate_trained_destination(ranker, cleaned)
+    lat = payload.get("latitude") if payload.get("latitude") is not None else payload.get("user_latitude")
+    lon = payload.get("longitude") if payload.get("longitude") is not None else payload.get("user_longitude")
+    resolved = validate_trained_destination(ranker, cleaned, latitude=lat, longitude=lon)
     coords = destination_coordinates(ranker, resolved)
     response = {
         "supported": True,
@@ -144,16 +146,16 @@ def validate_payload(payload: Any) -> dict:
         if key in ("budget", "hotel_max_price_per_night", "max_distance_km", "preferred_duration_hours") and value <= 0:
             raise RequestValidationError(f"{key} must be greater than zero.")
     coordinate_fields = ("user_latitude", "user_longitude")
-    if any(key in payload for key in coordinate_fields):
-        if not all(key in payload for key in coordinate_fields):
+    if any(payload.get(key) is not None for key in coordinate_fields):
+        if not all(payload.get(key) is not None for key in coordinate_fields):
             raise RequestValidationError("user_latitude and user_longitude must be supplied together.")
         for key in coordinate_fields:
             value = payload[key]
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
                 raise RequestValidationError(f"{key} must be a finite number.")
     origin_coordinate_fields = ("origin_latitude", "origin_longitude")
-    if any(key in payload for key in origin_coordinate_fields):
-        if not all(key in payload for key in origin_coordinate_fields):
+    if any(payload.get(key) is not None for key in origin_coordinate_fields):
+        if not all(payload.get(key) is not None for key in origin_coordinate_fields):
             raise RequestValidationError("origin_latitude and origin_longitude must be supplied together.")
         for key in origin_coordinate_fields:
             value = payload[key]

@@ -83,7 +83,7 @@ const SAFE_AI_ERRORS = new Set([
   "Itinerary generation is infeasible for the provided trip preferences.",
 ]);
 
-export const validateDestination = async (destination) => {
+export const validateDestination = async (destination, coordinates = null) => {
   if (!config.pythonAiBaseUrl) {
     const error = new Error("Python itinerary service is not configured.");
     error.statusCode = 503;
@@ -91,9 +91,19 @@ export const validateDestination = async (destination) => {
   }
   await ensurePythonAiService();
   try {
+    const body =
+      coordinates &&
+      Number.isFinite(coordinates.latitude) &&
+      Number.isFinite(coordinates.longitude)
+        ? {
+            destination,
+            latitude: coordinates.latitude,
+            longitude: coordinates.longitude,
+          }
+        : { destination };
     const response = await axios.post(
       `${config.pythonAiBaseUrl.replace(/\/$/, "")}/validate-destination`,
-      { destination },
+      body,
       { timeout: config.pythonAiTimeoutMs, headers: { "Content-Type": "application/json" } },
     );
     if (response.data?.supported !== true || typeof response.data?.district_id !== "string") {

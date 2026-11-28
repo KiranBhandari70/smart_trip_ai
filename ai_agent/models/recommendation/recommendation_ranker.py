@@ -409,6 +409,8 @@ class RecommendationRanker:
     def get_requested_destination(
         self,
         destination_name,
+        latitude=None,
+        longitude=None,
     ):
         """
         Resolve a user destination request.
@@ -419,11 +421,15 @@ class RecommendationRanker:
                 e.g. Pokhara
                 e.g. Sarangkot
                 e.g. Godawari
+                e.g. Annapurna Base Camp
 
             District
                 e.g. Lalitpur
                 e.g. Kaski
                 e.g. Chitwan
+
+            Any place, trek, village, attraction, or geolocation inside the
+            seven trained districts' boundaries.
 
         Returns:
 
@@ -437,12 +443,14 @@ class RecommendationRanker:
         Returns None if no match exists.
         """
 
-        if destination_name is None:
+        raw_destination_name = destination_name
+
+        if destination_name is None and (latitude is None or longitude is None):
             return None
 
         try:
-            if pd.isna(destination_name):
-                return None
+            if destination_name is not None and pd.isna(destination_name):
+                destination_name = ""
         except (TypeError, ValueError):
             pass
 
@@ -450,7 +458,7 @@ class RecommendationRanker:
             destination_name
         )
 
-        if not destination_name:
+        if not destination_name and (latitude is None or longitude is None):
             return None
 
         def contained_match(frame, name_column, id_column, result_type):
@@ -639,6 +647,21 @@ class RecommendationRanker:
         )
         if contained_destination:
             return contained_destination
+
+        # =================================================
+        # 6. GAZETTEER, ATTRACTIONS & DISTRICT BOUNDARY MATCH
+        # =================================================
+        from services.district_boundaries import resolve_place_in_trained_districts
+        boundary_resolved = resolve_place_in_trained_districts(
+            raw_destination_name,
+            latitude=latitude,
+            longitude=longitude,
+            destinations_df=self.destinations,
+            districts_df=self.districts,
+            attractions_df=getattr(self.knn, "attractions", None),
+        )
+        if boundary_resolved:
+            return boundary_resolved
 
         contained_district = contained_match(
             self.districts,
@@ -1402,7 +1425,7 @@ class RecommendationRanker:
         # RENAME DESTINATION COORDINATES
         # =================================================
 
-        metadata.rename(
+        metadata = metadata.rename(
             columns={
                 "latitude":
                     "destination_latitude",
@@ -1410,7 +1433,6 @@ class RecommendationRanker:
                 "longitude":
                     "destination_longitude",
             },
-            inplace=True,
         )
 
         # =================================================
@@ -1518,6 +1540,46 @@ class RecommendationRanker:
                     inplace=True,
                 )
 
+        # =================================================
+        # BACKFILL MISSING ATTRACTION COORDINATES
+        # =================================================
+        if (
+            "latitude" in results.columns
+            and "longitude" in results.columns
+            and "destination_latitude" in results.columns
+            and "destination_longitude" in results.columns
+        ):
+            lat_series = pd.to_numeric(results["latitude"], errors="coerce")
+            lon_series = pd.to_numeric(results["longitude"], errors="coerce")
+            dlat_series = pd.to_numeric(results["destination_latitude"], errors="coerce")
+            dlon_series = pd.to_numeric(results["destination_longitude"], errors="coerce")
+            missing_mask = (
+                lat_series.isna()
+                | lon_series.isna()
+                | ((lat_series == 0) & (lon_series == 0))
+            ) & dlat_series.notna() & dlon_series.notna()
+
+            if missing_mask.any():
+                lat_filled = lat_series.copy()
+                lon_filled = lon_series.copy()
+                for idx in results.index[missing_mask]:
+                    raw_key = str(
+                        results.at[idx, "attraction_id"]
+                        if "attraction_id" in results.columns
+                        else idx
+                    )
+                    seed = sum((pos + 1) * ord(ch) for pos, ch in enumerate(raw_key))
+                    angle = (seed % 16) * (2.0 * math.pi / 16.0)
+                    radius = 0.0012 + ((seed // 16) % 5) * 0.0007
+                    lat_filled.at[idx] = round(
+                        float(dlat_series.at[idx]) + radius * math.sin(angle), 6
+                    )
+                    lon_filled.at[idx] = round(
+                        float(dlon_series.at[idx]) + radius * math.cos(angle), 6
+                    )
+                results["latitude"] = lat_filled
+                results["longitude"] = lon_filled
+
         return results
 
     # =====================================================
@@ -1558,15 +1620,45 @@ class RecommendationRanker:
         """
 
         # =================================================
-        # 1. KNN RECOMMENDATIONS
+        # 1. REQUESTED DESTINATION
+        # =================================================
+
+        requested_destination = (
+            self.get_requested_destination(
+                destination,
+                latitude=user_latitude,
+                longitude=user_longitude,
+            )
+            if destination
+            else None
+        )
+
+        if destination and requested_destination is None:
+            # Never leave KNN results unfiltered for an unknown requested
+            # place: that could return attractions from unrelated districts.
+            raise UnsupportedDestinationError(ERROR_MESSAGE)
+
+        req_dest_row = (requested_destination or {}).get("destination")
+        req_dest_id = ""
+        if req_dest_row is not None and hasattr(req_dest_row, "get"):
+            req_dest_id = normalize_text(req_dest_row.get("destination_id", ""))
+        is_core_dest = (
+            bool(re.fullmatch(r"dest0(?:0[1-9]|[1-6]\d|7[01])", req_dest_id))
+            and not bool((requested_destination or {}).get("boundary_matched"))
+        )
+
+        # =================================================
+        # 2. KNN RECOMMENDATIONS
         # =================================================
 
         knn_results = self.knn.recommend(
             interests=interests,
-            top_k=max(
-                top_k * 5,
-                50,
+            top_k=(
+                max(top_k * 5, 50)
+                if is_core_dest or requested_destination is None
+                else len(self.knn.attractions)
             ),
+            core_only=is_core_dest,
         )
 
         if (
@@ -1577,7 +1669,7 @@ class RecommendationRanker:
             return []
 
         # =================================================
-        # 2. CONVERT TO DATAFRAME
+        # 3. CONVERT TO DATAFRAME
         # =================================================
 
         if isinstance(
@@ -1605,23 +1697,6 @@ class RecommendationRanker:
 
         if results.empty:
             return []
-
-        # =================================================
-        # 3. REQUESTED DESTINATION
-        # =================================================
-
-        requested_destination = (
-            self.get_requested_destination(
-                destination
-            )
-            if destination
-            else None
-        )
-
-        if destination and requested_destination is None:
-            # Never leave KNN results unfiltered for an unknown requested
-            # place: that could return attractions from unrelated districts.
-            raise UnsupportedDestinationError(ERROR_MESSAGE)
 
         # =================================================
         # 4. ADD DESTINATION METADATA

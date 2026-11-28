@@ -1,23 +1,80 @@
-import { generateAssistantText } from "./llmService.js";
+import { extractValidJsonString, generateAssistantResult } from "./llmService.js";
+import { budgetTooLowError, maxAllowedBudget } from "../utils/tripLimits.js";
 
 const parseJsonObject = (text) => {
   if (!text) return null;
+  if (typeof text === "object" && !Array.isArray(text)) return text;
+  const extracted = extractValidJsonString(String(text));
+  if (extracted) {
+    try {
+      const parsed = JSON.parse(extracted);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
+    } catch {
+      // Fall through to permissive cleanup below.
+    }
+  }
   const cleaned = String(text)
     .trim()
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
     .replace(/^```(?:json)?/i, "")
     .replace(/```$/i, "")
     .trim();
   try {
-    return JSON.parse(cleaned);
+    const parsed = JSON.parse(cleaned);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
   } catch {
     const match = cleaned.match(/\{[\s\S]*\}/);
     if (!match) return null;
     try {
-      return JSON.parse(match[0]);
+      const parsed = JSON.parse(match[0]);
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
     } catch {
       return null;
     }
   }
+};
+
+const normalizeKey = (value = "") =>
+  String(value)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+
+const normalizePlace = (value = "") =>
+  String(value)
+    .toLowerCase()
+    .replace(/,\s*nepal$/i, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+
+/** Parse numeric NPR values from numbers or formatted strings like "NPR 3,500" or "Free". */
+const parseNprNumber = (value) => {
+  if (value === null || value === undefined || typeof value === "boolean") return null;
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  const text = String(value).trim();
+  if (!text) return null;
+  if (/^(?:free|no fee|included|none)$/i.test(text)) return 0;
+  const cleaned = text
+    .replace(/,/g, "")
+    .replace(/\b(?:npr|rs\.?|rupees?)\b/gi, "")
+    .trim();
+  const rangeMatch = cleaned.match(/^(\d+(?:\.\d+)?)\s*[-–to]+\s*(\d+(?:\.\d+)?)$/i);
+  if (rangeMatch) {
+    const low = Number(rangeMatch[1]);
+    const high = Number(rangeMatch[2]);
+    if (Number.isFinite(low) && Number.isFinite(high)) return (low + high) / 2;
+  }
+  const numMatch = cleaned.match(/-?\d+(?:\.\d+)?/);
+  if (!numMatch) return null;
+  const parsed = Number(numMatch[0]);
+  return Number.isFinite(parsed) ? parsed : null;
+};
+
+const sanitizePrice = (value, min, max, fallback) => {
+  const parsed = parseNprNumber(value);
+  if (parsed === null) return Math.round(fallback);
+  if (min > 0 ? parsed <= 0 : parsed < 0) return Math.round(fallback);
+  return Math.round(Math.min(max, Math.max(min, parsed)));
 };
 
 const estimateCategoryCostNpr = (title = "", category = "") => {
@@ -43,44 +100,138 @@ const estimateCategoryCostNpr = (title = "", category = "") => {
   return 150;
 };
 
-const estimateFallbackTransportFare = (origin = "", destination = "", fareType = "normal") => {
+const fallbackHotelPricePerNight = (destination = "", travelType = "") => {
+  const typeText = String(travelType || "").toLowerCase();
+  const destText = String(destination || "").toLowerCase();
+  if (/luxury|premium|resort/.test(typeText)) return 7500;
+  if (/budget|backpack|student/.test(typeText)) return 1800;
+  if (/mustang|jomsom|muktinath|lo manthang/.test(destText)) return 2600;
+  if (/pokhara|kaski|kathmandu|chitwan|sauraha|lalitpur|bhaktapur/.test(destText)) return 3000;
+  return 2500;
+};
+
+const fallbackFoodPerPersonPerDay = (destination = "", travelType = "") => {
+  const typeText = String(travelType || "").toLowerCase();
+  const destText = String(destination || "").toLowerCase();
+  if (/luxury|premium/.test(typeText)) return 2200;
+  if (/mustang|jomsom|lo manthang/.test(destText)) return 1500;
+  if (/ilam|kanyam|sandakpur/.test(destText) || /budget|backpack|student/.test(typeText)) return 900;
+  return 1100;
+};
+
+const fallbackLocalTransportPerDay = (destination = "") => {
+  const destText = String(destination || "").toLowerCase();
+  if (/mustang|jomsom|lo manthang|muktinath/.test(destText)) return 500;
+  return 300;
+};
+
+const fallbackDishCosts = (food = {}) => {
+  const text = `${food.name || food.food_name || ""} ${food.experience_type || ""} ${food.meal_type || ""} ${food.food_type || ""}`.toLowerCase();
+  if (/street food|snack|tea|chiya|coffee|bakery|dessert|beverage|corn|samosa|lassi|bara/.test(text)) {
+    return { min: 100, avg: 200, max: 300 };
+  }
+  if (/thakali|thali|set meal|fine dining|dinner|restaurant|feast|bhoj/.test(text)) {
+    return { min: 350, avg: 500, max: 700 };
+  }
+  return { min: 200, avg: 350, max: 500 };
+};
+
+const estimateFallbackTransportFare = (origin = "", destination = "", fareType = "normal", isSamePlace = false) => {
+  if (isSamePlace) {
+    return {
+      fareNpr: 100,
+      distanceKm: 10,
+      transportType: "local_transit",
+    };
+  }
   const pair = `${origin} ${destination}`.toLowerCase();
   let baseFare = 850;
   let distanceKm = 180;
-  let transportType = "tourist_bus";
+  let transportType = "bus";
 
   if (/mustang|jomsom|muktinath|lo manthang/.test(pair)) {
-    baseFare = 2400;
-    distanceKm = 365;
-    transportType = "deluxe_bus_jeep";
+    baseFare = 1950;
+    distanceKm = 357;
+    transportType = "bus_and_mountain_jeep";
   } else if (/ilam|kanyam|sandakpur|antu/.test(pair)) {
-    baseFare = 2100;
-    distanceKm = 580;
-    transportType = "long_route_bus";
+    baseFare = 2464;
+    distanceKm = 676;
+    transportType = "bus";
   } else if (/pokhara|kaski|sarangkot|begnas/.test(pair) && /kathmandu|lalitpur|bhaktapur/.test(pair)) {
-    baseFare = 1100;
-    distanceKm = 200;
-    transportType = "tourist_bus";
+    baseFare = 783;
+    distanceKm = 202;
+    transportType = "bus";
   } else if (/chitwan|sauraha|bharatpur|meghauli/.test(pair)) {
-    baseFare = 800;
+    baseFare = 560;
     distanceKm = 155;
-    transportType = "tourist_bus";
+    transportType = "bus";
   } else if (
     /kathmandu|lalitpur|patan|bhaktapur|nagarkot|kirtipur/.test(origin.toLowerCase()) &&
     /kathmandu|lalitpur|patan|bhaktapur|nagarkot|kirtipur/.test(destination.toLowerCase())
   ) {
-    baseFare = 200;
-    distanceKm = 16;
-    transportType = "local_valley_transit";
+    baseFare = 50;
+    distanceKm = 14;
+    transportType = "local_transit";
   }
 
   const multiplier =
-    fareType === "super_deluxe" ? 1.45 : fareType === "deluxe" ? 1.2 : fareType === "old" ? 0.9 : 1.0;
+    fareType === "super_deluxe" ? 1.44 : fareType === "deluxe" ? 1.2 : fareType === "old" ? 0.95 : 1.0;
   return {
     fareNpr: Math.round(baseFare * multiplier),
     distanceKm,
     transportType,
   };
+};
+
+const transportSourceLabel = (sourceType = "") => {
+  switch (String(sourceType || "").trim().toLowerCase()) {
+    case "dotm_official_fare":
+      return "DoTM Official Fare";
+    case "dotm_plus_mountain_estimate":
+      return "DoTM Official Fare + Mountain Highway Estimate";
+    case "google_routes_api":
+      return "Google Transit API";
+    case "dataset_based_estimate":
+      return "DoTM Dataset Rate Estimate";
+    default:
+      return "Nepal Highway Fare Estimate";
+  }
+};
+
+const offsetCoordinatesAround = (anchor, stepIndex) => {
+  const latBase = Number.isFinite(Number(anchor?.latitude)) ? Number(anchor.latitude) : 27.7172;
+  const lonBase = Number.isFinite(Number(anchor?.longitude)) ? Number(anchor.longitude) : 85.324;
+  const idx = Math.max(1, Number(stepIndex) || 1);
+  const angle = idx * 2.399963229728653; // Golden angle in radians for non-overlapping distribution
+  const radius = 0.0022 + (idx % 7) * 0.0011;
+  return {
+    latitude: Number((latBase + radius * Math.sin(angle)).toFixed(6)),
+    longitude: Number((lonBase + radius * Math.cos(angle)).toFixed(6)),
+  };
+};
+
+const isValidNepalCoord = (lat, lon) =>
+  Number.isFinite(lat) &&
+  Number.isFinite(lon) &&
+  !(lat === 0 && lon === 0) &&
+  lat >= 26.0 &&
+  lat <= 31.0 &&
+  lon >= 79.5 &&
+  lon <= 89.0;
+
+const parseScheduleTimeToMinutes = (value) => {
+  const text = String(value || "").trim();
+  const match12 = text.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+  if (match12) {
+    let hour = Number(match12[1]) % 12;
+    if (match12[3].toUpperCase() === "PM") hour += 12;
+    return hour * 60 + Number(match12[2]);
+  }
+  const match24 = text.match(/^(\d{1,2}):(\d{2})$/);
+  if (match24) {
+    return (Number(match24[1]) % 24) * 60 + Number(match24[2]);
+  }
+  return null;
 };
 
 const buildFallbackActivitiesForDestination = (destination, existingTitles, baseCoords) => {
@@ -121,35 +272,165 @@ const buildFallbackActivitiesForDestination = (destination, existingTitles, base
       estimatedCost: 100,
       matchedInterests: ["heritage", "culture"],
     },
+    {
+      title: `${dest} Morning Hilltop Panorama Walk`,
+      category: "Viewpoint",
+      description: `Take in crisp morning mountain air and sweeping ridge views overlooking ${dest}.`,
+      estimatedCost: 100,
+      matchedInterests: ["scenic", "hiking"],
+    },
+    {
+      title: `${dest} Historic Courtyard & Architecture Stroll`,
+      category: "Heritage",
+      description: `Discover carved wooden windows, stone spouts, and centuries-old shrines around ${dest}.`,
+      estimatedCost: 200,
+      matchedInterests: ["heritage", "culture"],
+    },
+    {
+      title: `${dest} Local Tea Garden & Farm Trail`,
+      category: "Nature",
+      description: `Walk past terraced hillsides, gardens, and rural homesteads surrounding ${dest}.`,
+      estimatedCost: 150,
+      matchedInterests: ["nature", "culture"],
+    },
+    {
+      title: `${dest} Artisan Workshop & Souvenir Lane`,
+      category: "Cultural Experience",
+      description: `Meet local craftspeople producing traditional pottery, weaving, or metalwork in ${dest}.`,
+      estimatedCost: 250,
+      matchedInterests: ["culture", "heritage"],
+    },
+    {
+      title: `${dest} Riverside & Forest Nature Walk`,
+      category: "Nature & Ecological",
+      description: `Follow a tranquil riverside and woodland path rich in local birdlife near ${dest}.`,
+      estimatedCost: 150,
+      matchedInterests: ["nature", "wildlife"],
+    },
+    {
+      title: `${dest} Sacred Monastery & Prayer Wheel Visit`,
+      category: "Spiritual & Cultural",
+      description: `Experience peaceful monastery grounds, prayer flags, and spiritual heritage in ${dest}.`,
+      estimatedCost: 100,
+      matchedInterests: ["culture", "religious"],
+    },
+    {
+      title: `${dest} Culinary Alley & Local Tasting Walk`,
+      category: "Food & Culture",
+      description: `Sample regional snacks, spiced tea, and traditional delicacies in ${dest}'s lively bazaar.`,
+      estimatedCost: 300,
+      matchedInterests: ["food", "culture"],
+    },
+    {
+      title: `${dest} Valley Ridge Hiking Loop`,
+      category: "Hiking & Scenic",
+      description: `Hike a gentle ridge loop connecting scenic overlooks and hillside hamlets near ${dest}.`,
+      estimatedCost: 150,
+      matchedInterests: ["hiking", "scenic"],
+    },
+    {
+      title: `${dest} Cultural Museum & Folklore Gallery`,
+      category: "Museum & Heritage",
+      description: `Learn about regional history, traditional attire, and mountain heritage in ${dest}.`,
+      estimatedCost: 250,
+      matchedInterests: ["heritage", "culture"],
+    },
+    {
+      title: `${dest} Botanical & Eco Park Visit`,
+      category: "Nature & Park",
+      description: `Stroll through native flora, shaded picnic lawns, and peaceful lookouts in ${dest}.`,
+      estimatedCost: 150,
+      matchedInterests: ["nature", "relaxation"],
+    },
+    {
+      title: `${dest} Old Town Bazaar & Spice Walk`,
+      category: "Local Experience",
+      description: `Wander historic trading streets lined with brassware, spices, and local eateries in ${dest}.`,
+      estimatedCost: 150,
+      matchedInterests: ["culture", "food"],
+    },
+    {
+      title: `${dest} Lakeside & Wetland Birding Spot`,
+      category: "Nature & Wildlife",
+      description: `Observe native waterfowl and tranquil reflections at a scenic waterbody near ${dest}.`,
+      estimatedCost: 150,
+      matchedInterests: ["nature", "wildlife"],
+    },
+    {
+      title: `${dest} Evening Aarti & Heritage Square`,
+      category: "Spiritual & Heritage",
+      description: `Take in oil lamps, temple bells, and evening community life at a historic square in ${dest}.`,
+      estimatedCost: 100,
+      matchedInterests: ["culture", "heritage"],
+    },
+    {
+      title: `${dest} Terraced Foothills & Village Walk`,
+      category: "Cultural Walk",
+      description: `Explore stone-paved village paths and scenic terraced fields on the outskirts of ${dest}.`,
+      estimatedCost: 150,
+      matchedInterests: ["culture", "hiking"],
+    },
+    {
+      title: `${dest} Panoramic Watchtower & Picnic Point`,
+      category: "Viewpoint",
+      description: `Climb to a scenic lookout point offering 360-degree valley and mountain views in ${dest}.`,
+      estimatedCost: 100,
+      matchedInterests: ["scenic", "nature"],
+    },
+    {
+      title: `${dest} Traditional Homestay Cultural Exchange`,
+      category: "Community Tourism",
+      description: `Connect with local hosts to learn about everyday customs, music, and hospitality in ${dest}.`,
+      estimatedCost: 250,
+      matchedInterests: ["culture"],
+    },
   ];
   return templates
     .filter((item) => !existingTitles.has(item.title.toLowerCase()))
     .map((item, idx) => ({
       ...item,
-      coordinates: {
-        latitude: Number((baseCoords.latitude + (idx - 2) * 0.004).toFixed(5)),
-        longitude: Number((baseCoords.longitude + (idx - 2) * 0.004).toFixed(5)),
-      },
+      coordinates: offsetCoordinatesAround(baseCoords, idx + 1),
     }));
 };
 
-const rebuildDayScheduleFromActivities = (activities = []) => {
-  const slots = [
+const slotsForActivityCount = (count) => {
+  if (count <= 1) {
+    return [{ startTime: "9:30 AM", endTime: "11:30 AM" }];
+  }
+  if (count === 2) {
+    return [
+      { startTime: "9:30 AM", endTime: "11:30 AM" },
+      { startTime: "2:00 PM", endTime: "4:00 PM" },
+    ];
+  }
+  return [
     { startTime: "9:00 AM", endTime: "10:30 AM" },
     { startTime: "11:00 AM", endTime: "12:30 PM" },
     { startTime: "2:00 PM", endTime: "3:30 PM" },
-    { startTime: "4:00 PM", endTime: "5:30 PM" },
-    { startTime: "5:45 PM", endTime: "6:45 PM" },
+    { startTime: "3:45 PM", endTime: "5:15 PM" },
+    { startTime: "5:30 PM", endTime: "6:30 PM" },
+    { startTime: "6:35 PM", endTime: "7:20 PM" },
   ];
+};
+
+const rebuildDayScheduleFromActivities = (activities = []) => {
+  const slots = slotsForActivityCount(activities.length);
 
   const normalizedActivities = activities.map((act, idx) => {
-    const slot = slots[idx] || { startTime: act.startTime || "2:00 PM", endTime: act.endTime || "3:30 PM" };
+    const slot = slots[idx] || { startTime: "4:00 PM", endTime: "5:30 PM" };
     return {
       ...act,
-      startTime: act.startTime || slot.startTime,
-      endTime: act.endTime || slot.endTime,
+      startTime: slot.startTime,
+      endTime: slot.endTime,
     };
   });
+
+  const lastEndMinutes =
+    normalizedActivities.length > 0
+      ? parseScheduleTimeToMinutes(normalizedActivities[normalizedActivities.length - 1].endTime) ?? 0
+      : 0;
+  const dinnerStart = lastEndMinutes > 19 * 60 ? "7:30 PM" : "7:00 PM";
+  const dinnerEnd = lastEndMinutes > 19 * 60 ? "8:30 PM" : "8:00 PM";
 
   const schedule = [
     {
@@ -159,19 +440,17 @@ const rebuildDayScheduleFromActivities = (activities = []) => {
       description: "Have breakfast at your hotel or a nearby local cafe before starting the day.",
       kind: "meal",
     },
+    {
+      startTime: "12:30 PM",
+      endTime: "1:30 PM",
+      title: "Lunch & Midday Break",
+      description: "Enjoy an authentic Nepali lunch near your midday stop.",
+      kind: "meal",
+    },
   ];
 
   normalizedActivities.forEach((act, idx) => {
-    if (idx === 2) {
-      schedule.push({
-        startTime: "12:30 PM",
-        endTime: "1:30 PM",
-        title: "Lunch & Midday Break",
-        description: "Enjoy an authentic Nepali lunch near your midday stop.",
-        kind: "meal",
-      });
-    }
-    schedule.push({
+    const event = {
       startTime: act.startTime,
       endTime: act.endTime,
       title: act.title,
@@ -179,58 +458,198 @@ const rebuildDayScheduleFromActivities = (activities = []) => {
       kind: "activity",
       attractionId: act.attractionId,
       category: act.category,
+      location: act.location,
+      visitDurationHours: act.visitDurationHours,
+      travelInfo: act.travelInfo,
       estimatedCost: act.estimatedCost,
-      attractionFeeStatus: "priced",
+      attractionFeeStatus: act.attractionFeeStatus || "priced",
       matchedInterests: act.matchedInterests || [],
       matchesRequestedInterest: act.matchesRequestedInterest === true,
-    });
+      suggestedTime: true,
+    };
+    if (idx === 0) event.isPrimary = true;
+    schedule.push(event);
   });
 
-  if (normalizedActivities.length <= 2) {
-    schedule.push({
-      startTime: "12:30 PM",
-      endTime: "1:30 PM",
-      title: "Lunch & Midday Break",
-      description: "Enjoy an authentic Nepali lunch near your midday stop.",
-      kind: "meal",
-    });
-  }
-
   schedule.push({
-    startTime: "7:00 PM",
-    endTime: "8:00 PM",
+    startTime: dinnerStart,
+    endTime: dinnerEnd,
     title: "Dinner",
     description: "Enjoy dinner at your hotel or try a recommended local specialty restaurant.",
     kind: "meal",
   });
 
+  schedule.sort((a, b) => {
+    const aMin = parseScheduleTimeToMinutes(a.startTime) ?? 0;
+    const bMin = parseScheduleTimeToMinutes(b.startTime) ?? 0;
+    if (aMin !== bMin) return aMin - bMin;
+    const aEnd = parseScheduleTimeToMinutes(a.endTime) ?? aMin;
+    const bEnd = parseScheduleTimeToMinutes(b.endTime) ?? bMin;
+    return aEnd - bEnd;
+  });
+
   return { activities: normalizedActivities, schedule };
 };
 
-export const enrichTripWithAiModels = async (
+const invokeSparseActivityModel = async ({ userPrompt, systemPrompt, maxOutputTokens = 1400, generateResult, generateText }) => {
+  const options = {
+    systemPrompt,
+    temperature: 0.2,
+    maxOutputTokens,
+    json: true,
+  };
+
+  if (typeof generateResult === "function") {
+    const res = await generateResult(userPrompt, options);
+    if (res && typeof res === "object" && !Array.isArray(res) && "text" in res) {
+      return res;
+    }
+    return { text: String(res ?? ""), provider: "custom", model: "injected" };
+  }
+
+  if (typeof generateText === "function") {
+    const res = await generateText(userPrompt, options);
+    if (res && typeof res === "object" && !Array.isArray(res) && "text" in res) {
+      return res;
+    }
+    return { text: String(res ?? ""), provider: "custom", model: "injected" };
+  }
+
+  return generateAssistantResult(userPrompt, options);
+};
+
+const normalizeUpgradeOption = (item, travelers, destination, fallbackCostPerPerson) => {
+  const title = String(item?.title || `${destination} Experience Upgrade`).trim();
+  const category = String(item?.category || "Experience Upgrade").trim();
+  const costPerPerson = sanitizePrice(
+    item?.costPerPersonNpr ?? item?.cost_per_person_npr,
+    100,
+    100000,
+    fallbackCostPerPerson,
+  );
+  const totalCost = Number.isFinite(Number(item?.total_cost_npr)) && Number(item.total_cost_npr) > 0
+    ? Math.round(Number(item.total_cost_npr))
+    : Math.round(costPerPerson * travelers);
+  const msg = String(
+    item?.recommendation_text ||
+      item?.message ||
+      `Add ${title} (${category}) for ~NPR ${totalCost.toLocaleString("en-US")} total for ${travelers} traveler${travelers > 1 ? "s" : ""}.`,
+  ).trim();
+  const description = String(
+    item?.description || `${category} upgrade option in ${destination}.`,
+  ).trim();
+
+  return {
+    ...item,
+    title,
+    category,
+    cost_per_person_npr: costPerPerson,
+    total_cost_npr: totalCost,
+    message: msg,
+    recommendation_text: msg,
+    description,
+  };
+};
+
+const normalizeSaverOption = (item, travelers, destination, fallbackSavings) => {
+  const title = String(item?.title || `Budget Alternative in ${destination}`).trim();
+  const category = String(item?.category || "Cost Saver").trim();
+  const savingsNpr = sanitizePrice(item?.savingsNpr ?? item?.savings_npr, 0, 100000, fallbackSavings);
+  const costPerPerson = sanitizePrice(item?.costPerPersonNpr ?? item?.cost_per_person_npr, 0, 100000, 500);
+  const totalCost = Number.isFinite(Number(item?.total_cost_npr)) && Number(item.total_cost_npr) >= 0
+    ? Math.round(Number(item.total_cost_npr))
+    : Math.round(costPerPerson * travelers);
+  const msg = String(
+    item?.recommendation_text ||
+      item?.message ||
+      `Save ~NPR ${savingsNpr.toLocaleString("en-US")} by choosing ${title} (${category}).`,
+  ).trim();
+  const description = String(
+    item?.description || `Budget-friendly ${category.toLowerCase()} option in ${destination}.`,
+  ).trim();
+
+  return {
+    ...item,
+    title,
+    category,
+    savings_npr: savingsNpr,
+    cost_per_person_npr: costPerPerson,
+    total_cost_npr: totalCost,
+    message: msg,
+    recommendation_text: msg,
+    description,
+  };
+};
+
+// Lowest daily allowances a budget-fit adjustment may reduce flexible components to.
+// Verified dataset hotel prices and official DoTM intercity fares are NEVER scaled or hallucinated.
+const BUDGET_FIT_FLOORS = {
+  hotelPerRoomPerNight: 800,
+  foodPerPersonPerDay: 600,
+  localTransportPerPersonPerDay: 100,
+  miscPerPersonPerDay: 0,
+  activityShareOfOriginal: 0.5,
+};
+
+/**
+ * Deterministic, source-backed pricing pass.
+ *
+ * Preserves real verified prices from:
+ *   - Yatra For Fun accommodation dataset (hotels_validated / hotel_rooms_validated)
+ *   - Official DoTM transportation dataset (transport.csv)
+ *   - SmartTrip activity / local_experiences / food datasets
+ *
+ * Never asks an LLM to invent or overwrite hotel, transport, food, or activity prices.
+ * The LLM is only optionally used to suggest extra non-priced attraction names when a day
+ * has fewer than 3 scheduled activities.
+ */
+const runPricingPass = async (
   tripDoc,
   payload = {},
-  { generateText = generateAssistantText } = {},
+  { generateText, generateResult } = {},
+  { priceScale = 1, cachedSparseActivities } = {},
 ) => {
-  if (!tripDoc || typeof tripDoc !== "object") return tripDoc;
+  const scaled = (value, floor) => {
+    if (!(priceScale < 1)) return value;
+    const lowest = Math.min(value, floor);
+    return Math.max(lowest, Math.round(value * priceScale));
+  };
 
-  const origin = String(payload.origin || tripDoc.preferences?.origin || "Kathmandu").trim();
-  const destination = String(tripDoc.destination || payload.destination || "Pokhara").trim();
-  const travelers = Math.max(1, Number(payload.travelers || tripDoc.preferences?.travelers || 1));
-  const fareType = String(payload.fare_type || tripDoc.preferences?.fare_type || "normal");
-  const interests = Array.isArray(payload.interests) ? payload.interests : [];
   const days = Array.isArray(tripDoc.days) ? tripDoc.days : [];
-
   const transport =
+    tripDoc.transportation ||
     tripDoc.aiResult?.transportation ||
     tripDoc.aiResult?.final_itinerary?.transportation ||
     {};
-  const needsTransportFare =
-    !Number.isFinite(Number(transport.total_fare_npr)) ||
-    Number(transport.total_fare_npr) <= 0 ||
-    transport.fare_available === false;
+  const accommodation =
+    tripDoc.accommodation ||
+    tripDoc.aiResult?.accommodation ||
+    tripDoc.aiResult?.final_itinerary?.accommodation ||
+    {};
 
-  const unpricedActivities = [];
+  const origin = String(payload.origin || tripDoc.preferences?.origin || transport.origin || "Kathmandu").trim();
+  const destination = String(tripDoc.destination || payload.destination || "Pokhara").trim();
+  const totalDays = Math.max(1, Number(tripDoc.totalDays || payload.number_of_days || days.length || 1));
+  const nights =
+    Number.isFinite(Number(accommodation.nights)) && Number(accommodation.nights) > 0
+      ? Math.round(Number(accommodation.nights))
+      : Math.max(1, totalDays - 1);
+  const travelers = Math.max(1, Number(payload.travelers || tripDoc.preferences?.travelers || 1));
+  const rooms =
+    Number.isFinite(Number(accommodation.rooms)) && Number(accommodation.rooms) > 0
+      ? Math.round(Number(accommodation.rooms))
+      : Number.isFinite(Number(payload.rooms)) && Number(payload.rooms) > 0
+        ? Math.round(Number(payload.rooms))
+        : Math.max(1, Math.ceil(travelers / 2));
+  const requestedBudget = Number(payload.budget || tripDoc.preferences?.budget || 0);
+  const fareType = String(payload.fare_type || tripDoc.preferences?.fare_type || transport.fare_type || "normal");
+  const travelType = String(payload.travel_type || tripDoc.travelType || tripDoc.preferences?.travel_type || "general");
+  const interests = Array.isArray(payload.interests)
+    ? payload.interests
+    : Array.isArray(tripDoc.preferences?.interests)
+      ? tripDoc.preferences.interests
+      : [];
+
   const sparseDays = [];
   const existingTitles = new Set();
   let baseCoords = {
@@ -251,17 +670,6 @@ export const enrichTripWithAiModels = async (
           longitude: act.coordinates.longitude,
         };
       }
-      if (
-        !Number.isFinite(Number(act.estimatedCost)) ||
-        Number(act.estimatedCost) <= 0 ||
-        act.attractionFeeStatus === "unknown"
-      ) {
-        unpricedActivities.push({
-          attractionId: String(act.attractionId || act.title),
-          title: act.title,
-          category: act.category || "Sightseeing",
-        });
-      }
     }
     if (acts.length < 3) {
       sparseDays.push({
@@ -272,186 +680,307 @@ export const enrichTripWithAiModels = async (
     }
   }
 
-  let llmEnrichment = null;
-  if (needsTransportFare || unpricedActivities.length > 0 || sparseDays.length > 0) {
-    try {
-      const prompt = JSON.stringify({
-        task: "Fill missing Nepal travel fares, attraction entry/activity costs in NPR, and extra destination activities for sparse itinerary days.",
-        origin,
-        destination,
-        fareType,
-        interests,
-        needsTransportFare,
-        unpricedActivities,
-        sparseDays,
-        outputSchema: {
-          transport: {
-            total_fare_npr: "positive number (per person one-way NPR fare in Nepal)",
-            total_distance_km: "positive number (approximate road km)",
-            transport_type: "string (e.g. tourist_bus, deluxe_bus, jeep, local_transit)",
-            route_summary: "string",
-          },
-          activityPrices: [
-            {
-              attractionId: "string",
-              title: "string",
-              estimatedCostNpr: "positive number in NPR per person (min 100)",
-              description: "engaging 1-2 sentence travel description",
-            },
-          ],
-          extraActivitiesByDay: [
-            {
-              day: "number",
-              activities: [
+  // Optional non-price LLM call ONLY when a day has < 3 activities.
+  let llmExtraActivities = cachedSparseActivities;
+  if (llmExtraActivities === undefined) {
+    llmExtraActivities = null;
+    if (sparseDays.length > 0) {
+      try {
+        const response = await invokeSparseActivityModel({
+          systemPrompt:
+            "You are a Nepal travel guide. Return ONLY valid JSON with real sightseeing stops in or near the destination to fill sparse itinerary days. Do not include prices.",
+          maxOutputTokens: Math.min(3500, Math.max(900, sparseDays.length * 350)),
+          userPrompt: JSON.stringify({
+            destination,
+            interests,
+            sparseDays,
+            outputSchema: {
+              extraActivitiesByDay: [
                 {
-                  title: "real attraction or activity name in or near destination",
-                  category: "string",
-                  description: "1-2 sentence description",
-                  estimatedCostNpr: "positive number in NPR per person (min 100)",
-                  startTime: "e.g. 2:00 PM",
-                  endTime: "e.g. 3:30 PM",
+                  day: "number",
+                  activities: [
+                    {
+                      title: "real attraction or activity name in or near destination",
+                      category: "string",
+                      description: "1-2 sentence description",
+                      startTime: "e.g. 2:00 PM",
+                      endTime: "e.g. 3:30 PM",
+                    },
+                  ],
                 },
               ],
             },
-          ],
-        },
-      });
-
-      const response = await generateText({
-        systemPrompt:
-          "You are a Nepal travel & pricing expert for Smart Trip AI. Return ONLY valid JSON matching outputSchema. Never leave any NPR fare or cost null, 0, or empty; always provide realistic Nepal NPR amounts.",
-        userPrompt: prompt,
-        temperature: 0.2,
-        maxOutputTokens: 1200,
-        json: true,
-      });
-
-      if (response?.text) {
-        llmEnrichment = parseJsonObject(response.text);
+          }),
+          generateResult,
+          generateText,
+        });
+        if (response?.text) {
+          const parsed = parseJsonObject(response.text);
+          if (Array.isArray(parsed?.extraActivitiesByDay)) {
+            llmExtraActivities = parsed.extraActivitiesByDay;
+          }
+        }
+      } catch {
+        llmExtraActivities = null;
       }
-    } catch {
-      llmEnrichment = null;
     }
   }
 
-  // 1. Enrich Transportation Fare if missing
-  if (needsTransportFare) {
-    const llmTransport = llmEnrichment?.transport || {};
-    const fallbackTransport = estimateFallbackTransportFare(origin, destination, fareType);
-    const farePerPerson =
-      Number.isFinite(Number(llmTransport.total_fare_npr)) && Number(llmTransport.total_fare_npr) > 0
-        ? Math.round(Number(llmTransport.total_fare_npr))
-        : fallbackTransport.fareNpr;
-    const distanceKm =
-      Number.isFinite(Number(llmTransport.total_distance_km)) && Number(llmTransport.total_distance_km) > 0
-        ? Number(Number(llmTransport.total_distance_km).toFixed(1))
-        : fallbackTransport.distanceKm;
-    const transportType =
-      typeof llmTransport.transport_type === "string" && llmTransport.transport_type.trim()
-        ? llmTransport.transport_type.trim()
-        : fallbackTransport.transportType;
-    const sourceType = llmEnrichment?.transport ? "ai_model_estimated_fare" : "dataset_based_estimate";
+  // 1. Accommodation Pricing — ALWAYS preserve verified Yatra For Fun / dataset room price.
+  const rawHotelPrice = parseNprNumber(
+    accommodation.price_per_night_npr ?? accommodation.actual_price_npr,
+  );
+  const hasVerifiedHotelPrice =
+    rawHotelPrice !== null && rawHotelPrice >= 300 && rawHotelPrice <= 100000;
+  const pricePerNight = hasVerifiedHotelPrice
+    ? Math.round(rawHotelPrice)
+    : scaled(
+        fallbackHotelPricePerNight(destination, travelType),
+        BUDGET_FIT_FLOORS.hotelPerRoomPerNight,
+      );
+  const accommodationPriceSource = hasVerifiedHotelPrice
+    ? String(accommodation.price_source || "Yatra For Fun").trim()
+    : "Nepal Market Fallback Estimate";
+  const nightlyCost = Math.round(pricePerNight * rooms);
+  const totalAccommodationCost = Math.round(nightlyCost * nights);
 
-    const enrichedTransport = {
-      ...transport,
-      origin,
-      destination,
-      locations: [origin, destination],
-      transport_type: transportType,
-      source_type: sourceType,
-      estimated: true,
-      fare_available: true,
-      fare_type: fareType,
-      total_legs: 1,
-      total_distance_km: distanceKm,
-      total_fare_npr: farePerPerson,
-      legs: [
-        {
+  const hasAccommodationObj =
+    Boolean(tripDoc.accommodation && typeof tripDoc.accommodation === "object") ||
+    Boolean(tripDoc.aiResult?.accommodation && typeof tripDoc.aiResult.accommodation === "object") ||
+    Boolean(tripDoc.aiResult?.final_itinerary?.accommodation && typeof tripDoc.aiResult.final_itinerary.accommodation === "object");
+
+  const rawHotelLat = Number(accommodation.latitude ?? accommodation.coordinates?.latitude);
+  const rawHotelLon = Number(
+    accommodation.longitude ?? accommodation.lon ?? accommodation.lng ?? accommodation.coordinates?.longitude,
+  );
+  const resolvedHotelLat = isValidNepalCoord(rawHotelLat, rawHotelLon)
+    ? rawHotelLat
+    : Number((baseCoords.latitude + 0.0014).toFixed(6));
+  const resolvedHotelLon = isValidNepalCoord(rawHotelLat, rawHotelLon)
+    ? rawHotelLon
+    : Number((baseCoords.longitude - 0.0014).toFixed(6));
+
+  if (hasAccommodationObj) {
+    const enrichedAccommodation = {
+      ...accommodation,
+      hotel_name: accommodation.hotel_name || accommodation.name || `${destination} Recommended Stay`,
+      city: accommodation.city || destination,
+      latitude: resolvedHotelLat,
+      longitude: resolvedHotelLon,
+      coordinates: {
+        latitude: resolvedHotelLat,
+        longitude: resolvedHotelLon,
+      },
+      rooms,
+      nights,
+      price_per_night_npr: pricePerNight,
+      nightly_cost_npr: nightlyCost,
+      total_cost_npr: totalAccommodationCost,
+      price_source: accommodationPriceSource,
+    };
+    tripDoc.accommodation = enrichedAccommodation;
+    if (tripDoc.aiResult) {
+      tripDoc.aiResult.accommodation = enrichedAccommodation;
+      if (tripDoc.aiResult.final_itinerary) {
+        tripDoc.aiResult.final_itinerary.accommodation = enrichedAccommodation;
+      }
+      if (tripDoc.aiResult.budget_optimization?.accommodation) {
+        tripDoc.aiResult.budget_optimization.accommodation = {
+          ...tripDoc.aiResult.budget_optimization.accommodation,
+          latitude: resolvedHotelLat,
+          longitude: resolvedHotelLon,
+          rooms,
+          nights,
+          price_per_night_npr: pricePerNight,
+          total_cost_npr: totalAccommodationCost,
+          price_source: accommodationPriceSource,
+        };
+      }
+      if (tripDoc.aiResult.budget_optimization?.itinerary?.budget_optimization?.accommodation) {
+        tripDoc.aiResult.budget_optimization.itinerary.budget_optimization.accommodation = {
+          ...tripDoc.aiResult.budget_optimization.itinerary.budget_optimization.accommodation,
+          latitude: resolvedHotelLat,
+          longitude: resolvedHotelLon,
+          rooms,
+          nights,
+          price_per_night_npr: pricePerNight,
+          total_cost_npr: totalAccommodationCost,
+          price_source: accommodationPriceSource,
+        };
+      }
+    }
+  }
+
+  // 2. Transportation Pricing — ALWAYS preserve verified DoTM / dataset fare & route details.
+  const isSamePlace = Boolean(normalizePlace(origin) && normalizePlace(origin) === normalizePlace(destination));
+  const fallbackTransport = estimateFallbackTransportFare(origin, destination, fareType, isSamePlace);
+  const rawTransportFare = parseNprNumber(transport.total_fare_npr ?? transport.fare_npr);
+  const hasVerifiedTransportFare =
+    transport.fare_available !== false &&
+    rawTransportFare !== null &&
+    rawTransportFare >= 20 &&
+    rawTransportFare <= 50000;
+
+  const oneWayFarePerPerson = hasVerifiedTransportFare
+    ? Math.round(rawTransportFare)
+    : fallbackTransport.fareNpr;
+
+  const localPerPersonPerDay = scaled(
+    fallbackLocalTransportPerDay(destination),
+    BUDGET_FIT_FLOORS.localTransportPerPersonPerDay,
+  );
+  const roundTripIntercity = isSamePlace ? 0 : Math.round(oneWayFarePerPerson * 2 * travelers);
+  const localTransitCost = Math.round(localPerPersonPerDay * travelers * totalDays);
+  const totalTransportCost = Math.round(
+    isSamePlace ? Math.max(localTransitCost, oneWayFarePerPerson * travelers) : roundTripIntercity + localTransitCost,
+  );
+
+  const rawDist = Number(transport.total_distance_km);
+  const distanceKm =
+    Number.isFinite(rawDist) && rawDist > 0
+      ? Number(rawDist.toFixed(1))
+      : fallbackTransport.distanceKm;
+
+  const transportType =
+    typeof transport.transport_type === "string" && transport.transport_type.trim()
+      ? transport.transport_type.trim()
+      : fallbackTransport.transportType;
+
+  const sourceType = hasVerifiedTransportFare
+    ? String(transport.source_type || "dotm_official_fare").trim()
+    : "nepal_market_fallback_fare";
+  const isTransportEstimated = hasVerifiedTransportFare
+    ? transport.estimated === true || sourceType !== "dotm_official_fare"
+    : true;
+  const transportPriceSource = transportSourceLabel(sourceType);
+
+  const existingLegs = Array.isArray(transport.legs) && transport.legs.length > 0 ? transport.legs : null;
+  const legs =
+    hasVerifiedTransportFare && existingLegs
+      ? existingLegs
+      : [
+          {
+            origin,
+            destination,
+            route: `${origin} to ${destination} (${transportType.replaceAll("_", " ")})`,
+            distance_km: distanceKm,
+            fare_npr: oneWayFarePerPerson,
+            fare_type: fareType,
+            estimated: isTransportEstimated,
+          },
+        ];
+
+  const locations =
+    Array.isArray(transport.locations) && transport.locations.length >= 2
+      ? transport.locations
+      : [origin, destination];
+
+  const enrichedTransport = {
+    ...transport,
+    origin,
+    destination,
+    locations,
+    transport_type: transportType,
+    source_type: sourceType,
+    price_source: transportPriceSource,
+    estimated: isTransportEstimated,
+    fare_available: true,
+    fare_type: fareType,
+    total_legs: legs.length,
+    total_distance_km: distanceKm,
+    total_fare_npr: oneWayFarePerPerson,
+    one_way_fare_per_person_npr: oneWayFarePerPerson,
+    round_trip_fare_per_person_npr: isSamePlace ? oneWayFarePerPerson : oneWayFarePerPerson * 2,
+    local_transport_per_person_per_day_npr: localPerPersonPerDay,
+    total_trip_transport_npr: totalTransportCost,
+    legs,
+  };
+
+  tripDoc.transportation = enrichedTransport;
+  if (tripDoc.aiResult) {
+    tripDoc.aiResult.transportation = enrichedTransport;
+    if (tripDoc.aiResult.final_itinerary) {
+      tripDoc.aiResult.final_itinerary.transportation = enrichedTransport;
+    }
+    const updateBoTransport = (targetBo) => {
+      if (!targetBo || typeof targetBo !== "object") return;
+      if (targetBo.transportation && typeof targetBo.transportation === "object") {
+        targetBo.transportation = {
+          ...targetBo.transportation,
+          transport_type: transportType,
+          source_type: sourceType,
+          price_source: transportPriceSource,
+          fare_type: fareType,
           origin,
           destination,
-          route: llmTransport.route_summary || `${origin} to ${destination} (${transportType.replaceAll("_", " ")})`,
           distance_km: distanceKm,
-          fare_npr: farePerPerson,
-          fare_type: fareType,
-          estimated: true,
-        },
-      ],
+          fare_per_person_npr: oneWayFarePerPerson,
+          travelers,
+          total_cost_npr: totalTransportCost,
+        };
+      }
     };
-
-    if (tripDoc.aiResult) {
-      tripDoc.aiResult.transportation = enrichedTransport;
-      if (tripDoc.aiResult.final_itinerary) {
-        tripDoc.aiResult.final_itinerary.transportation = enrichedTransport;
-      }
-      if (tripDoc.aiResult.sources) {
-        tripDoc.aiResult.sources.transportation = sourceType;
-      }
-    }
-    const totalTransportCost = farePerPerson * travelers;
-    if (tripDoc.budgetBreakdown) {
-      tripDoc.budgetBreakdown.transport = totalTransportCost;
-    }
-    if (tripDoc.budgetAllocation) {
-      tripDoc.budgetAllocation.transport = totalTransportCost;
-    }
+    updateBoTransport(tripDoc.aiResult.budget_optimization);
+    updateBoTransport(tripDoc.aiResult.budget_optimization?.itinerary?.budget_optimization);
   }
 
-  // 2. Enrich Sparse Days with Additional Destination Activities
+  // 3. Enrich Sparse Days (< 3 activities) & Ensure Unique Coordinates + Chronological Schedules
+  let globalEnrichedIndex = 0;
   if (sparseDays.length > 0) {
     const llmExtraByDay = new Map(
-      (Array.isArray(llmEnrichment?.extraActivitiesByDay) ? llmEnrichment.extraActivitiesByDay : []).map(
+      (Array.isArray(llmExtraActivities) ? llmExtraActivities : []).map(
         (entry) => [Number(entry.day), Array.isArray(entry.activities) ? entry.activities : []],
       ),
     );
     const fallbackPool = buildFallbackActivitiesForDestination(destination, existingTitles, baseCoords);
-    let fallbackCursor = 0;
 
     for (const day of days) {
       if (!Array.isArray(day.activities)) day.activities = [];
       const needed = Math.max(0, 3 - day.activities.length);
       if (needed === 0) continue;
 
+      const dayAnchorAct = day.activities.find(
+        (a) => isValidNepalCoord(Number(a?.coordinates?.latitude), Number(a?.coordinates?.longitude)),
+      );
+      const dayAnchor = dayAnchorAct
+        ? {
+            latitude: Number(dayAnchorAct.coordinates.latitude),
+            longitude: Number(dayAnchorAct.coordinates.longitude),
+          }
+        : baseCoords;
+
       const llmCandidates = llmExtraByDay.get(Number(day.day)) || [];
       for (let i = 0; i < needed; i += 1) {
+        globalEnrichedIndex += 1;
         const llmAct = llmCandidates[i];
-        const fbAct = fallbackPool[fallbackCursor % Math.max(1, fallbackPool.length)];
-        fallbackCursor += 1;
+        const fbAct = fallbackPool.find((item) => !existingTitles.has(item.title.toLowerCase())) || null;
 
-        const chosenTitle =
+        let chosenTitle =
           llmAct?.title && !existingTitles.has(String(llmAct.title).toLowerCase())
             ? String(llmAct.title).trim()
-            : fbAct?.title || `${destination} Cultural & Scenic Stop ${day.day}-${i + 1}`;
+            : fbAct?.title || `${destination} Scenic & Cultural Stop (Day ${day.day}, Stop ${i + 1})`;
+        if (existingTitles.has(chosenTitle.toLowerCase())) {
+          chosenTitle = `${chosenTitle} — Day ${day.day}`;
+        }
         existingTitles.add(chosenTitle.toLowerCase());
 
         const chosenCategory = String(llmAct?.category || fbAct?.category || "Local Experience").trim();
-        const chosenCost =
-          Number.isFinite(Number(llmAct?.estimatedCostNpr)) && Number(llmAct.estimatedCostNpr) > 0
-            ? Math.round(Number(llmAct.estimatedCostNpr))
-            : fbAct?.estimatedCost || estimateCategoryCostNpr(chosenTitle, chosenCategory);
-
-        const defaultSlots = [
-          { startTime: "9:00 AM", endTime: "10:30 AM" },
-          { startTime: "11:00 AM", endTime: "12:30 PM" },
-          { startTime: "2:00 PM", endTime: "3:30 PM" },
-          { startTime: "4:00 PM", endTime: "5:30 PM" },
-        ];
-        const slot = defaultSlots[day.activities.length] || { startTime: "4:00 PM", endTime: "5:30 PM" };
+        const chosenCost = estimateCategoryCostNpr(chosenTitle, chosenCategory);
+        const attractionId = `AI_ENRICHED_D${day.day}_${i + 1}`;
+        const uniqueCoords = offsetCoordinatesAround(dayAnchor, globalEnrichedIndex + Number(day.day || 1) * 3);
 
         day.activities.push({
-          startTime: llmAct?.startTime || slot.startTime,
-          endTime: llmAct?.endTime || slot.endTime,
+          startTime: llmAct?.startTime || "2:00 PM",
+          endTime: llmAct?.endTime || "3:30 PM",
           title: chosenTitle,
           description:
             llmAct?.description ||
             fbAct?.description ||
             `Explore ${chosenTitle}, a popular ${chosenCategory.toLowerCase()} highlight in ${destination}.`,
           location: `${chosenTitle}, ${destination}`,
-          attractionId: `AI_ENRICHED_D${day.day}_${i + 1}`,
+          attractionId,
           category: chosenCategory,
-          coordinates: fbAct?.coordinates || {
-            latitude: Number((baseCoords.latitude + (i + 1) * 0.003).toFixed(5)),
-            longitude: Number((baseCoords.longitude + (i + 1) * 0.003).toFixed(5)),
-          },
+          coordinates: uniqueCoords,
           recommendationScore: 0.78,
           visitDurationHours: 1.5,
           distanceFromPreviousKm: 1.8,
@@ -462,54 +991,63 @@ export const enrichTripWithAiModels = async (
           estimatedCost: chosenCost,
         });
       }
-
-      const rebuilt = rebuildDayScheduleFromActivities(day.activities);
-      day.activities = rebuilt.activities;
-      day.schedule = rebuilt.schedule;
     }
   }
 
-  // 3. Price any remaining unpriced activities across all days
-  const llmPriceById = new Map();
-  const llmPriceByTitle = new Map();
-  for (const item of Array.isArray(llmEnrichment?.activityPrices) ? llmEnrichment.activityPrices : []) {
-    const cost = Number(item?.estimatedCostNpr);
-    if (Number.isFinite(cost) && cost > 0) {
-      if (item.attractionId) llmPriceById.set(String(item.attractionId), item);
-      if (item.title) llmPriceByTitle.set(String(item.title).toLowerCase(), item);
+  // Ensure every activity on every day has valid coordinates and chronological daily schedule around 12:30 PM Lunch
+  for (let dIdx = 0; dIdx < days.length; dIdx += 1) {
+    const day = days[dIdx];
+    if (!Array.isArray(day.activities)) day.activities = [];
+    for (let aIdx = 0; aIdx < day.activities.length; aIdx += 1) {
+      const act = day.activities[aIdx];
+      const lat = Number(act?.coordinates?.latitude ?? act?.latitude);
+      const lon = Number(act?.coordinates?.longitude ?? act?.longitude);
+      if (!isValidNepalCoord(lat, lon)) {
+        act.coordinates = offsetCoordinatesAround(baseCoords, (dIdx + 1) * 7 + aIdx + 1);
+      } else {
+        act.coordinates = { latitude: lat, longitude: lon };
+      }
     }
+    const rebuilt = rebuildDayScheduleFromActivities(day.activities);
+    day.activities = rebuilt.activities;
+    day.schedule = rebuilt.schedule;
   }
+
+  // 4. Activity Costs — Preserve verified dataset costs; fill missing/corrupt with category defaults.
+  const resolvedCostByActId = new Map();
+  const resolvedCostByActTitle = new Map();
 
   for (const day of days) {
     for (const act of day.activities || []) {
-      const hasValidCost = Number.isFinite(Number(act.estimatedCost)) && Number(act.estimatedCost) > 0;
-      if (!hasValidCost || act.attractionFeeStatus === "unknown") {
-        const matchedLlm =
-          llmPriceById.get(String(act.attractionId)) ||
-          llmPriceByTitle.get(String(act.title || "").toLowerCase());
-        const resolvedCost =
-          matchedLlm && Number.isFinite(Number(matchedLlm.estimatedCostNpr)) && Number(matchedLlm.estimatedCostNpr) > 0
-            ? Math.round(Number(matchedLlm.estimatedCostNpr))
-            : estimateCategoryCostNpr(act.title, act.category);
-        act.estimatedCost = resolvedCost;
-        act.attractionFeeStatus = "priced";
-        if (matchedLlm?.description && (!act.description || act.description.includes("trained destination catalog"))) {
-          act.description = matchedLlm.description;
-        }
-      } else {
-        act.estimatedCost = Math.round(Number(act.estimatedCost));
-        act.attractionFeeStatus = "priced";
+      const existingCost = parseNprNumber(act.estimatedCost ?? act.estimated_cost_npr ?? act.entry_fee_npr);
+      const hasValidDatasetCost =
+        existingCost !== null &&
+        existingCost >= 0 &&
+        existingCost <= 25000 &&
+        act.attractionFeeStatus !== "unknown";
+      const resolvedCost = hasValidDatasetCost
+        ? Math.round(existingCost)
+        : estimateCategoryCostNpr(act.title, act.category);
+
+      act.estimatedCost = resolvedCost;
+      act.attractionFeeStatus = "priced";
+
+      if (act.attractionId !== undefined && act.attractionId !== null) {
+        resolvedCostByActId.set(String(act.attractionId).trim().toLowerCase(), resolvedCost);
+      }
+      if (act.title) {
+        resolvedCostByActTitle.set(normalizeKey(act.title), resolvedCost);
       }
     }
 
     if (Array.isArray(day.schedule)) {
       const actById = new Map((day.activities || []).map((a) => [String(a.attractionId), a]));
-      const actByTitle = new Map((day.activities || []).map((a) => [String(a.title || "").toLowerCase(), a]));
+      const actByTitle = new Map((day.activities || []).map((a) => [normalizeKey(a.title), a]));
       for (const event of day.schedule) {
         if (event.kind === "activity") {
           const linked =
             actById.get(String(event.attractionId)) ||
-            actByTitle.get(String(event.title || "").toLowerCase());
+            actByTitle.get(normalizeKey(event.title));
           if (linked) {
             event.estimatedCost = linked.estimatedCost;
             event.attractionFeeStatus = "priced";
@@ -519,56 +1057,361 @@ export const enrichTripWithAiModels = async (
     }
   }
 
-  // 4. Recalculate total attractions budget and summary
+  // Mirror activity prices onto aiResult.final_itinerary.days and recommendations
+  if (Array.isArray(tripDoc.aiResult?.final_itinerary?.days)) {
+    for (const aiDay of tripDoc.aiResult.final_itinerary.days) {
+      for (const item of aiDay?.items || []) {
+        const idKey = String(item.attraction_id ?? item.id ?? "").trim().toLowerCase();
+        const titleKey = normalizeKey(item.attraction_name || item.title || "");
+        const matchedCost =
+          resolvedCostByActId.get(idKey) ??
+          resolvedCostByActTitle.get(titleKey) ??
+          estimateCategoryCostNpr(item.attraction_name, item.category);
+        item.estimated_cost_npr = matchedCost;
+        item.entry_fee_npr = matchedCost;
+        item.price_source = item.price_source || "smarttrip_activity_cost_dataset";
+      }
+    }
+  }
+  if (Array.isArray(tripDoc.aiResult?.activities?.recommendations)) {
+    for (const rec of tripDoc.aiResult.activities.recommendations) {
+      const idKey = String(rec.attraction_id ?? rec.id ?? "").trim().toLowerCase();
+      const titleKey = normalizeKey(rec.attraction_name || rec.name || rec.title || "");
+      const matchedCost =
+        resolvedCostByActId.get(idKey) ??
+        resolvedCostByActTitle.get(titleKey) ??
+        estimateCategoryCostNpr(rec.attraction_name || rec.name, rec.category);
+      rec.estimated_cost_npr = matchedCost;
+      rec.entry_fee_npr = matchedCost;
+      rec.price_source = rec.price_source || "smarttrip_activity_cost_dataset";
+    }
+  }
+
   const totalAttractionsCostPerPerson = days.reduce(
     (sum, day) =>
       sum +
       (day.activities || []).reduce(
-        (daySum, act) => daySum + (Number.isFinite(Number(act.estimatedCost)) ? Number(act.estimatedCost) : 150),
+        (daySum, act) =>
+          daySum +
+          (Number.isFinite(Number(act.estimatedCost)) && Number(act.estimatedCost) >= 0
+            ? Number(act.estimatedCost)
+            : 0),
         0,
       ),
     0,
   );
-  const totalAttractionsBudget = Math.round(totalAttractionsCostPerPerson * travelers);
+  const totalAttractionsCost = Math.round(totalAttractionsCostPerPerson * travelers);
 
-  if (tripDoc.budgetBreakdown) {
-    tripDoc.budgetBreakdown.attractions = totalAttractionsBudget;
-    tripDoc.budgetBreakdown.attractions_cost_status = "complete";
-    tripDoc.budgetBreakdown.unpriced_attraction_ids = [];
-    const componentsTotal =
-      Number(tripDoc.budgetBreakdown.accommodation || 0) +
-      Number(tripDoc.budgetBreakdown.food || 0) +
-      Number(tripDoc.budgetBreakdown.transport || 0) +
-      Number(tripDoc.budgetBreakdown.attractions || 0) +
-      Number(tripDoc.budgetBreakdown.miscellaneous || 0);
-    tripDoc.budgetBreakdown.total = Math.round(componentsTotal);
-    tripDoc.estimatedBudget = tripDoc.budgetBreakdown.total;
-  }
+  // 5. Food & Local Dishes Pricing — Preserve verified food.csv dish prices.
+  const rawRestaurants =
+    Array.isArray(tripDoc.restaurants) && tripDoc.restaurants.length
+      ? tripDoc.restaurants
+      : Array.isArray(tripDoc.aiResult?.local_foods) && tripDoc.aiResult.local_foods.length
+        ? tripDoc.aiResult.local_foods
+        : Array.isArray(tripDoc.aiResult?.final_itinerary?.local_foods)
+          ? tripDoc.aiResult.final_itinerary.local_foods
+          : [];
 
-  if (tripDoc.budgetAllocation) {
-    if (!Number(tripDoc.budgetAllocation.attractions) || Number(tripDoc.budgetAllocation.attractions) <= 0) {
-      tripDoc.budgetAllocation.attractions = totalAttractionsBudget;
-      const allocTotal =
-        Number(tripDoc.budgetAllocation.accommodation || 0) +
-        Number(tripDoc.budgetAllocation.food || 0) +
-        Number(tripDoc.budgetAllocation.transport || 0) +
-        Number(tripDoc.budgetAllocation.attractions || 0) +
-        Number(tripDoc.budgetAllocation.miscellaneous || 0);
-      tripDoc.budgetAllocation.total = Math.round(allocTotal);
+  const updateDishList = (list) =>
+    list.map((food) => {
+      const existingDishCost = parseNprNumber(food.estimated_cost_npr ?? food.average_cost_npr);
+      const fbDish = fallbackDishCosts(food);
+      const hasValidDishCost =
+        existingDishCost !== null && existingDishCost >= 50 && existingDishCost <= 5000;
+      const mid = hasValidDishCost ? Math.round(existingDishCost) : fbDish.avg;
+      const low = hasValidDishCost ? Math.max(50, Math.round(mid * 0.75)) : fbDish.min;
+      const high = hasValidDishCost ? Math.round(mid * 1.25) : fbDish.max;
+      return {
+        ...food,
+        estimated_cost_npr: mid,
+        priceRange: `NPR ${low} - ${high}`,
+        price_source: hasValidDishCost ? "SmartTrip Food Dataset" : "Nepal Market Estimate",
+      };
+    });
+
+  if (rawRestaurants.length > 0) {
+    const pricedDishes = updateDishList(rawRestaurants);
+    tripDoc.restaurants = pricedDishes;
+    if (tripDoc.aiResult) {
+      tripDoc.aiResult.local_foods = pricedDishes;
+      if (tripDoc.aiResult.final_itinerary) {
+        tripDoc.aiResult.final_itinerary.local_foods = pricedDishes;
+      }
     }
   }
 
-  if (tripDoc.aiResult?.budget_optimization?.price_sources) {
-    tripDoc.aiResult.budget_optimization.price_sources.attraction_fee_status = "complete";
-    tripDoc.aiResult.budget_optimization.price_sources.unpriced_attraction_ids = [];
-    tripDoc.aiResult.budget_optimization.price_sources.attraction_fees =
-      llmEnrichment?.activityPrices?.length
-        ? "Dataset + AI model enriched attraction & activity fees (NPR)."
-        : "Dataset-matched & category-estimated attraction fees (NPR).";
+  const foodPerPersonPerDay = scaled(
+    fallbackFoodPerPersonPerDay(destination, travelType),
+    BUDGET_FIT_FLOORS.foodPerPersonPerDay,
+  );
+  const totalFoodCost = Math.round(foodPerPersonPerDay * travelers * totalDays);
+
+  // 6. Miscellaneous Costs (deterministic daily allowance)
+  const miscPerPersonPerDay = scaled(300, BUDGET_FIT_FLOORS.miscPerPersonPerDay);
+  const totalMiscCost = Math.round(miscPerPersonPerDay * travelers * totalDays);
+
+  // 7. Recompute Exact Totals Across All Budget Structures
+  const componentsTotal = Math.round(
+    totalAccommodationCost + totalFoodCost + totalTransportCost + totalAttractionsCost + totalMiscCost,
+  );
+
+  const budgetSnapshot = {
+    accommodation: totalAccommodationCost,
+    food: totalFoodCost,
+    transport: totalTransportCost,
+    attractions: totalAttractionsCost,
+    miscellaneous: totalMiscCost,
+    total: componentsTotal,
+  };
+
+  tripDoc.budgetBreakdown = {
+    ...(tripDoc.budgetBreakdown && typeof tripDoc.budgetBreakdown === "object" ? tripDoc.budgetBreakdown : {}),
+    ...budgetSnapshot,
+    attractions_cost_status: "complete",
+    unpriced_attraction_ids: [],
+  };
+  tripDoc.estimatedBudget = componentsTotal;
+  tripDoc.budgetAllocation = { ...budgetSnapshot };
+
+  const remainingVsRequested = requestedBudget > 0 ? Math.max(0, Math.round(requestedBudget - componentsTotal)) : 0;
+  const overRequested = requestedBudget > 0 ? Math.max(0, Math.round(componentsTotal - requestedBudget)) : 0;
+
+  if (tripDoc.aiResult?.budget_optimization) {
+    const syncBo = (bo) => {
+      if (!bo || typeof bo !== "object") return;
+      bo.baseline_budget = {
+        ...(bo.baseline_budget && typeof bo.baseline_budget === "object" ? bo.baseline_budget : {}),
+        ...budgetSnapshot,
+      };
+      bo.optimized_budget = { ...budgetSnapshot };
+      bo.remaining_budget = remainingVsRequested;
+      bo.remaining_budget_npr = remainingVsRequested;
+      if (bo.budget_flexibility && typeof bo.budget_flexibility === "object") {
+        bo.budget_flexibility.estimated_total_npr = componentsTotal;
+        bo.budget_flexibility.estimated_over_requested_npr = overRequested;
+      }
+    };
+    syncBo(tripDoc.aiResult.budget_optimization);
+    syncBo(tripDoc.aiResult.budget_optimization.itinerary?.budget_optimization);
+    if (tripDoc.aiResult.budget_optimization.itinerary?.budget_flexibility) {
+      tripDoc.aiResult.budget_optimization.itinerary.budget_flexibility.estimated_total_npr = componentsTotal;
+      tripDoc.aiResult.budget_optimization.itinerary.budget_flexibility.estimated_over_requested_npr = overRequested;
+    }
+  }
+  if (tripDoc.aiResult?.final_itinerary?.budget_flexibility) {
+    tripDoc.aiResult.final_itinerary.budget_flexibility.estimated_total_npr = componentsTotal;
+    tripDoc.aiResult.final_itinerary.budget_flexibility.estimated_over_requested_npr = overRequested;
+  }
+
+  // 8. Budget Intelligence & Recommendations — Preserve verified Python recommendations.
+  const withinBudget = requestedBudget > 0 ? componentsTotal <= requestedBudget : true;
+  const biStatus = withinBudget ? "within_budget" : "slightly_over_budget";
+  const biSummary =
+    requestedBudget > 0
+      ? withinBudget
+        ? `Your estimated trip cost (NPR ${componentsTotal.toLocaleString("en-US")}) is within your NPR ${Math.round(requestedBudget).toLocaleString("en-US")} budget with NPR ${remainingVsRequested.toLocaleString("en-US")} remaining.`
+        : `Your estimated trip cost (NPR ${componentsTotal.toLocaleString("en-US")}) is NPR ${overRequested.toLocaleString("en-US")} above your requested NPR ${Math.round(requestedBudget).toLocaleString("en-US")} budget; see cheaper alternatives below.`
+      : `Your estimated total trip cost is NPR ${componentsTotal.toLocaleString("en-US")} for ${totalDays} day(s) and ${travelers} traveler(s).`;
+
+  const existingBudgetRecs =
+    tripDoc.budgetRecommendations ||
+    tripDoc.aiResult?.budget_recommendations ||
+    tripDoc.aiResult?.final_itinerary?.budget_recommendations ||
+    {};
+
+  const rawUpgrades = Array.isArray(existingBudgetRecs.upgrade_options)
+    ? existingBudgetRecs.upgrade_options
+    : [];
+  const rawSavers = Array.isArray(existingBudgetRecs.cheaper_alternatives)
+    ? existingBudgetRecs.cheaper_alternatives
+    : [];
+
+  let upgradeOptions = rawUpgrades
+    .filter((u) => u && typeof u === "object")
+    .map((u) => normalizeUpgradeOption(u, travelers, destination, 1200));
+
+  let cheaperAlternatives = rawSavers
+    .filter((s) => s && typeof s === "object")
+    .map((s) => normalizeSaverOption(s, travelers, destination, Math.max(500, Math.round(componentsTotal * 0.12))));
+
+  if (!upgradeOptions.length) {
+    const stayUpgradeExtra = Math.max(1000, Math.round(pricePerNight * 0.35)) * rooms * nights;
+    upgradeOptions = [
+      normalizeUpgradeOption(
+        {
+          title: `Boutique Stay Upgrade in ${destination}`,
+          category: "Accommodation Upgrade",
+          costPerPersonNpr: Math.round(stayUpgradeExtra / travelers),
+          message: `Add ~NPR ${stayUpgradeExtra.toLocaleString("en-US")} total to upgrade your ${nights}-night stay in ${destination} to a higher-tier boutique hotel.`,
+          description: `Upgraded comfort and amenities on top of your NPR ${totalAccommodationCost.toLocaleString("en-US")} stay.`,
+        },
+        travelers,
+        destination,
+        Math.round(stayUpgradeExtra / travelers),
+      ),
+    ];
+  }
+
+  if (!cheaperAlternatives.length) {
+    const staySave = Math.max(500, Math.round(totalAccommodationCost * 0.25));
+    const foodSave = Math.max(300, Math.round(totalFoodCost * 0.2));
+    cheaperAlternatives = [
+      normalizeSaverOption(
+        {
+          title: `Standard Guesthouse or Homestay in ${destination}`,
+          category: "Budget Accommodation",
+          savingsNpr: staySave,
+          costPerPersonNpr: Math.max(500, Math.round((totalAccommodationCost - staySave) / travelers)),
+          message: `Save ~NPR ${staySave.toLocaleString("en-US")} by choosing a clean standard guesthouse or homestay.`,
+          description: `Reduces your accommodation spend from NPR ${totalAccommodationCost.toLocaleString("en-US")}.`,
+        },
+        travelers,
+        destination,
+        staySave,
+      ),
+      normalizeSaverOption(
+        {
+          title: `Local Tea-House & Street Dining in ${destination}`,
+          category: "Budget Dining",
+          savingsNpr: foodSave,
+          costPerPersonNpr: Math.max(300, Math.round((totalFoodCost - foodSave) / travelers)),
+          message: `Save ~NPR ${foodSave.toLocaleString("en-US")} by dining at authentic local eateries and tea-houses.`,
+          description: `Keeps daily meals closer to NPR ${Math.max(400, Math.round(foodPerPersonPerDay * 0.8)).toLocaleString("en-US")}/person/day.`,
+        },
+        travelers,
+        destination,
+        foodSave,
+      ),
+    ];
+  }
+
+  const enrichedBudgetRecommendations = {
+    status: biStatus,
+    within_budget: withinBudget,
+    summary: biSummary,
+    requested_budget_npr: requestedBudget > 0 ? Math.round(requestedBudget) : componentsTotal,
+    estimated_total_npr: componentsTotal,
+    allocated_total_npr: componentsTotal,
+    remaining_budget_npr: remainingVsRequested,
+    price_source: `${accommodationPriceSource} + ${transportPriceSource}`,
+    upgrade_options: upgradeOptions.slice(0, 4),
+    cheaper_alternatives: cheaperAlternatives.slice(0, 4),
+  };
+
+  tripDoc.budgetRecommendations = enrichedBudgetRecommendations;
+  if (tripDoc.aiResult) {
+    tripDoc.aiResult.budget_recommendations = enrichedBudgetRecommendations;
+    if (tripDoc.aiResult.budget_optimization) {
+      tripDoc.aiResult.budget_optimization.budget_recommendations = enrichedBudgetRecommendations;
+    }
+    if (tripDoc.aiResult.final_itinerary) {
+      tripDoc.aiResult.final_itinerary.budget_recommendations = enrichedBudgetRecommendations;
+    }
+  }
+
+  // 9. Price Source Attribution & Trip Summary
+  if (tripDoc.aiResult) {
+    const existingSources =
+      tripDoc.aiResult.sources && typeof tripDoc.aiResult.sources === "object"
+        ? tripDoc.aiResult.sources
+        : {};
+    tripDoc.aiResult.sources = {
+      ...existingSources,
+      activities: existingSources.activities || "smarttrip_recommendation_dataset",
+      local_foods: existingSources.local_foods || "smarttrip_food_dataset",
+      accommodation: accommodationPriceSource,
+      transportation: transportPriceSource,
+    };
+
+    if (tripDoc.aiResult.price_sources && typeof tripDoc.aiResult.price_sources === "object") {
+      tripDoc.aiResult.price_sources = {
+        ...tripDoc.aiResult.price_sources,
+        accommodation: accommodationPriceSource,
+        transport: transportPriceSource,
+        food_estimate: "SmartTrip Food Dataset",
+        attraction_fees: "SmartTrip Activity Cost Dataset",
+        miscellaneous_estimate: "Standard Daily Allowance",
+        attraction_fee_status: "complete",
+        unpriced_attraction_ids: [],
+      };
+    }
+
+    if (tripDoc.aiResult.budget_optimization) {
+      tripDoc.aiResult.budget_optimization.price_sources = {
+        ...(tripDoc.aiResult.budget_optimization.price_sources || {}),
+        accommodation: accommodationPriceSource,
+        transport: transportPriceSource,
+        food_estimate: "SmartTrip Food Dataset",
+        attraction_fees: "SmartTrip Activity Cost Dataset",
+        miscellaneous_estimate: "Standard Daily Allowance",
+        attraction_fee_status: "complete",
+        unpriced_attraction_ids: [],
+      };
+    }
   }
 
   const totalScheduled = days.reduce((sum, d) => sum + (d.activities?.length || 0), 0);
-  tripDoc.summary = `${tripDoc.totalDays || days.length} day itinerary with ${totalScheduled} scheduled attractions in ${destination}.`;
+  const budgetSummaryNote =
+    overRequested > 0
+      ? ` Estimated cost is NPR ${componentsTotal.toLocaleString("en-US")}, above the requested budget.`
+      : "";
+  tripDoc.summary = `${tripDoc.totalDays || days.length} day itinerary with ${totalScheduled} scheduled attractions in ${destination}.${budgetSummaryNote}`;
 
+  return {
+    tripDoc,
+    cachedSparseActivities: llmExtraActivities,
+    total: componentsTotal,
+    // Verified hotel room cost and official intercity fares are real fixed costs and are never scaled.
+    fixedTotal: Math.round((hasVerifiedHotelPrice ? totalAccommodationCost : 0) + roundTripIntercity + totalAttractionsCost),
+    requestedBudget,
+    totalDays,
+    travelers,
+  };
+};
+
+const replaceContents = (target, source) => {
+  for (const key of Object.keys(target)) {
+    if (!Object.hasOwn(source, key)) delete target[key];
+  }
+  Object.assign(target, source);
+};
+
+/**
+ * Reconcile trip pricing using verified dataset prices (Yatra For Fun hotels,
+ * official DoTM transport fares, SmartTrip activity/food datasets) and enforce
+ * the 125% budget cap by adjusting only flexible daily allowances.
+ */
+export const enrichTripWithAiModels = async (tripDoc, payload = {}, deps = {}) => {
+  if (!tripDoc || typeof tripDoc !== "object") return tripDoc;
+
+  const pristine = structuredClone(tripDoc);
+  let pass = await runPricingPass(tripDoc, payload, deps);
+  const cap = maxAllowedBudget(pass.requestedBudget);
+  if (!cap || pass.total <= cap) return tripDoc;
+
+  const target = pass.fixedTotal < pass.requestedBudget ? pass.requestedBudget : cap;
+  let priceScale = 1;
+  for (let attempt = 0; attempt < 6 && pass.total > cap; attempt += 1) {
+    const flexibleTotal = pass.total - pass.fixedTotal;
+    if (flexibleTotal <= 0 || pass.fixedTotal >= target) break;
+    const ratio = (target - pass.fixedTotal) / flexibleTotal;
+    if (!(ratio > 0) || ratio >= 1) break;
+    const nextScale = priceScale * ratio;
+    if (nextScale >= priceScale - 1e-6) break;
+    priceScale = nextScale;
+    const fresh = structuredClone(pristine);
+    pass = await runPricingPass(fresh, payload, deps, {
+      priceScale,
+      cachedSparseActivities: pass.cachedSparseActivities,
+    });
+    replaceContents(tripDoc, fresh);
+  }
+
+  if (pass.total > cap) {
+    throw budgetTooLowError(pass.requestedBudget, pass.totalDays, pass.travelers);
+  }
+  if (process.env.NODE_ENV !== "production") {
+    console.info(`[pricing] fitted trip to budget cap: total=${pass.total}, cap=${cap}, scale=${priceScale.toFixed(3)}`);
+  }
   return tripDoc;
 };

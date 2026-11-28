@@ -5,7 +5,7 @@ class ApiConstants {
   static final String baseUrl = _normalizeBaseUrl(
     const String.fromEnvironment(
       'API_BASE_URL',
-      defaultValue: 'http://192.168.1.50:5000/api',
+      defaultValue: 'http://192.168.1.24:5000/api',
     ).trim(),
   );
 

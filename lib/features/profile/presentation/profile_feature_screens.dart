@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../authentication/providers/auth_provider.dart';
+import '../../itinerary/models/trip_model.dart';
 import '../../itinerary/presentation/generate_trip_screen.dart';
 import '../../itinerary/providers/trip_provider.dart';
 
@@ -795,7 +796,7 @@ class BudgetExpensesScreen extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            trip['title']?.toString() ?? 'Trip',
+                            formatTripDisplayTitle(trip, fallback: 'Trip'),
                             style: const TextStyle(
                               fontWeight: FontWeight.w700,
                               color: Color(0xFF1A2B48),

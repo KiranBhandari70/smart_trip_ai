@@ -7,6 +7,7 @@ import 'footer.dart';
 pw.Page buildHotelPage(Map<String, dynamic> itinerary) {
   final aiResult = itinerary["aiResult"];
   final hotel =
+      itinerary["accommodation"] ??
       itinerary["hotel"] ??
       (aiResult is Map ? aiResult["accommodation"] : null);
 
@@ -53,7 +54,12 @@ pw.Widget _hotelCard(Map<String, dynamic> hotel) {
         pw.SizedBox(height: 15),
         _infoRow(
           "Rating",
-          (hotel["rating"] ?? hotel["rating_score"])?.toString() ?? "-",
+          (hotel["star_rating"] ??
+                      hotel["review_rating"] ??
+                      hotel["rating"] ??
+                      hotel["rating_score"])
+                  ?.toString() ??
+              "-",
         ),
         _infoRow(
           "Price",
@@ -61,7 +67,10 @@ pw.Widget _hotelCard(Map<String, dynamic> hotel) {
         ),
         _infoRow(
           "Address",
-          (hotel["address"] ?? hotel["location"] ?? "-").toString(),
+          ((hotel["address"]?.toString().trim().isNotEmpty == true)
+                  ? hotel["address"]
+                  : (hotel["city"] ?? hotel["location"] ?? "-"))
+              .toString(),
         ),
         if (hotel["distance_km"] != null)
           _infoRow("Distance", "${hotel["distance_km"]} km"),

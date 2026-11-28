@@ -1,4 +1,5 @@
 import math
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -9,7 +10,8 @@ from models.optimization.greedy_scheduler import GreedyScheduler
 from models.optimization.itinerary_ga import ItineraryGA
 from models.recommendation.recommendation_ranker import RecommendationRanker
 from services.accommodation_service import AccommodationService
-from services.destination_scope import validate_trained_destination
+from services.destination_scope import destination_coordinates, validate_trained_destination
+from services.district_boundaries import haversine_km, is_within_nepal_bounds
 from services.transportation_service import TransportationService
 
 
@@ -679,6 +681,132 @@ def _build_budget_recommendations(
     }
 
 
+def _collect_planned_attraction_points(days: list[dict]) -> list[tuple[float, float]]:
+    """Extract valid (latitude, longitude) coordinates for all scheduled daily attractions."""
+    points: list[tuple[float, float]] = []
+    for day in days or []:
+        if not isinstance(day, dict):
+            continue
+        for item in day.get("items") or []:
+            if not isinstance(item, dict):
+                continue
+            lat = _optional_float(item.get("latitude"))
+            lon = _optional_float(item.get("longitude"))
+            if lat is not None and lon is not None and is_within_nepal_bounds(lat, lon):
+                points.append((lat, lon))
+    return points
+
+
+def _select_best_accommodation(
+    accommodation_options: list[dict],
+    *,
+    attraction_points: list[tuple[float, float]],
+    dest_latitude: float,
+    dest_longitude: float,
+    user_budget: float,
+    round_trip_transport_total: float,
+    is_luxury: bool = False,
+) -> dict:
+    """
+    Pick the best real hotel balancing:
+      1. Proximity to planned daily attractions and destination center,
+      2. Mid-range value and budget share (never spending >42-50% of a small/normal
+         trip budget on a high-end hotel when closer/more affordable options exist),
+      3. Overall accommodation match quality.
+    """
+    if len(accommodation_options) == 1:
+        return accommodation_options[0]
+
+    max_hotel_share = 0.48 if is_luxury else 0.42
+    ideal_hotel_share = 0.38 if is_luxury else 0.30
+    mid_range_night_cap = 10000.0 if is_luxury else 5000.0
+
+    scored: list[tuple[dict, float, float, float]] = []
+    for opt in accommodation_options:
+        stay_total = float(opt.get("total_cost_npr") or opt.get("total_cost") or 0.0)
+        night_price = float(opt.get("price_per_night_npr") or 0.0)
+        star_rating = _optional_float(opt.get("star_rating")) or 0.0
+        hotel_lat = _optional_float(opt.get("latitude"))
+        hotel_lon = _optional_float(opt.get("longitude"))
+
+        has_hotel_coords = (
+            hotel_lat is not None
+            and hotel_lon is not None
+            and is_within_nepal_bounds(hotel_lat, hotel_lon)
+        )
+        dest_km = _optional_float(opt.get("distance_km"))
+        if has_hotel_coords:
+            computed_dest_km = haversine_km(hotel_lat, hotel_lon, dest_latitude, dest_longitude)
+            if computed_dest_km is not None:
+                dest_km = computed_dest_km
+        if dest_km is None:
+            dest_km = 12.0 if not has_hotel_coords else 5.0
+
+        if attraction_points and has_hotel_coords:
+            dists = [
+                haversine_km(hotel_lat, hotel_lon, alat, alon)
+                for alat, alon in attraction_points
+            ]
+            valid_dists = [d for d in dists if d is not None]
+            avg_attr_km = sum(valid_dists) / len(valid_dists) if valid_dists else dest_km
+        else:
+            avg_attr_km = dest_km
+
+        opt["avg_distance_to_attractions_km"] = round(avg_attr_km, 2)
+        combined_dist_km = 0.70 * avg_attr_km + 0.30 * dest_km
+        proximity_score = 1.0 / (1.0 + combined_dist_km / 3.0)
+        if not has_hotel_coords:
+            proximity_score *= 0.65
+
+        budget_share = stay_total / max(1.0, float(user_budget))
+        if budget_share <= ideal_hotel_share:
+            # Prefer solid mid-range value without penalizing slightly cheaper stays.
+            budget_score = 1.0 - max(0.0, (ideal_hotel_share - budget_share) * 0.25)
+        elif budget_share <= max_hotel_share:
+            span = max(0.01, max_hotel_share - ideal_hotel_share)
+            budget_score = 0.85 - 0.35 * ((budget_share - ideal_hotel_share) / span)
+        else:
+            budget_score = max(0.0, 0.35 - (budget_share - max_hotel_share) * 1.5)
+
+        # Discourage high-end/luxury hotels on non-luxury trips.
+        if not is_luxury:
+            if night_price > mid_range_night_cap:
+                budget_score *= 0.55
+            if star_rating >= 4.5 and budget_share > 0.30:
+                budget_score *= 0.75
+
+        quality_score = float(opt.get("final_score") or 0.5)
+        selection_score = (
+            0.45 * proximity_score
+            + 0.35 * budget_score
+            + 0.20 * quality_score
+        )
+        scored.append((opt, selection_score, stay_total, combined_dist_km))
+
+    # Tier 1: Strictly under max_hotel_share (<= 42% of budget) and leaves room after transport
+    tier1 = [
+        entry for entry in scored
+        if entry[2] <= float(user_budget) * max_hotel_share
+        and (entry[2] + round_trip_transport_total) <= float(user_budget) * 0.85
+    ]
+    if tier1:
+        tier1.sort(key=lambda entry: (-entry[1], entry[3], entry[2]))
+        return tier1[0][0]
+
+    # Tier 2: Strictly under 50% of total trip budget
+    tier2 = [
+        entry for entry in scored
+        if entry[2] < float(user_budget) * 0.50
+    ]
+    if tier2:
+        tier2.sort(key=lambda entry: (-entry[1], entry[2], entry[3]))
+        return tier2[0][0]
+
+    # Tier 3: Tight budget — choose the most affordable option, tie-broken by closeness to attractions
+    scored.sort(key=lambda entry: (entry[2], entry[3], -entry[1]))
+    return scored[0][0]
+
+
 class ItineraryService:
     """
     Main service responsible for constructing a Smart Trip itinerary.
@@ -725,9 +853,46 @@ class ItineraryService:
             raise ValueError("number_of_days must be greater than 0.")
 
         ranker = RecommendationRanker()
-        destination_scope = validate_trained_destination(ranker, destination)
+        destination_scope = validate_trained_destination(
+            ranker,
+            destination,
+            latitude=user_latitude,
+            longitude=user_longitude,
+        )
         district_id = str(destination_scope.get("district_id") or "").strip().lower()
-        district_catalog = ranker.add_destination_metadata(ranker.knn.attractions.copy())
+        resolved_coords = destination_coordinates(ranker, destination_scope)
+        if resolved_coords is not None:
+            if not is_within_nepal_bounds(user_latitude, user_longitude):
+                user_latitude, user_longitude = resolved_coords
+            else:
+                from services.district_boundaries import resolve_district_by_coordinates
+                coord_hit = resolve_district_by_coordinates(user_latitude, user_longitude)
+                coord_district_id = str((coord_hit or {}).get("district_id") or "").strip().lower()
+                coord_dist = haversine_km(
+                    user_latitude,
+                    user_longitude,
+                    resolved_coords[0],
+                    resolved_coords[1],
+                )
+                if (
+                    (district_id and coord_district_id and coord_district_id != district_id)
+                    or (coord_dist is not None and coord_dist > 15.0)
+                ):
+                    user_latitude, user_longitude = resolved_coords
+        req_dest_row = destination_scope.get("destination")
+        req_dest_id = ""
+        if req_dest_row is not None and hasattr(req_dest_row, "get"):
+            req_dest_id = str(req_dest_row.get("destination_id") or "").strip().lower()
+        is_core_dest = (
+            bool(re.fullmatch(r"dest0(?:0[1-9]|[1-6]\d|7[01])", req_dest_id))
+            and not bool(destination_scope.get("boundary_matched"))
+        )
+        base_attractions = (
+            ranker.knn.attractions.iloc[:365].copy()
+            if is_core_dest
+            else ranker.knn.attractions.copy()
+        )
+        district_catalog = ranker.add_destination_metadata(base_attractions)
         district_catalog = district_catalog[
             district_catalog["district_id"].astype(str).str.strip().str.lower() == district_id
         ]
@@ -793,7 +958,10 @@ class ItineraryService:
                 for schedule_index, (schedule_name, scheduler) in enumerate(scheduler_profiles):
                     scheduled_choice = None
                     selected_choice = None
-                    for size in range(len(ranked), 0, -1):
+                    current_best_count = 0 if best_schedule is None else sum(
+                        len(day.get("items") or []) for day in best_schedule.get("days", [])
+                    )
+                    for size in range(len(ranked), max(0, current_best_count), -1):
                         selected = ranked[:size]
                         try:
                             scheduled = scheduler.schedule(
@@ -982,6 +1150,8 @@ class ItineraryService:
         return {
             "destination": destination,
             "district_id": district_id,
+            "user_latitude": user_latitude,
+            "user_longitude": user_longitude,
             "interests": interests,
             "season": season,
             "number_of_days": number_of_days,
@@ -1060,41 +1230,11 @@ class ItineraryService:
             preferred_duration_hours=preferred_duration_hours,
             top_k=top_k,
         )
+        user_latitude = float(activity_result.get("user_latitude", user_latitude))
+        user_longitude = float(activity_result.get("user_longitude", user_longitude))
 
         # ---------------------------------------------------------
-        # 2. ACCOMMODATION
-        # ---------------------------------------------------------
-        accommodation_service = AccommodationService()
-
-        accommodation_result = accommodation_service.recommend(
-            destination=destination,
-            latitude=user_latitude,
-            longitude=user_longitude,
-            travelers=travelers,
-            nights=nights,
-            max_price_npr=hotel_max_price_per_night,
-            top_k=50,
-            max_distance_km=max_distance_km,
-        )
-
-        if not accommodation_result:
-            raise RuntimeError(
-                f"No accommodation found for {destination}."
-            )
-
-        if isinstance(accommodation_result, list):
-            if not accommodation_result:
-                raise RuntimeError(
-                    f"No accommodation found for {destination}."
-                )
-            selected_accommodation = accommodation_result[0]
-            accommodation_options = accommodation_result
-        else:
-            selected_accommodation = accommodation_result
-            accommodation_options = [accommodation_result]
-
-        # ---------------------------------------------------------
-        # 3. TRANSPORTATION
+        # 2. TRANSPORTATION (resolved first so hotel budget respects real fares)
         # ---------------------------------------------------------
         transportation_service = TransportationService(
             fare_type=fare_type
@@ -1115,18 +1255,92 @@ class ItineraryService:
                 f"{origin} -> {destination}."
             )
 
+        is_same_place = (
+            TransportationService._normalize_location(origin)
+            == TransportationService._normalize_location(destination)
+        )
+        one_way_fare = float(transportation_result.get("total_fare_npr") or 0.0)
+        transport_total = one_way_fare * travelers
+        round_trip_transport_total = 0.0 if is_same_place else one_way_fare * 2.0 * travelers
+
+        # ---------------------------------------------------------
+        # 3. ACCOMMODATION (near planned daily attractions + mid-range budget fit)
+        # ---------------------------------------------------------
+        planned_days = activity_result["optimized_itinerary"].get("days") or []
+        attraction_points = _collect_planned_attraction_points(planned_days)
+        if attraction_points:
+            search_latitude = sum(p[0] for p in attraction_points) / len(attraction_points)
+            search_longitude = sum(p[1] for p in attraction_points) / len(attraction_points)
+        else:
+            search_latitude, search_longitude = user_latitude, user_longitude
+
+        is_luxury = normalized_travel_type in {"luxury", "premium", "resort"}
+        spendable_after_transport = max(0.0, float(budget) - round_trip_transport_total)
+        max_hotel_total = min(
+            float(budget) * (0.48 if is_luxury else 0.40),
+            spendable_after_transport * 0.55 if spendable_after_transport > 0 else float(budget) * 0.40,
+        )
+        budget_nightly_cap = max(800.0, max_hotel_total / max(1, rooms * nights))
+        mid_range_ceiling = float(hotel_max_price_per_night) if is_luxury else min(float(hotel_max_price_per_night), 5000.0)
+        effective_max_price_per_night = min(mid_range_ceiling, budget_nightly_cap)
+
+        accommodation_service = AccommodationService()
+
+        accommodation_result = accommodation_service.recommend(
+            destination=destination,
+            latitude=search_latitude,
+            longitude=search_longitude,
+            travelers=travelers,
+            nights=nights,
+            max_price_npr=effective_max_price_per_night,
+            top_k=80,
+            max_distance_km=max_distance_km,
+        )
+
+        if not accommodation_result and effective_max_price_per_night < float(hotel_max_price_per_night):
+            accommodation_result = accommodation_service.recommend(
+                destination=destination,
+                latitude=search_latitude,
+                longitude=search_longitude,
+                travelers=travelers,
+                nights=nights,
+                max_price_npr=hotel_max_price_per_night,
+                top_k=80,
+                max_distance_km=max_distance_km,
+            )
+
+        if not accommodation_result:
+            raise RuntimeError(
+                f"No accommodation found for {destination}."
+            )
+
+        if isinstance(accommodation_result, list):
+            if not accommodation_result:
+                raise RuntimeError(
+                    f"No accommodation found for {destination}."
+                )
+            accommodation_options = accommodation_result
+        else:
+            accommodation_options = [accommodation_result]
+
+        selected_accommodation = _select_best_accommodation(
+            accommodation_options,
+            attraction_points=attraction_points,
+            dest_latitude=user_latitude,
+            dest_longitude=user_longitude,
+            user_budget=float(budget),
+            round_trip_transport_total=round_trip_transport_total,
+            is_luxury=is_luxury,
+        )
+        sel_lat = _optional_float(selected_accommodation.get("latitude"))
+        sel_lon = _optional_float(selected_accommodation.get("longitude"))
+        if sel_lat is None or sel_lon is None or not is_within_nepal_bounds(sel_lat, sel_lon):
+            selected_accommodation["latitude"] = round(float(search_latitude) + 0.0014, 6)
+            selected_accommodation["longitude"] = round(float(search_longitude) - 0.0014, 6)
+            selected_accommodation["coordinates_estimated"] = True
+
         budget_tolerance = min(5000.0, max(500.0, float(budget) * 0.15))
         soft_budget_limit = float(budget) + budget_tolerance
-        transport_total = float(transportation_result.get("total_fare_npr") or 0.0) * travelers
-        affordable_options = [
-            option for option in accommodation_options
-            if float(option.get("total_cost_npr") or option.get("total_cost") or 0.0) + transport_total <= soft_budget_limit
-        ]
-        if affordable_options:
-            selected_accommodation = min(
-                affordable_options,
-                key=lambda option: float(option.get("total_cost_npr") or option.get("total_cost") or 0.0),
-            )
         fixed_costs = (
             float(selected_accommodation.get("total_cost_npr") or selected_accommodation.get("total_cost") or 0.0)
             + transport_total

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import '../models/trip_model.dart';
 import '../presentation/edit_itinerary_screen.dart';
 import '../presentation/itinerary_screen.dart';
 import '../services/pdf_service.dart';
+import 'itinerary_map_card.dart';
 
 class ItineraryCard extends StatelessWidget {
   final Map<String, dynamic> data;
@@ -45,7 +47,10 @@ class ItineraryCard extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    data['title']?.toString() ?? "Your Trip Itinerary",
+                    formatTripDisplayTitle(
+                      data,
+                      fallback: "Your Trip Itinerary",
+                    ),
                     style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
@@ -115,6 +120,8 @@ class ItineraryCard extends StatelessWidget {
                 ),
               ],
             ),
+            const SizedBox(height: 14),
+            ItineraryMapCard(itinerary: data, compact: true),
           ],
         ),
       ),
@@ -178,9 +185,14 @@ class ItineraryCard extends StatelessWidget {
 
   Widget _buildTransportAndStay() {
     final aiResult = data['aiResult'];
-    if (aiResult is! Map) return const SizedBox.shrink();
-    final transport = aiResult['transportation'];
-    final hotel = aiResult['accommodation'];
+    final transport =
+        data['transportation'] ??
+        (aiResult is Map ? aiResult['transportation'] : null);
+    final hotel =
+        data['accommodation'] ??
+        data['hotel'] ??
+        (aiResult is Map ? aiResult['accommodation'] : null);
+    if (transport is! Map && hotel is! Map) return const SizedBox.shrink();
     String? fare;
     String? route;
     String? transportType;
@@ -202,12 +214,19 @@ class ItineraryCard extends StatelessWidget {
     }
     final hotelName = hotel is Map ? hotel['hotel_name']?.toString() : null;
     final roomName = hotel is Map ? hotel['room_name']?.toString() : null;
+    final hotelNightPrice = hotel is Map ? hotel['price_per_night_npr'] : null;
     if (fare == null &&
         route == null &&
         transportType == null &&
         hotelName == null) {
       return const SizedBox.shrink();
     }
+    final prettyType = transportType
+        ?.replaceAll('_', ' ')
+        .split(' ')
+        .where((p) => p.isNotEmpty)
+        .map((p) => p[0].toUpperCase() + p.substring(1))
+        .join(' ');
     return Padding(
       padding: const EdgeInsets.only(top: 10),
       child: Container(
@@ -219,14 +238,14 @@ class ItineraryCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (transportType != null || route != null || fare != null)
+            if (prettyType != null || route != null || fare != null)
               Text(
-                '🚍 ${transportType ?? 'Transport'}${route == null ? '' : ' · $route'}${fare == null ? '' : ' · $fare'}',
+                '🚍 ${prettyType ?? 'Transport'}${route == null ? '' : ' · $route'}${fare == null ? '' : ' · $fare'}',
                 style: const TextStyle(fontSize: 11),
               ),
             if (hotelName != null)
               Text(
-                '🏨 $hotelName${roomName == null || roomName.isEmpty ? '' : ' · $roomName'}',
+                '🏨 $hotelName${roomName == null || roomName.isEmpty ? '' : ' · $roomName'}${hotelNightPrice == null ? '' : ' · NPR $hotelNightPrice/night'}',
                 style: const TextStyle(fontSize: 11),
               ),
           ],
@@ -283,13 +302,22 @@ class ItineraryCard extends StatelessWidget {
   }
 
   Widget _buildDaySection(Map<String, dynamic> dayData) {
-    final activities =
-        (dayData['activities'] is List
-                ? dayData['activities'] as List
-                : const [])
-            .whereType<Map>()
-            .map((item) => Map<String, dynamic>.from(item))
-            .toList();
+    final activities = sortScheduleChronologically(
+      (dayData['activities'] is List
+              ? dayData['activities'] as List
+              : const [])
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList(),
+    );
+    final sortedSchedule = sortScheduleChronologically(
+      (dayData['schedule'] is List
+              ? dayData['schedule'] as List
+              : const [])
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList(),
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -301,10 +329,8 @@ class ItineraryCard extends StatelessWidget {
             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
           ),
         ),
-        if (dayData['schedule'] is List &&
-            (dayData['schedule'] as List).isNotEmpty)
-          ...(dayData['schedule'] as List).whereType<Map>().map((item) {
-            final event = Map<String, dynamic>.from(item);
+        if (sortedSchedule.isNotEmpty)
+          ...sortedSchedule.map((event) {
             return Padding(
               padding: const EdgeInsets.only(left: 8, bottom: 7),
               child: Row(
@@ -325,7 +351,7 @@ class ItineraryCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '${event['title'] ?? ''}${event['kind'] == 'activity' ? ' · ${event['matchesRequestedInterest'] == true ? 'Interest match' : 'Extra suggestion'}${event['estimatedCost'] != null ? ' · NPR ${event['estimatedCost']}' : ''}' : ''}',
+                          '${event['title'] ?? ''}${event['kind'] == 'activity' && event['estimatedCost'] != null ? ' · NPR ${event['estimatedCost']}' : ''}',
                           style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,

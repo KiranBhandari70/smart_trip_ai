@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { reasonNextStep, generateAiResponse } from "../services/reasoningEngine.js";
 import { applyAgentDefaults, isGenerationFailureQuestion } from "../services/conversationService.js";
 import { analyzeMessage } from "../services/messageAnalyzer.js";
+import { getCoordinates } from "../services/APIServices/geocodingService.js";
 import { buildGenerationFailureMessage } from "../controllers/chatController.js";
 import {
   buildFallbackItineraryMessage,
@@ -60,6 +61,31 @@ test("destination extraction chooses Ilam rather than the stated Kathmandu origi
   );
   assert.equal(analyzed.preferences.origin, "Kathmandu");
   assert.equal(analyzed.preferences.destination, "Ilam");
+});
+
+test("destination extraction recognizes Annapurna Base Camp and sub-district places inside trained districts", async () => {
+  const analyzed = await analyzeMessage(
+    "I want to plan a trip from Kathmandu to Annapurna Base Camp for 4 days with 2 people and 45k budget for hiking and nature",
+    {},
+    { generateText: async () => JSON.stringify({ preferences: { destination: "Kaski", origin: "Kathmandu" } }) },
+  );
+  assert.equal(analyzed.preferences.origin, "Kathmandu");
+  assert.equal(analyzed.preferences.destination, "Annapurna Base Camp");
+  assert.equal(analyzed.preferences.duration.value, 4);
+  assert.equal(analyzed.preferences.travelers, 2);
+  assert.equal(analyzed.preferences.budget.amount, 45000);
+});
+
+test("baldhunga in illam resolves to Bhaludhunga in Ilam and never falls back to Kathmandu", async () => {
+  const analyzed = await analyzeMessage(
+    "create itinerary for baldhunga which is in illam for 3 days with 2 people and 35k budget for nature",
+    {},
+    { generateText: async () => JSON.stringify({ preferences: { destination: "baldhunga" } }) },
+  );
+  assert.equal(analyzed.preferences.destination, "Bhaludhunga");
+  const coords = await getCoordinates("baldhunga");
+  assert.ok(coords);
+  assert.ok(coords.latitude < 27.2 && coords.longitude > 87.5, "Coordinates must be in Ilam, not Kathmandu");
 });
 
 test("explicit K budget, week duration, and friends count override incomplete LLM parsing", async () => {

@@ -3,6 +3,13 @@ import { getCoordinates } from "./APIServices/geocodingService.js";
 import { requestItinerary } from "./pythonAiClient.js";
 import { buildDailyActivityPlan } from "./dailyActivityPlanner.js";
 import { enrichTripWithAiModels } from "./itineraryEnrichmentService.js";
+import {
+  MAX_TRIP_DAYS,
+  budgetTooLowError,
+  isBudgetTooLow,
+  isTripTooLong,
+  tripTooLongError,
+} from "../utils/tripLimits.js";
 
 const ALLOWED_FARE_TYPES = new Set([
   "old",
@@ -42,9 +49,13 @@ export const validateTripRequest = (body = {}) => {
   if (typeof body.season !== "string" || !body.season.trim()) {
     fail("season is required.");
   }
-  const numberOfDays = asPositiveInt(body.number_of_days, 1, 30);
+  const requestedDays = Number(String(body.number_of_days ?? "").replaceAll(",", ""));
+  if (isTripTooLong(requestedDays)) {
+    throw tripTooLongError(requestedDays);
+  }
+  const numberOfDays = asPositiveInt(body.number_of_days, 1, MAX_TRIP_DAYS);
   if (numberOfDays === null) {
-    fail("number_of_days must be an integer from 1 to 30.");
+    fail(`number_of_days must be an integer from 1 to ${MAX_TRIP_DAYS}.`);
   }
   const travelers = asPositiveInt(body.travelers, 1, 20);
   if (travelers === null) {
@@ -53,6 +64,9 @@ export const validateTripRequest = (body = {}) => {
   const budget = asPositiveNumber(body.budget);
   if (budget === null) {
     fail("budget must be a positive number in NPR.");
+  }
+  if (isBudgetTooLow(budget, numberOfDays, travelers)) {
+    throw budgetTooLowError(budget, numberOfDays, travelers);
   }
   body.number_of_days = numberOfDays;
   body.travelers = travelers;
@@ -322,6 +336,10 @@ export const mapAiResultToTrip = (aiResult, payload, userId) => {
   if (travelType) tripDoc.travelType = travelType;
   if (localFoods.length) tripDoc.restaurants = localFoods;
   if (budgetRecommendations) tripDoc.budgetRecommendations = budgetRecommendations;
+  const hotelObj = aiResult.accommodation || itinerary.accommodation;
+  if (hotelObj && typeof hotelObj === "object") tripDoc.accommodation = hotelObj;
+  const transportObj = aiResult.transportation || itinerary.transportation;
+  if (transportObj && typeof transportObj === "object") tripDoc.transportation = transportObj;
   return tripDoc;
 };
 
@@ -358,18 +376,9 @@ export const createTripGenerationService = ({
     aiResult.daily_schedule = await schedulePlanner(aiResult, payload);
     const tripDocument = mapAiResultToTrip(aiResult, payload, userId);
     await enrichmentService(tripDocument, payload);
-    let nextIndex = 1;
-    if (typeof tripModel.countDocuments === "function") {
-      try {
-        const existingCount = await tripModel.countDocuments({ userId });
-        nextIndex = existingCount + 1;
-      } catch {
-        nextIndex = 1;
-      }
-    }
     tripDocument.title = tripDocument.destination
-      ? `Trip_Itinerary_${nextIndex} (${tripDocument.destination})`
-      : `Trip_Itinerary_${nextIndex}`;
+      ? `Trip to ${tripDocument.destination}`
+      : "Your Trip Itinerary";
     return tripModel.create(tripDocument);
   },
 });

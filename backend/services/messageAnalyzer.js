@@ -1,5 +1,5 @@
 import { generateAssistantText } from "./llmService.js";
-import { extractSupportedDestination, TRAINED_DISTRICTS } from "../data/trainedDistricts.js";
+import { extractSupportedDestination, TRAINED_DISTRICTS, TRAINED_DISTRICT_NAMES } from "../data/trainedDistricts.js";
 
 const plainObject = (value) => {
   if (value && typeof value.toObject === "function") return value.toObject();
@@ -67,12 +67,34 @@ const parseBudget = (message) => {
   return Number.isFinite(amount) ? amount * ((match[2] ?? match[4]) ? 1000 : 1) : null;
 };
 
+const WORD_NUMBERS = {
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7,
+  eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13,
+  fourteen: 14, fifteen: 15, twenty: 20, thirty: 30,
+};
+
+const parseCountToken = (token) => {
+  if (!token) return null;
+  const lower = String(token).trim().toLowerCase();
+  if (WORD_NUMBERS[lower]) return WORD_NUMBERS[lower];
+  const num = Number(lower);
+  return Number.isFinite(num) && num > 0 ? num : null;
+};
+
 const parseDuration = (message) => {
   const text = message.toLowerCase();
-  const week = text.match(/\b(?:(\d+)\s+weeks?|a\s+week|one\s+week|1\s+week)\b/i);
-  if (week) return { value: Number(week[1] ?? 1) * 7, unit: "days" };
-  const days = text.match(/\b(\d{1,2})\s+days?\b/i);
-  return days ? { value: Number(days[1]), unit: "days" } : null;
+  const month = text.match(/\b(?:(\d+|one|two|three)\s*-?\s*months?|a\s+month)\b/i);
+  if (month) return { value: (parseCountToken(month[1]) ?? 1) * 30, unit: "days" };
+  const week = text.match(/\b(?:(\d+|one|two|three|four)\s*-?\s*weeks?|a\s+week)\b/i);
+  if (week) return { value: (parseCountToken(week[1]) ?? 1) * 7, unit: "days" };
+  const days = text.match(
+    /\b(\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|twenty|thirty)\s*-?\s*days?\b/i,
+  );
+  if (days) {
+    const val = parseCountToken(days[1]);
+    if (val !== null) return { value: val, unit: "days" };
+  }
+  return null;
 };
 
 const isExplicitItineraryRequest = (text) =>
@@ -167,9 +189,9 @@ export const analyzeMessage = async (userInput, currentPreferences = {}, { gener
   const shouldGenerate = retryReady || explicitCompletePlan ||
     isTripGenerationRequest(userInput, fallback.preferences);
   if (fallback.isGeneralQuestion && !shouldGenerate) return fallback;
-  const prompt = `You extract trip-planning details for SmartTrip AI, whose trained destination data covers only: ${TRAINED_DISTRICTS.map(({ name }) => name).join(", ")} (Pokhara is in Kaski; Patan/Yala are in Lalitpur; Sauraha is in Chitwan; Jomsom and Lo Manthang are in Mustang).
+  const prompt = `You extract trip-planning details for SmartTrip AI, whose trained destination data covers these districts and all real-life destinations, treks, base camps, villages, lakes, hills, and landmarks within their boundaries: ${TRAINED_DISTRICTS.map(({ name }) => name).join(", ")} (for example: Pokhara, Annapurna Base Camp / ABC, Machhapuchhre Base Camp, Mardi Himal, Ghandruk, Chhomrong, Jhinu Danda, Dhampus, Australian Camp, Sikles, Kapuche Lake, Khumai Danda, Pumdikot, Sarangkot, Begnas Lake, Rupa Lake in Kaski; Patan/Yala, Godawari, Phulchoki, Lakuri Bhanjyang, Bungamati, Khokana, Simba Falls in Lalitpur; Sauraha, Bharatpur, Meghauli, Madi, Upardangadhi, Jalbire Waterfall in Chitwan; Jomsom, Marpha, Kagbeni, Muktinath, Dhumba Lake, Kalopani, Lupra, Chhoser, Lo Manthang in Mustang; Ilam Bazaar, Kanyam, Shree Antu, Sandakpur, Mai Pokhari, Pashupatinagar, Panitar in Ilam; Bhaktapur, Nagarkot, Changu Narayan, Thimi, Ranikot, Sanga, Doleshwor in Bhaktapur; Thamel, Boudhanath, Swayambhunath, Pashupatinath, Kirtipur, Chandragiri, Shivapuri, Sundarijal, Sankhu, Pharping, Chobhar, Dahachok in Kathmandu).
 
-When the user names a specific supported place such as Pokhara, Patan, Sauraha, Jomsom, or Lo Manthang, preserve that exact place as preferences.destination. Do not replace it with its containing district: the route and transport services need the user's place name. Use the district list only to constrain which trained recommendations may be returned.
+When the user names any specific place, trek, base camp, village, or town (such as Annapurna Base Camp, Mardi Himal, Ghandruk, Pokhara, Patan, Sauraha, Jomsom, or Lo Manthang), preserve that exact place as preferences.destination. Do not replace it with its containing district: the route and transport services need the user's place name.
 
 Merge the user's new details with existing memory. Never replace a known value with null. Do not invent missing values. Only return valid JSON with this shape:
 {"preferences":{"origin":string|null,"destination":string|null,"season":string|null,"budget":{"amount":number|null,"currency":"NPR"},"duration":{"value":number|null,"unit":"days"},"travelers":number|null,"travelType":string|null,"interests":string[]},"isGeneralQuestion":boolean,"questionTopic":string|null,"userIntent":"planning"|"questioning"|"greeting"|"updating"}
@@ -189,6 +211,7 @@ EXISTING MEMORY: ${JSON.stringify(plainObject(currentPreferences))}`;
     // Exact values parsed from the user's words win over an LLM normalization.
     // This prevents e.g. "50K" becoming NPR 50 or "a week" becoming a default.
     for (const [field, value] of Object.entries(fallback.explicitChanges ?? {})) {
+      if (field === "destination") continue;
       if (field === "budget" || field === "duration") {
         preferences[field] = { ...plainObject(preferences[field]), ...value };
       } else {
@@ -198,7 +221,21 @@ EXISTING MEMORY: ${JSON.stringify(plainObject(currentPreferences))}`;
     // Keep an explicitly named supported city/alias for route and transport lookup,
     // even when the LLM normalizes it to the containing trained district.
     const explicitDestination = extractSupportedDestination(userInput);
-    if (explicitDestination) preferences.destination = explicitDestination;
+    const llmDestination = typeof parsed?.preferences?.destination === "string"
+      ? parsed.preferences.destination.trim()
+      : "";
+    const isDistrictName = (name = "") =>
+      TRAINED_DISTRICT_NAMES.some((d) => d.toLowerCase() === String(name).trim().toLowerCase());
+    if (explicitDestination) {
+      if (llmDestination && !isDistrictName(llmDestination) && isDistrictName(explicitDestination)) {
+        // LLM extracted a specific unlisted village while regex only saw the containing district
+        preferences.destination = llmDestination.toLowerCase().includes(explicitDestination.toLowerCase())
+          ? llmDestination
+          : `${llmDestination}, ${explicitDestination}`;
+      } else {
+        preferences.destination = explicitDestination;
+      }
+    }
     const informationalQuestion = isInformationalTravelQuestion(userInput);
     return {
       preferences,

@@ -3,8 +3,10 @@ import 'package:provider/provider.dart';
 import '../../../shared/widgets/app_background.dart';
 import '../../authentication/providers/auth_provider.dart';
 import '../../chat/providers/chat_provider.dart';
+import '../models/trip_model.dart';
 import '../providers/trip_provider.dart';
 import '../services/pdf_service.dart';
+import '../widgets/itinerary_map_card.dart';
 import 'edit_itinerary_screen.dart';
 import 'generate_trip_screen.dart';
 
@@ -33,7 +35,19 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
 
     if (auth.token == null) return;
 
-    final payload = Map<String, dynamic>.from(_currentItinerary)
+    final aiRes = _currentItinerary['aiResult'];
+    final payload = Map<String, dynamic>.from(_currentItinerary);
+    if (payload['accommodation'] == null &&
+        aiRes is Map &&
+        aiRes['accommodation'] != null) {
+      payload['accommodation'] = aiRes['accommodation'];
+    }
+    if (payload['transportation'] == null &&
+        aiRes is Map &&
+        aiRes['transportation'] != null) {
+      payload['transportation'] = aiRes['transportation'];
+    }
+    payload
       ..remove('aiResult')
       ..remove('createdAt')
       ..remove('updatedAt')
@@ -97,7 +111,9 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(_currentItinerary['title'] ?? "Trip Itinerary"),
+        title: Text(
+          formatTripDisplayTitle(_currentItinerary, fallback: "Trip Itinerary"),
+        ),
         backgroundColor: Colors.transparent,
         elevation: 0,
         foregroundColor: Colors.indigo,
@@ -221,7 +237,28 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
                         "Budget",
                         _formatNpr(_currentItinerary['estimatedBudget']),
                       ),
-                      if (_currentItinerary['budgetAllocation'] is Map) ...[
+                      if (_currentItinerary['budgetBreakdown'] is Map &&
+                          (_currentItinerary['budgetBreakdown'] as Map)
+                              .isNotEmpty) ...[
+                        const Divider(height: 20),
+                        const Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            'Estimated Cost Breakdown',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.indigo,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        _buildDetailedBudget(
+                          _object(_currentItinerary['budgetBreakdown']),
+                        ),
+                      ] else if (_currentItinerary['budgetAllocation'] is Map &&
+                          (_currentItinerary['budgetAllocation'] as Map)
+                              .isNotEmpty) ...[
                         const Divider(height: 20),
                         const Align(
                           alignment: Alignment.centerLeft,
@@ -238,11 +275,6 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
                           Map<String, dynamic>.from(
                             _currentItinerary['budgetAllocation'] as Map,
                           ),
-                        ),
-                      ] else if (_currentItinerary['budgetBreakdown'] != null) ...[
-                        const Divider(height: 20),
-                        _buildDetailedBudget(
-                          _object(_currentItinerary['budgetBreakdown']),
                         ),
                       ],
                       if (_unpricedAttractionIds().isNotEmpty) ...[
@@ -288,6 +320,8 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
                 const SizedBox(height: 15),
                 for (var day in days)
                   if (day is Map) _buildDayCard(_object(day)),
+                const SizedBox(height: 16),
+                ItineraryMapCard(itinerary: _currentItinerary),
               ],
             ),
           ),
@@ -584,6 +618,7 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
   }
 
   dynamic _aiSection(String key) {
+    if (_currentItinerary[key] != null) return _currentItinerary[key];
     final result = _currentItinerary['aiResult'];
     if (result is Map) return result[key];
     return null;
@@ -593,19 +628,65 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
       ? value.map((key, item) => MapEntry(key.toString(), item))
       : <String, dynamic>{};
 
+  String _formatTransportType(dynamic raw) {
+    final text = raw?.toString().trim() ?? '';
+    if (text.isEmpty) return 'Bus';
+    switch (text.toLowerCase()) {
+      case 'bus':
+        return 'Public / Highway Bus';
+      case 'bus_and_mountain_jeep':
+        return 'Highway Bus & Mountain Jeep';
+      case 'local_transit':
+        return 'Local Transit';
+      case 'tourist_bus':
+        return 'Tourist Bus';
+      default:
+        return text
+            .replaceAll('_', ' ')
+            .split(' ')
+            .where((part) => part.isNotEmpty)
+            .map((part) => part[0].toUpperCase() + part.substring(1))
+            .join(' ');
+    }
+  }
+
   Widget _transportCard(dynamic value) {
     final transport = _object(value);
-    final fareNpr = transport['total_fare_npr'] ?? transport['fare_npr'];
+    final fareNpr =
+        transport['one_way_fare_per_person_npr'] ??
+        transport['total_fare_npr'] ??
+        transport['fare_npr'];
+    final roundTripNpr = transport['round_trip_fare_per_person_npr'];
     final apiFare = transport['fare_amount'];
     final fareCurrency = transport['fare_currency']?.toString();
+    final locations = transport['locations'] is List
+        ? (transport['locations'] as List)
+              .map((item) => item?.toString().trim() ?? '')
+              .where((item) => item.isNotEmpty)
+              .toList()
+        : <String>[];
+    final routeText = locations.length >= 2
+        ? locations.join(' → ')
+        : '${transport['origin'] ?? '?'} → ${transport['destination'] ?? '?'}';
+    final distKm = transport['total_distance_km'];
+    final priceSource = transport['price_source']?.toString().trim();
     final details = <String>[
       if (transport['transport_type'] != null)
-        'Type: ${transport['transport_type']}',
-      if (transport['origin'] != null || transport['destination'] != null)
-        'Route: ${transport['origin'] ?? '?'} → ${transport['destination'] ?? '?'}',
+        'Type: ${_formatTransportType(transport['transport_type'])}',
+      if (transport['origin'] != null ||
+          transport['destination'] != null ||
+          locations.length >= 2)
+        'Route: $routeText${distKm != null ? ' ($distKm km)' : ''}',
       if (transport['fare_type'] != null && transport['fare_type'] != 'transit')
-        'Fare class: ${transport['fare_type']}',
-      if (fareNpr != null) 'Fare per traveler: NPR $fareNpr',
+        'Fare class: ${transport['fare_type'].toString().replaceAll('_', ' ')}',
+      if (fareNpr != null)
+        'One-way fare: ${_formatNpr(fareNpr is num ? fareNpr : num.tryParse(fareNpr.toString()))} / traveler',
+      if (roundTripNpr != null &&
+          fareNpr != null &&
+          roundTripNpr.toString() != fareNpr.toString())
+        'Round-trip fare: ${_formatNpr(roundTripNpr is num ? roundTripNpr : num.tryParse(roundTripNpr.toString()))} / traveler',
+      if (priceSource != null && priceSource.isNotEmpty)
+        'Source: $priceSource',
       if (fareNpr == null && apiFare != null)
         'Live transit fare: $apiFare ${fareCurrency ?? ''} per traveler (not converted to NPR)',
       if (fareNpr == null && apiFare == null)
@@ -637,18 +718,38 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
     final room = [hotel['room_name'], hotel['bed_type'], hotel['view']]
         .where((part) => part != null && part.toString().trim().isNotEmpty)
         .join(' • ');
+    final starRating = hotel['star_rating'];
+    final reviewRating = hotel['review_rating'];
+    final ratingParts = <String>[
+      if (starRating is num && starRating > 0)
+        '${starRating.toStringAsFixed(starRating % 1 == 0 ? 0 : 1)}★',
+      if (reviewRating is num && reviewRating > 0)
+        'Review ${reviewRating.toStringAsFixed(1)}',
+    ];
+    final pricePerNight = hotel['price_per_night_npr'];
+    final stayTotal = hotel['total_cost_npr'];
+    final address = hotel['address']?.toString().trim();
+    final city = hotel['city']?.toString().trim();
+    final locationLine = (address != null && address.isNotEmpty)
+        ? address
+        : (city != null && city.isNotEmpty ? city : null);
+    final priceSource = hotel['price_source']?.toString().trim();
     final details = <String>[
+      if (ratingParts.isNotEmpty) 'Rating: ${ratingParts.join(' · ')}',
       if (room.isNotEmpty) 'Room: $room',
       if (hotel['capacity_per_room'] != null)
         'Sleeps ${hotel['capacity_per_room']} per room',
       if (hotel['rooms'] != null && hotel['nights'] != null)
         '${hotel['rooms']} room(s) · ${hotel['nights']} night(s)',
-      if (hotel['price_per_night_npr'] != null)
-        'NPR ${hotel['price_per_night_npr']} per room/night',
-      if (hotel['total_cost_npr'] != null)
-        'Stay total: NPR ${hotel['total_cost_npr']}',
-      if (hotel['address'] != null && hotel['address'].toString().isNotEmpty)
-        hotel['address'].toString(),
+      if (pricePerNight != null)
+        '${_formatNpr(pricePerNight is num ? pricePerNight : num.tryParse(pricePerNight.toString()))} per room/night',
+      if (stayTotal != null)
+        'Stay total: ${_formatNpr(stayTotal is num ? stayTotal : num.tryParse(stayTotal.toString()))}',
+      if (locationLine != null) 'Address: $locationLine',
+      if (hotel['avg_distance_to_attractions_km'] is num)
+        'Distance: ~${(hotel['avg_distance_to_attractions_km'] as num).toStringAsFixed(1)} km avg to planned stops',
+      if (priceSource != null && priceSource.isNotEmpty)
+        'Source: $priceSource',
     ];
     final images = hotel['image_urls'] is List
         ? (hotel['image_urls'] as List)
@@ -751,8 +852,8 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
         _budgetDetailRow("🍝 Food & Dining", breakdown['food']),
         _budgetDetailRow(
           _transportFareUnavailable
-              ? "🚕 Local Transport (not priced)"
-              : "🚕 Local Transport",
+              ? "🚍 Transportation (not priced)"
+              : "🚍 Transportation",
           _transportFareUnavailable ? "Not priced" : breakdown['transport'],
         ),
         _budgetDetailRow("🎟️ Attraction fees", shownAttractionFees),
@@ -827,15 +928,22 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
   }
 
   Widget _buildDayCard(Map<String, dynamic> dayData) {
-    final activities = (dayData['activities'] is List
-        ? dayData['activities'] as List
-        : const [])
-        .whereType<Map>()
-        .map(_object)
-        .toList();
-    final schedule = dayData['schedule'] is List
-        ? dayData['schedule'] as List<dynamic>
-        : <dynamic>[];
+    final activities = sortScheduleChronologically(
+      (dayData['activities'] is List
+              ? dayData['activities'] as List
+              : const [])
+          .whereType<Map>()
+          .map(_object)
+          .toList(),
+    );
+    final schedule = sortScheduleChronologically(
+      (dayData['schedule'] is List
+              ? dayData['schedule'] as List<dynamic>
+              : const <dynamic>[])
+          .whereType<Map>()
+          .map(_object)
+          .toList(),
+    );
 
     return Container(
       margin: const EdgeInsets.only(bottom: 20),
@@ -858,8 +966,8 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
           ),
           const SizedBox(height: 15),
           if (schedule.isNotEmpty)
-            for (final item in schedule.whereType<Map>())
-              _buildScheduleItem(_object(item), activities)
+            for (final item in schedule)
+              _buildScheduleItem(item, activities)
           else
             for (var act in activities) _buildActivityItem(act),
         ],
@@ -944,12 +1052,12 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
                         ),
                       ),
                     ),
-                    if (isActivity)
-                      Text(
-                        matched ? 'INTEREST MATCH' : 'EXTRA SUGGESTION',
+                    if (isActivity && matched)
+                      const Text(
+                        'INTEREST MATCH',
                         style: TextStyle(
                           fontSize: 8,
-                          color: matched ? Colors.teal : Colors.deepOrange,
+                          color: Colors.teal,
                           fontWeight: FontWeight.bold,
                         ),
                       ),

@@ -252,6 +252,7 @@ class AccommodationService:
         recommendation,
         travelers,
         nights,
+        enforce_inventory=True,
     ):
         """
         Convert one AccommodationKNN result into the
@@ -328,7 +329,8 @@ class AccommodationService:
         # ----------------------------------------------------
 
         if (
-            available_rooms > 0
+            enforce_inventory
+            and available_rooms > 0
             and required_rooms > available_rooms
         ):
             return None
@@ -346,6 +348,17 @@ class AccommodationService:
         # ----------------------------------------------------
         # Final service object
         # ----------------------------------------------------
+
+        hotel_lat = self._safe_float(
+            recommendation.get("latitude"),
+            default=None,
+        )
+        hotel_lon = self._safe_float(
+            recommendation.get("longitude"),
+            default=None,
+        )
+        if hotel_lat == 0 and hotel_lon == 0:
+            hotel_lat, hotel_lon = None, None
 
         result = {
             "hotel_id": self._clean_text(
@@ -373,6 +386,16 @@ class AccommodationService:
                     "city"
                 )
             ),
+
+            "address": self._clean_text(
+                recommendation.get(
+                    "address"
+                )
+            ),
+
+            "latitude": hotel_lat,
+
+            "longitude": hotel_lon,
 
             "room_id": self._clean_text(
                 recommendation.get(
@@ -472,6 +495,13 @@ class AccommodationService:
                     "review_rating"
                 ),
                 default=None,
+            ),
+
+            "review_count": self._safe_int(
+                recommendation.get(
+                    "review_count"
+                ),
+                default=0,
             ),
 
             "final_score": self._safe_float(
@@ -663,11 +693,23 @@ class AccommodationService:
                     recommendation=recommendation,
                     travelers=travelers,
                     nights=nights,
+                    enforce_inventory=True,
                 )
             )
 
             if result is not None:
                 results.append(result)
+
+        if not results:
+            for recommendation in recommendations:
+                result = self.build_accommodation_result(
+                    recommendation=recommendation,
+                    travelers=travelers,
+                    nights=nights,
+                    enforce_inventory=False,
+                )
+                if result is not None:
+                    results.append(result)
 
         # ----------------------------------------------------
         # Re-rank after room requirement calculation

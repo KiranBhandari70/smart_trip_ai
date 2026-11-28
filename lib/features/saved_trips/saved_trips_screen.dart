@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../authentication/providers/auth_provider.dart';
+import '../itinerary/models/trip_model.dart';
 import '../itinerary/providers/trip_provider.dart';
 import '../itinerary/widgets/itinerary_card.dart';
 
@@ -40,7 +41,7 @@ class _SavedTripsScreenState extends State<SavedTripsScreen> {
       builder: (context) => AlertDialog(
         title: const Text('Delete Saved Trip'),
         content: Text(
-          'Remove "${trip['title'] ?? 'this itinerary'}" from your saved trips?',
+          'Remove "${formatTripDisplayTitle(trip, fallback: 'this itinerary')}" from your saved trips?',
         ),
         actions: [
           TextButton(

@@ -66,6 +66,8 @@ const tripSchema = new mongoose.Schema({
   restaurants: [mongoose.Schema.Types.Mixed],
   totalDays: Number,
   preferences: mongoose.Schema.Types.Mixed,
+  accommodation: mongoose.Schema.Types.Mixed,
+  transportation: mongoose.Schema.Types.Mixed,
   days: [daySchema],
   aiResult: mongoose.Schema.Types.Mixed,
   status: {

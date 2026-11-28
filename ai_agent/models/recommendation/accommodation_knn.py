@@ -302,6 +302,15 @@ class AccommodationKNN:
                 .astype(str)
             )
 
+        # Exclude non-accommodation vehicle/car-rental listings scraped into the hotel directory.
+        non_hotel_mask = self.hotels["hotel_name"].str.lower().str.contains(
+            r"\b(?:micro\s*van|car\s*rental|sedan\s*cab|four\s*wheel\s*jeep|seater\s*(?:van|bus|jeep|coaster|hiace)|vehicle\s*rental)\b",
+            regex=True,
+            na=False,
+        )
+        if non_hotel_mask.any():
+            self.hotels = self.hotels.loc[~non_hotel_mask].reset_index(drop=True)
+
         for column in [
             "room_name",
             "bed_type",
@@ -348,7 +357,9 @@ class AccommodationKNN:
         # ----------------------------------------------------
 
         self.rooms["price_valid"] = (
-            (self.rooms["price_npr"] > 0)
+            (self.rooms["price_npr"] >= 300)
+            &
+            (self.rooms["price_npr"] <= 100000)
             &
             self.rooms["price_npr"].notna()
             &
@@ -711,8 +722,10 @@ class AccommodationKNN:
                 f"city_{destination_normalized}"
             )
 
+            matched_city_col = False
             if city_column in query.index:
                 query[city_column] = 1.0
+                matched_city_col = True
 
             else:
                 # Partial city matching
@@ -735,6 +748,26 @@ class AccommodationKNN:
                         in destination_normalized
                     ):
                         query[column] = 1.0
+                        matched_city_col = True
+
+            if not matched_city_col:
+                try:
+                    from services.district_boundaries import (
+                        TRAINED_DISTRICT_META,
+                        district_id_for_destination_or_coords,
+                    )
+                    d_id = district_id_for_destination_or_coords(
+                        destination,
+                        latitude,
+                        longitude,
+                    )
+                    if d_id and d_id in TRAINED_DISTRICT_META:
+                        for h_city in TRAINED_DISTRICT_META[d_id]["hotel_cities"]:
+                            col = f"city_{normalize_text(h_city)}"
+                            if col in query.index:
+                                query[col] = 1.0
+                except Exception:
+                    pass
 
         return query
 
@@ -745,7 +778,8 @@ class AccommodationKNN:
     def _destination_match(
         self,
         hotel,
-        destination
+        destination,
+        target_district_id=None,
     ):
 
         if not destination:
@@ -779,6 +813,15 @@ class AccommodationKNN:
         if requested in name:
             return 0.85
 
+        if target_district_id:
+            try:
+                from services.district_boundaries import TRAINED_DISTRICT_META
+                meta = TRAINED_DISTRICT_META.get(target_district_id)
+                if meta and city in [normalize_text(c) for c in meta.get("hotel_cities", [])]:
+                    return 0.80
+            except Exception:
+                pass
+
         return 0.0
 
     # ========================================================
@@ -790,7 +833,8 @@ class AccommodationKNN:
         hotel,
         latitude,
         longitude,
-        max_distance_km
+        max_distance_km,
+        same_district=False,
     ):
 
         if (
@@ -809,14 +853,20 @@ class AccommodationKNN:
         if pd.isna(distance):
             return 0.0, np.nan
 
-        if distance > max_distance_km:
+        effective_max = (
+            max(float(max_distance_km), 90.0)
+            if same_district and distance > max_distance_km
+            else max_distance_km
+        )
+
+        if distance > effective_max:
             return 0.0, distance
 
         score = max(
             0.0,
             1.0 - (
                 distance
-                / max_distance_km
+                / effective_max
             )
         )
 
@@ -1018,6 +1068,17 @@ class AccommodationKNN:
             )
         )
 
+        target_district_id = None
+        try:
+            from services.district_boundaries import district_id_for_destination_or_coords
+            target_district_id = district_id_for_destination_or_coords(
+                destination,
+                latitude,
+                longitude,
+            )
+        except Exception:
+            target_district_id = None
+
         results = []
 
         # ----------------------------------------------------
@@ -1053,7 +1114,8 @@ class AccommodationKNN:
             destination_score = (
                 self._destination_match(
                     hotel,
-                    destination
+                    destination,
+                    target_district_id=target_district_id,
                 )
             )
 
@@ -1062,7 +1124,8 @@ class AccommodationKNN:
                     hotel,
                     latitude,
                     longitude,
-                    max_distance_km
+                    max_distance_km,
+                    same_district=(destination_score >= 0.80),
                 )
             )
 

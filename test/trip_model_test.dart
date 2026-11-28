@@ -72,4 +72,19 @@ void main() {
       );
     },
   );
+
+  test('formatTripDisplayTitle strips Trip_Itinerary_N prefix in UI while keeping custom titles', () {
+    expect(
+      formatTripDisplayTitle({'title': 'Trip_Itinerary_7 (Pokhara)', 'destination': 'Pokhara'}),
+      'Trip to Pokhara',
+    );
+    expect(
+      formatTripDisplayTitle({'title': 'Trip_Itinerary_7', 'destination': 'Mustang'}),
+      'Trip to Mustang',
+    );
+    expect(
+      formatTripDisplayTitle({'title': 'My Family Adventure', 'destination': 'Pokhara'}),
+      'My Family Adventure',
+    );
+  });
 }

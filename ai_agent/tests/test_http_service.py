@@ -3,12 +3,13 @@
 import unittest
 from http.server import ThreadingHTTPServer
 from threading import Thread
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 import json
+import os
 import pandas as pd
 from unittest.mock import patch
 
-from http_service import ItineraryHandler, dispatch, generate_itinerary, get_catalog, validate_payload
+from http_service import ItineraryHandler, dispatch, generate_itinerary, get_catalog, resolve_bind_address, validate_payload
 from services.destination_scope import UnsupportedDestinationError
 
 
@@ -81,11 +82,23 @@ class HttpServiceTests(unittest.TestCase):
             self.assertTrue(catalog[collection], collection)
             self.assertTrue(all(item.get(id_field) is not None for item in catalog[collection]), collection)
 
-    # Checks that the /health route returns HTTP 200 and status "ok" when dependencies are installed.
+    # Checks that the /health and root / routes return HTTP 200 and status "ok" when dependencies are installed.
     def test_health(self):
         status, response = dispatch("GET", "/health")
         self.assertEqual(status, 200)
         self.assertEqual(response["status"], "ok")
+        root_status, root_response = dispatch("GET", "/")
+        self.assertEqual(root_status, 200)
+        self.assertEqual(root_response["status"], "ok")
+
+    # Checks that resolve_bind_address binds to 0.0.0.0 and honors Render's PORT as well as AI_AGENT_* overrides.
+    def test_resolve_bind_address_supports_render_port_and_explicit_overrides(self):
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(resolve_bind_address(), ("0.0.0.0", 8001))
+        with patch.dict(os.environ, {"PORT": "10000"}, clear=True):
+            self.assertEqual(resolve_bind_address(), ("0.0.0.0", 10000))
+        with patch.dict(os.environ, {"PORT": "10000", "AI_AGENT_HOST": "127.0.0.1", "AI_AGENT_PORT": "8005"}, clear=True):
+            self.assertEqual(resolve_bind_address(), ("127.0.0.1", 8005))
 
     # Checks that the number of recommended candidate attractions (top_k) automatically increases for longer trips.
     def test_default_candidate_count_scales_to_trip_length(self):
@@ -116,6 +129,9 @@ class HttpServiceTests(unittest.TestCase):
             with urlopen(f"http://127.0.0.1:{server.server_port}/health") as response:
                 self.assertEqual(response.status, 200)
                 self.assertEqual(json.load(response)["service"], "smarttrip-itinerary")
+            head_req = Request(f"http://127.0.0.1:{server.server_port}/", method="HEAD")
+            with urlopen(head_req) as head_resp:
+                self.assertEqual(head_resp.status, 200)
         finally:
             server.shutdown()
             server.server_close()

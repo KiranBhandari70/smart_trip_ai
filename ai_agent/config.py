@@ -28,10 +28,10 @@ ACCOMMODATION_DATA_DIR = DATA_DIR / "accommodation"
 @dataclass(frozen=True)
 class Settings:
 
-    # Read the HTTP server host address, defaulting to localhost if not set.
-    host: str = os.getenv("AI_AGENT_HOST", "127.0.0.1")
-    # Read the HTTP server port number as an integer, defaulting to 8001.
-    port: int = int(os.getenv("AI_AGENT_PORT", "8001"))
+    # Read the HTTP server host address, defaulting to 0.0.0.0 so cloud hosts like Render can bind externally.
+    host: str = (os.getenv("AI_AGENT_HOST") or "0.0.0.0").strip()
+    # Read the HTTP server port number from AI_AGENT_PORT or cloud PORT, defaulting to 8001.
+    port: int = int((os.getenv("AI_AGENT_PORT") or os.getenv("PORT") or "8001").strip())
     # Read the optional Google Maps API key used for external route calculations.
     google_routes_api_key: str | None = os.getenv("GOOGLE_MAPS_API_KEY")
 

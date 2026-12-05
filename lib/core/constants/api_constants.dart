@@ -7,7 +7,7 @@ class ApiConstants {
   static final String baseUrl = _normalizeBaseUrl(
     const String.fromEnvironment(
       'API_BASE_URL',
-      defaultValue: 'http://192.168.1.24:5000/api',
+      defaultValue: 'https://smart-trip-ai-t07z.onrender.com/api',
     ).trim(),
   );
 

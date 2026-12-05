@@ -10,6 +10,7 @@ import math
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
+from urllib.parse import urlsplit
 
 # Set up module logger and list core third-party ML libraries needed at runtime.
 logger = logging.getLogger("smarttrip-ai")
@@ -294,8 +295,9 @@ def generate_itinerary(payload: dict, service_factory=None, ranker_factory=None)
 
 # Routes an HTTP method and URL path to the matching handler and returns an (http_status_code, response_dict) tuple.
 def dispatch(method: str, path: str, body: Any = None, service_factory=None, ranker_factory=None):
+    clean_path = urlsplit(path).path or "/"
     # Health check endpoint: returns 200 OK when ML modules are installed, or 503 if dependencies are missing.
-    if method == "GET" and path == "/health":
+    if method == "GET" and clean_path in ("/", "/health"):
         missing = missing_runtime_dependencies()
         if missing:
             return 503, {
@@ -306,7 +308,7 @@ def dispatch(method: str, path: str, body: Any = None, service_factory=None, ran
             }
         return 200, {"status": "ok", "service": "smarttrip-itinerary"}
     # Destination check endpoint: verifies whether a destination is supported or suggests one automatically.
-    if method == "POST" and path == "/validate-destination":
+    if method == "POST" and clean_path == "/validate-destination":
         try:
             return 200, validate_destination(body, ranker_factory=ranker_factory)
         except RequestValidationError as exc:
@@ -318,14 +320,14 @@ def dispatch(method: str, path: str, body: Any = None, service_factory=None, ran
             logger.exception("Destination validation failed")
             return 500, {"error": "Destination validation failed."}
     # Catalog endpoint: returns all cleaned districts, destinations, attractions, hotels, and bus routes.
-    if method == "GET" and path == "/catalog":
+    if method == "GET" and clean_path == "/catalog":
         try:
             return 200, get_catalog()
         except Exception:
             logger.exception("Travel catalog loading failed")
             return 500, {"error": "Travel catalog is unavailable."}
     # Return 404 Not Found for any route other than POST /generate-itinerary.
-    if method != "POST" or path != "/generate-itinerary":
+    if method != "POST" or clean_path != "/generate-itinerary":
         return 404, {"error": "Not found."}
     # Main itinerary generation endpoint: translates domain errors into clear 422 user-facing error messages.
     try:
@@ -356,15 +358,21 @@ def dispatch(method: str, path: str, body: Any = None, service_factory=None, ran
 # HTTP request handler class that reads incoming JSON requests and sends JSON responses via dispatch().
 class ItineraryHandler(BaseHTTPRequestHandler):
     # Serializes a response dictionary to UTF-8 JSON bytes and writes HTTP status and headers to the client socket.
-    def _respond(self, status: int, payload: dict):
+    def _respond(self, status: int, payload: dict, send_body: bool = True):
         body = json.dumps(payload, allow_nan=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        if send_body:
+            self.wfile.write(body)
 
-    # Handles HTTP GET requests such as /health and /catalog.
+    # Handles HTTP HEAD requests (used by cloud platform health probes such as Render).
+    def do_HEAD(self):
+        status, payload = dispatch("GET", self.path)
+        self._respond(status, payload, send_body=False)
+
+    # Handles HTTP GET requests such as /, /health, and /catalog.
     def do_GET(self):
         status, payload = dispatch("GET", self.path)
         self._respond(status, payload)
@@ -382,7 +390,14 @@ class ItineraryHandler(BaseHTTPRequestHandler):
 
     # Prints concise request access logs prefixed with [smarttrip-ai] to standard output.
     def log_message(self, format, *args):
-        print("[smarttrip-ai] " + format % args)
+        print("[smarttrip-ai] " + format % args, flush=True)
+
+
+# Resolves the bind host and port, supporting both AI_AGENT_* variables and cloud platform PORT (e.g. Render).
+def resolve_bind_address() -> tuple[str, int]:
+    host = (os.getenv("AI_AGENT_HOST") or "0.0.0.0").strip()
+    raw_port = (os.getenv("AI_AGENT_PORT") or os.getenv("PORT") or "8001").strip()
+    return host, int(raw_port)
 
 
 # Verifies runtime dependencies and starts the multi-threaded Smart Trip AI HTTP server loop.
@@ -395,10 +410,9 @@ def main():
             "then .\\.venv\\Scripts\\python.exe -u -m http_service."
         )
     # Bind the server to the configured host and port and listen for requests until stopped.
-    host = os.getenv("AI_AGENT_HOST", "127.0.0.1")
-    port = int(os.getenv("AI_AGENT_PORT", "8001"))
+    host, port = resolve_bind_address()
     server = ThreadingHTTPServer((host, port), ItineraryHandler)
-    print(f"SmartTrip itinerary service listening on http://{host}:{port}")
+    print(f"SmartTrip itinerary service listening on http://{host}:{port}", flush=True)
     server.serve_forever()
 
 

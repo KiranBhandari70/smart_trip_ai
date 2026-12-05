@@ -1,3 +1,6 @@
+// Interactive summary card widget used to preview a generated trip itinerary in chat or lists.
+// Displays title, edit and PDF buttons, budget breakdown, transport/hotel highlights, daily schedule, and compact map.
+
 import 'package:flutter/material.dart';
 import '../models/trip_model.dart';
 import '../presentation/edit_itinerary_screen.dart';
@@ -5,16 +8,19 @@ import '../presentation/itinerary_screen.dart';
 import '../services/pdf_service.dart';
 import 'itinerary_map_card.dart';
 
+// Stateless card widget that previews an itinerary and opens ItineraryDetailScreen when tapped.
 class ItineraryCard extends StatelessWidget {
   final Map<String, dynamic> data;
 
   const ItineraryCard({super.key, required this.data});
 
+  // Builds the full itinerary preview card with action buttons, cost summary, daily timeline, and compact map.
   @override
   Widget build(BuildContext context) {
     final days = data['days'] as List<dynamic>? ?? [];
 
     return GestureDetector(
+      // Open the full ItineraryDetailScreen when the user taps anywhere on the card.
       onTap: () {
         Navigator.push(
           context,
@@ -41,6 +47,7 @@ class ItineraryCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // Header row with trip title, Edit button, and PDF export button.
             Row(
               children: [
                 const Text("✨", style: TextStyle(fontSize: 22)),
@@ -82,6 +89,7 @@ class ItineraryCard extends StatelessWidget {
             ),
 
             const Divider(height: 20),
+            // Short overview summary and optional budget, transport, stay, and budget intelligence previews.
             Text(
               data['summary']?.toString() ?? "",
               style: const TextStyle(fontSize: 13, color: Colors.black54),
@@ -96,9 +104,11 @@ class ItineraryCard extends StatelessWidget {
             _buildBudgetIntelligencePreview(),
             const SizedBox(height: 16),
 
+            // Render each planned day's chronologically sorted schedule or activities.
             for (final day in days)
               if (day is Map) _buildDaySection(Map<String, dynamic>.from(day)),
             const Divider(height: 24),
+            // Footer row displaying the total estimated NPR budget and a compact OpenStreetMap preview.
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -128,6 +138,7 @@ class ItineraryCard extends StatelessWidget {
     );
   }
 
+  // Builds a compact teal callout box showing top AI budget upgrade and money-saving tips.
   Widget _buildBudgetIntelligencePreview() {
     final rawRecs =
         data['budgetRecommendations'] ??
@@ -183,6 +194,7 @@ class ItineraryCard extends StatelessWidget {
     );
   }
 
+  // Builds a compact banner summarizing intercity transport fare/route and the recommended hotel.
   Widget _buildTransportAndStay() {
     final aiResult = data['aiResult'];
     final transport =
@@ -196,6 +208,7 @@ class ItineraryCard extends StatelessWidget {
     String? fare;
     String? route;
     String? transportType;
+    // Format transport route and per-traveler fare text when transport details exist.
     if (transport is Map) {
       final amount = transport['total_fare_npr'] ?? transport['fare_npr'];
       final apiFare = transport['fare_amount'];
@@ -254,6 +267,7 @@ class ItineraryCard extends StatelessWidget {
     );
   }
 
+  // Builds the shaded box listing estimated costs for hotel, food, transport, attractions, and misc.
   Widget _buildBudgetSummary(Map<String, dynamic> breakdown) {
     return Container(
       padding: const EdgeInsets.all(8),
@@ -276,12 +290,14 @@ class ItineraryCard extends StatelessWidget {
     );
   }
 
+  // Checks whether the AI transport result lacks a valid NPR fare.
   bool get _transportFareUnavailable {
     final aiResult = data['aiResult'];
     final transport = aiResult is Map ? aiResult['transportation'] : null;
     return transport is Map && transport['total_fare_npr'] == null;
   }
 
+  // Renders a single compact label-and-amount row inside the budget summary box.
   Widget _budgetRow(String label, dynamic value) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
@@ -301,6 +317,7 @@ class ItineraryCard extends StatelessWidget {
     );
   }
 
+  // Builds a single day's heading and chronologically ordered list of schedule items or activities.
   Widget _buildDaySection(Map<String, dynamic> dayData) {
     final activities = sortScheduleChronologically(
       (dayData['activities'] is List
@@ -329,6 +346,7 @@ class ItineraryCard extends StatelessWidget {
             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
           ),
         ),
+        // Prefer the full timed schedule if present, otherwise render the activities list directly.
         if (sortedSchedule.isNotEmpty)
           ...sortedSchedule.map((event) {
             return Padding(

@@ -1,3 +1,6 @@
+# Feature engineering module that transforms cleaned Smart Trip AI datasets into machine-learning-ready CSV tables.
+# It one-hot encodes multi-label categories, prepares numeric cost/duration features, and builds normalized search text.
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -8,15 +11,15 @@ import pandas as pd
 from sklearn.preprocessing import MultiLabelBinarizer, StandardScaler
 
 
+# Main feature builder class for attractions, activities, local food, cultural experiences, and destinations.
 class SmartTripFeatureEngineer:
 
+    # Saves the directory path where cleaned CSV inputs live and engineered feature CSVs will be written.
     def __init__(self, processed_dir: str | Path):
         self.processed_dir = Path(processed_dir)
 
-    # =========================================================
-    # Helpers
-    # =========================================================
 
+    # Lowercases text, expands ampersands to "and", strips punctuation, and returns clean keyword search text.
     @staticmethod
     def normalize_text(value) -> str:
         if pd.isna(value):
@@ -24,22 +27,16 @@ class SmartTripFeatureEngineer:
 
         value = str(value).lower().strip()
 
+        # Replace symbols and extra spaces so TF-IDF and keyword matching work consistently.
         value = value.replace("&", "and")
         value = re.sub(r"[^a-z0-9,\-/ ]+", " ", value)
         value = re.sub(r"\s+", " ", value)
 
         return value.strip()
 
+    # Splits a delimited category cell (separated by /, comma, pipe, or ampersand) into a clean list of lowercase tags.
     @staticmethod
     def split_categories(value) -> list[str]:
-        """
-        Handles values such as:
-
-        Nature / Lake
-        Water / Adventure
-        Street Food / Restaurant
-        Culture / Music
-        """
 
         if pd.isna(value):
             return []
@@ -57,38 +54,27 @@ class SmartTripFeatureEngineer:
             if part.strip()
         ]
 
+    # Returns the list of all numeric column names found inside a pandas DataFrame.
     @staticmethod
     def numerical_columns(df):
         return df.select_dtypes(
             include=[np.number]
         ).columns.tolist()
 
-    # =========================================================
-    # Category encoding
-    # =========================================================
 
+    # One-hot encodes a multi-category text column using MultiLabelBinarizer and returns the updated DataFrame and new column names.
     def encode_categories(
         self,
         df: pd.DataFrame,
         column: str,
         prefix: str
     ):
-        """
-        Multi-label one-hot encoding.
 
-        Example:
-
-        category = "Nature / Lake"
-
-        becomes:
-
-        category_nature = 1
-        category_lake = 1
-        """
-
+        # Return unchanged when the target category column does not exist in the DataFrame.
         if column not in df.columns:
             return df, []
 
+        # Split raw text tags into lists and fit a binary indicator matrix across all unique categories.
         values = df[column].apply(
             self.split_categories
         )
@@ -102,6 +88,7 @@ class SmartTripFeatureEngineer:
             for category in mlb.classes_
         ]
 
+        # Attach the binary category columns alongside the original DataFrame columns.
         encoded_df = pd.DataFrame(
             encoded,
             columns=feature_names,
@@ -115,10 +102,8 @@ class SmartTripFeatureEngineer:
 
         return df, feature_names
 
-    # =========================================================
-    # Attractions
-    # =========================================================
 
+    # Builds binary category indicators, coordinates, duration, and combined search_text features for attractions.
     def build_attraction_features(
         self,
         attractions: pd.DataFrame
@@ -128,10 +113,8 @@ class SmartTripFeatureEngineer:
 
         feature_columns = []
 
-        # -----------------------------------------
-        # Category
-        # -----------------------------------------
 
+        # Encode attraction categories into binary indicator columns.
         df, columns = self.encode_categories(
             df,
             "category",
@@ -140,10 +123,8 @@ class SmartTripFeatureEngineer:
 
         feature_columns.extend(columns)
 
-        # -----------------------------------------
-        # Coordinates
-        # -----------------------------------------
 
+        # Ensure latitude and longitude are numeric features for geographic distance calculations.
         df["latitude"] = pd.to_numeric(
             df["latitude"],
             errors="coerce"
@@ -159,10 +140,8 @@ class SmartTripFeatureEngineer:
             "longitude"
         ])
 
-        # -----------------------------------------
-        # Visit duration
-        # -----------------------------------------
 
+        # Fill missing visit durations with a 1-hour default so every attraction can be scheduled.
         df["visit_duration_hours"] = pd.to_numeric(
             df["visit_duration_hours"],
             errors="coerce"
@@ -172,10 +151,8 @@ class SmartTripFeatureEngineer:
             "visit_duration_hours"
         )
 
-        # -----------------------------------------
-        # Text features
-        # -----------------------------------------
 
+        # Concatenate name, category, and description into one normalized text field for similarity ranking.
         df["search_text"] = (
             df["attraction_name"].fillna("")
             + " "
@@ -186,10 +163,8 @@ class SmartTripFeatureEngineer:
 
         return df, feature_columns
 
-    # =========================================================
-    # Activities
-    # =========================================================
 
+    # Builds encoded category flags, numeric NPR cost columns, and search_text features for activities.
     def build_activity_features(
         self,
         activities: pd.DataFrame
@@ -199,10 +174,8 @@ class SmartTripFeatureEngineer:
 
         feature_columns = []
 
-        # -----------------------------------------
-        # Category
-        # -----------------------------------------
 
+        # Encode activity categories into binary feature columns.
         df, columns = self.encode_categories(
             df,
             "category",
@@ -211,10 +184,8 @@ class SmartTripFeatureEngineer:
 
         feature_columns.extend(columns)
 
-        # -----------------------------------------
-        # Costs
-        # -----------------------------------------
 
+        # Convert min, max, and average NPR cost columns to numbers, defaulting missing values to zero.
         cost_columns = [
             "min_cost_npr",
             "max_cost_npr",
@@ -230,10 +201,8 @@ class SmartTripFeatureEngineer:
 
         feature_columns.extend(cost_columns)
 
-        # -----------------------------------------
-        # Text
-        # -----------------------------------------
 
+        # Build normalized search text from the activity name and category.
         df["search_text"] = (
             df["activity_name"].fillna("")
             + " "
@@ -242,10 +211,8 @@ class SmartTripFeatureEngineer:
 
         return df, feature_columns
 
-    # =========================================================
-    # Food
-    # =========================================================
 
+    # Builds encoded food type, meal type, dining style, average cost, and search_text features for local food items.
     def build_food_features(
         self,
         food: pd.DataFrame
@@ -255,10 +222,8 @@ class SmartTripFeatureEngineer:
 
         feature_columns = []
 
-        # -----------------------------------------
-        # Food type
-        # -----------------------------------------
 
+        # One-hot encode cuisine/food type, meal slot, and dining experience style.
         df, columns = self.encode_categories(
             df,
             "food_type",
@@ -267,9 +232,6 @@ class SmartTripFeatureEngineer:
 
         feature_columns.extend(columns)
 
-        # -----------------------------------------
-        # Meal type
-        # -----------------------------------------
 
         df, columns = self.encode_categories(
             df,
@@ -279,9 +241,6 @@ class SmartTripFeatureEngineer:
 
         feature_columns.extend(columns)
 
-        # -----------------------------------------
-        # Experience type
-        # -----------------------------------------
 
         df, columns = self.encode_categories(
             df,
@@ -291,10 +250,8 @@ class SmartTripFeatureEngineer:
 
         feature_columns.extend(columns)
 
-        # -----------------------------------------
-        # Cost
-        # -----------------------------------------
 
+        # Ensure average food cost in NPR is numeric with zero as fallback.
         df["average_cost_npr"] = pd.to_numeric(
             df["average_cost_npr"],
             errors="coerce"
@@ -304,10 +261,8 @@ class SmartTripFeatureEngineer:
             "average_cost_npr"
         )
 
-        # -----------------------------------------
-        # Text
-        # -----------------------------------------
 
+        # Combine food name, food type, and description into normalized text for interest matching.
         df["search_text"] = (
             df["food_name"].fillna("")
             + " "
@@ -318,10 +273,8 @@ class SmartTripFeatureEngineer:
 
         return df, feature_columns
 
-    # =========================================================
-    # Local Experiences
-    # =========================================================
 
+    # Builds encoded experience type, host interaction level, NPR costs, and duration features for local experiences.
     def build_experience_features(
         self,
         experiences: pd.DataFrame
@@ -331,10 +284,8 @@ class SmartTripFeatureEngineer:
 
         feature_columns = []
 
-        # -----------------------------------------
-        # Experience type
-        # -----------------------------------------
 
+        # Encode experience category and community interaction level into binary columns.
         df, columns = self.encode_categories(
             df,
             "experience_type",
@@ -343,9 +294,6 @@ class SmartTripFeatureEngineer:
 
         feature_columns.extend(columns)
 
-        # -----------------------------------------
-        # Interaction level
-        # -----------------------------------------
 
         df, columns = self.encode_categories(
             df,
@@ -355,10 +303,8 @@ class SmartTripFeatureEngineer:
 
         feature_columns.extend(columns)
 
-        # -----------------------------------------
-        # Cost
-        # -----------------------------------------
 
+        # Convert cost range columns to clean numbers and fill missing durations with 1 hour.
         for column in [
             "min_cost_npr",
             "max_cost_npr",
@@ -376,9 +322,6 @@ class SmartTripFeatureEngineer:
             "avg_cost_npr"
         ])
 
-        # -----------------------------------------
-        # Duration
-        # -----------------------------------------
 
         df["duration_hours"] = pd.to_numeric(
             df["duration_hours"],
@@ -391,10 +334,8 @@ class SmartTripFeatureEngineer:
 
         return df, feature_columns
 
-    # =========================================================
-    # Destinations
-    # =========================================================
 
+    # Builds encoded destination_type flags and numeric coordinates for destinations.
     def build_destination_features(
         self,
         destinations: pd.DataFrame
@@ -404,10 +345,8 @@ class SmartTripFeatureEngineer:
 
         feature_columns = []
 
-        # -----------------------------------------
-        # Destination type
-        # -----------------------------------------
 
+        # Encode destination types (such as trekking, heritage, or nature) and coerce GPS coordinates.
         df, columns = self.encode_categories(
             df,
             "destination_type",
@@ -416,9 +355,6 @@ class SmartTripFeatureEngineer:
 
         feature_columns.extend(columns)
 
-        # -----------------------------------------
-        # Coordinates
-        # -----------------------------------------
 
         df["latitude"] = pd.to_numeric(
             df["latitude"],
@@ -437,10 +373,8 @@ class SmartTripFeatureEngineer:
 
         return df, feature_columns
 
-    # =========================================================
-    # Standardization
-    # =========================================================
 
+    # Standardizes selected numeric feature columns to zero mean and unit variance using StandardScaler.
     def scale_features(
         self,
         df: pd.DataFrame,
@@ -456,6 +390,7 @@ class SmartTripFeatureEngineer:
         if not available:
             return df, None
 
+        # Replace missing values with zero and fit StandardScaler across the feature matrix.
         matrix = df[available].fillna(0)
 
         scaler = StandardScaler()
@@ -477,10 +412,8 @@ class SmartTripFeatureEngineer:
 
         return scaled_df, scaler
 
-    # =========================================================
-    # Save
-    # =========================================================
 
+    # Writes an engineered feature DataFrame to disk as a UTF-8-SIG CSV file.
     @staticmethod
     def save(
         df: pd.DataFrame,
@@ -497,20 +430,16 @@ class SmartTripFeatureEngineer:
             f"Saved features: {path}"
         )
 
-    # =========================================================
-    # Full pipeline
-    # =========================================================
 
+    # Loads all five cleaned CSV tables, builds their ML feature columns, and saves the *_features.csv files.
     def process(self):
 
         print("\n========================================")
         print("SMARTTRIP AI - FEATURE ENGINEERING")
         print("========================================")
 
-        # -----------------------------------------
-        # Load processed datasets
-        # -----------------------------------------
 
+        # Read the cleaned base CSV datasets from the processed data folder.
         attractions = pd.read_csv(
             self.processed_dir / "attractions.csv"
         )
@@ -531,10 +460,8 @@ class SmartTripFeatureEngineer:
             self.processed_dir / "destinations.csv"
         )
 
-        # -----------------------------------------
-        # Build features
-        # -----------------------------------------
 
+        # Generate feature-enriched DataFrames and track feature counts for each travel entity type.
         attraction_df, attraction_features = (
             self.build_attraction_features(
                 attractions
@@ -565,10 +492,8 @@ class SmartTripFeatureEngineer:
             )
         )
 
-        # -----------------------------------------
-        # Save feature datasets
-        # -----------------------------------------
 
+        # Save each feature table to disk so the RecommendationRanker can load them fast at runtime.
         self.save(
             attraction_df,
             self.processed_dir / "attractions_features.csv"
@@ -594,10 +519,8 @@ class SmartTripFeatureEngineer:
             self.processed_dir / "destinations_features.csv"
         )
 
-        # -----------------------------------------
-        # Summary
-        # -----------------------------------------
 
+        # Print a summary of how many numerical/encoded feature columns were created per dataset.
         print("\nFeature counts:")
 
         print(
@@ -630,6 +553,7 @@ class SmartTripFeatureEngineer:
         print("========================================")
 
 
+# Run the full feature engineering pipeline when this module is executed directly.
 if __name__ == "__main__":
 
     BASE_DIR = Path(__file__).resolve().parent.parent

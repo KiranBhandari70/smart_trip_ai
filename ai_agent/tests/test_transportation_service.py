@@ -1,8 +1,11 @@
+# This test file checks TransportationService, which finds bus fares and multi-stop routes between cities in Nepal.
+# It tests official DoTM direct fares, reverse routes, hub aliases, Mustang mountain jeep legs, and Google Routes fallback.
 from services.transportation_service import (
     TransportationService,
 )
 
 
+# Checks that TransportationService defaults to the "normal" bus fare class.
 def test_service_initializes():
 
     service = TransportationService()
@@ -10,6 +13,7 @@ def test_service_initializes():
     assert service.fare_type == "normal"
 
 
+# Checks that a direct lookup from Kakadbhitta to Pokhara returns the official DoTM bus distance and fare.
 def test_direct_recommendation():
 
     service = TransportationService()
@@ -33,6 +37,7 @@ def test_direct_recommendation():
     assert result["source_type"] == "dotm_official_fare"
 
 
+# Checks that recommend() returns ranked route options starting with rank 1 and positive distance/fare.
 def test_recommendation():
 
     service = TransportationService()
@@ -55,6 +60,7 @@ def test_recommendation():
     assert best["total_fare_npr"] > 0
 
 
+# Checks that each recommended route includes detailed leg dictionaries with route ID, distance, and fare fields.
 def test_recommendation_contains_legs():
 
     service = TransportationService()
@@ -81,6 +87,7 @@ def test_recommendation_contains_legs():
     assert "fare_type" in leg
 
 
+# Checks that best() marks the fare as unavailable when the destination city does not exist.
 def test_unknown_destination():
 
     service = TransportationService()
@@ -94,6 +101,7 @@ def test_unknown_destination():
     assert result["total_fare_npr"] is None
 
 
+# Checks that best() marks the fare as unavailable when the origin city does not exist.
 def test_unknown_origin():
 
     service = TransportationService()
@@ -107,6 +115,7 @@ def test_unknown_origin():
     assert result["total_fare_npr"] is None
 
 
+# Checks that Google Routes transit fare is queried only when no local dataset route exists.
 def test_google_transit_fare_is_used_only_when_no_dataset_route_exists():
     class RoutesClient:
         configured = True
@@ -134,6 +143,7 @@ def test_google_transit_fare_is_used_only_when_no_dataset_route_exists():
     assert route["total_fare_npr"] == 950.5
 
 
+# Checks that initializing TransportationService with an unsupported fare class raises ValueError.
 def test_invalid_fare_type():
 
     try:
@@ -149,6 +159,7 @@ def test_invalid_fare_type():
         assert True
 
 
+# Checks that asking for 0 route recommendations (top_k=0) raises ValueError.
 def test_invalid_top_k():
 
     service = TransportationService()
@@ -168,6 +179,7 @@ def test_invalid_top_k():
         assert True
 
 
+# Checks that passing an empty string as the starting city raises ValueError.
 def test_empty_origin():
 
     service = TransportationService()
@@ -186,6 +198,7 @@ def test_empty_origin():
         assert True
 
 
+# Checks that passing an empty string as the destination city raises ValueError.
 def test_empty_destination():
 
     service = TransportationService()
@@ -204,6 +217,7 @@ def test_empty_destination():
         assert True
 
 
+# Checks that selecting the "deluxe" fare class returns the official deluxe bus fare.
 def test_deluxe_fare():
 
     service = TransportationService(
@@ -221,6 +235,7 @@ def test_deluxe_fare():
     assert result["fare_type"] == "deluxe"
 
 
+# Checks that reverse direction lookup (Pokhara to Kathmandu) resolves the official DoTM highway route.
 def test_reverse_direct_dotm_route_pokhara_to_kathmandu():
     service = TransportationService()
     result = service.best("Pokhara", "Kathmandu")
@@ -232,6 +247,7 @@ def test_reverse_direct_dotm_route_pokhara_to_kathmandu():
     assert result["total_fare_npr"] == 783.0
 
 
+# Checks district hub alias routes (like Chitwan and Kanyam) and multi-leg mountain routes (Kathmandu -> Pokhara -> Mustang).
 def test_hub_alias_dotm_routes_and_mustang_multileg():
     service = TransportationService()
 

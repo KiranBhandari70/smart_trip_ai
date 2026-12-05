@@ -1,3 +1,6 @@
+// This screen lets the user enter the 6-digit password reset OTP sent to their email
+// along with a new password and confirmation to finish resetting a forgotten password.
+
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -10,6 +13,7 @@ import '../../../shared/widgets/primary_button.dart';
 import '../../../shared/widgets/app_logo.dart';
 import '../providers/auth_provider.dart';
 
+// Stateful screen that receives the user's email address from the Forgot Password screen.
 class ForgotPasswordOtpScreen extends StatefulWidget {
   final String email;
 
@@ -22,24 +26,30 @@ class ForgotPasswordOtpScreen extends StatefulWidget {
   State<ForgotPasswordOtpScreen> createState() => _ForgotPasswordOtpScreenState();
 }
 
+// State class managing the 6 OTP boxes, password fields, shake animation, and resend countdown timer.
 class _ForgotPasswordOtpScreenState extends State<ForgotPasswordOtpScreen>
     with SingleTickerProviderStateMixin {
+  // Six text controllers and focus nodes so each digit of the OTP has its own input box.
   final List<TextEditingController> _otpControllers =
       List.generate(6, (_) => TextEditingController());
   final List<FocusNode> _focusNodes =
       List.generate(6, (_) => FocusNode());
   
+  // Controllers and form key for validating the new password and confirm password fields.
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
   final _formKey = GlobalKey<FormState>();
 
+  // Animation controller and tween that shake the OTP boxes horizontally when an invalid code is entered.
   late AnimationController _shakeController;
   late Animation<double> _shakeAnimation;
 
+  // State variables for tracking OTP resend requests and the 60-second cooldown timer.
   bool _isResending = false;
   int _resendCountdown = 60;
   Timer? _resendTimer;
 
+  // Sets up the horizontal shake animation and starts the 60-second resend countdown when opened.
   @override
   void initState() {
     super.initState();
@@ -53,6 +63,7 @@ class _ForgotPasswordOtpScreenState extends State<ForgotPasswordOtpScreen>
     _startResendTimer();
   }
 
+  // Cleans up all controllers, focus nodes, animations, and timers when leaving the screen.
   @override
   void dispose() {
     for (final c in _otpControllers) { c.dispose(); }
@@ -64,6 +75,7 @@ class _ForgotPasswordOtpScreenState extends State<ForgotPasswordOtpScreen>
     super.dispose();
   }
 
+  // Starts a 1-second periodic timer that counts down from 60 before allowing a new OTP request.
   void _startResendTimer() {
     _resendCountdown = 60;
     _resendTimer?.cancel();
@@ -79,8 +91,10 @@ class _ForgotPasswordOtpScreenState extends State<ForgotPasswordOtpScreen>
     });
   }
 
+  // Combines the text inside all 6 individual OTP boxes into a single 6-digit string.
   String get _otpValue => _otpControllers.map((c) => c.text).join();
 
+  // Moves cursor focus forward when a digit is typed or backward when deleted.
   void _onDigitChanged(int index, String value) {
     if (value.isNotEmpty && index < 5) {
       FocusScope.of(context).requestFocus(_focusNodes[index + 1]);
@@ -90,19 +104,23 @@ class _ForgotPasswordOtpScreenState extends State<ForgotPasswordOtpScreen>
     setState(() {});
   }
 
+  // Validates the 6-digit OTP and new password fields, then calls AuthProvider to reset the password.
   Future<void> _handleResetPassword() async {
     final otp = _otpValue;
+    // Shake the OTP row and show an error if fewer than 6 digits were entered.
     if (otp.length < 6) {
       _showSnackBar('Please enter the 6-digit code.', isError: true);
       _shakeController.forward(from: 0);
       return;
     }
 
+    // Validate the new password and confirm password fields before calling the API.
     if (!_formKey.currentState!.validate()) return;
 
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
 
     try {
+      // Send the email, 6-digit OTP, and new password to the backend reset endpoint.
       final response = await authProvider.resetPassword(
         email: widget.email,
         otp: otp,
@@ -111,6 +129,7 @@ class _ForgotPasswordOtpScreenState extends State<ForgotPasswordOtpScreen>
 
       if (!mounted) return;
 
+      // On success, show a green confirmation message and return to the Login screen.
       if (response["success"] == true) {
         _showSnackBar('Password reset successfully! Please login.', isError: false);
         Future.delayed(const Duration(seconds: 1), () {
@@ -127,6 +146,7 @@ class _ForgotPasswordOtpScreenState extends State<ForgotPasswordOtpScreen>
     }
   }
 
+  // Requests a fresh 6-digit reset OTP from the backend once the countdown reaches zero.
   Future<void> _handleResend() async {
     if (_resendCountdown > 0 || _isResending) return;
     setState(() => _isResending = true);
@@ -134,10 +154,12 @@ class _ForgotPasswordOtpScreenState extends State<ForgotPasswordOtpScreen>
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
 
     try {
+      // Trigger the forgotPassword API again to email a new code.
       final response = await authProvider.forgotPassword(widget.email);
       if (!mounted) return;
       setState(() => _isResending = false);
       if (response["success"] == true) {
+        // Clear old OTP boxes, focus the first box, and restart the 60-second timer.
         for (final c in _otpControllers) { c.clear(); }
         FocusScope.of(context).requestFocus(_focusNodes[0]);
         _startResendTimer();
@@ -152,6 +174,7 @@ class _ForgotPasswordOtpScreenState extends State<ForgotPasswordOtpScreen>
     }
   }
 
+  // Displays a floating green or red SnackBar notification at the bottom of the screen.
   void _showSnackBar(String message, {bool isError = false}) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -162,6 +185,7 @@ class _ForgotPasswordOtpScreenState extends State<ForgotPasswordOtpScreen>
     );
   }
 
+  // Builds the reset password UI with the app logo, OTP boxes, password inputs, and submit button.
   @override
   Widget build(BuildContext context) {
     final authProvider = Provider.of<AuthProvider>(context);
@@ -172,12 +196,14 @@ class _ForgotPasswordOtpScreenState extends State<ForgotPasswordOtpScreen>
             padding: const EdgeInsets.all(25),
             child: Column(
               children: [
+                // Top Smart Trip AI logo above the form card.
                 const AppLogo(width: 120),
                 Cards(
                   child: Form(
                     key: _formKey,
                     child: Column(
                       children: [
+                        // Card heading and instructions showing which email received the code.
                         const Text(
                           'Reset Password',
                           style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
@@ -190,7 +216,7 @@ class _ForgotPasswordOtpScreenState extends State<ForgotPasswordOtpScreen>
                         ),
                         const SizedBox(height: 20),
                         
-                        // OTP Input
+                        // Row of 6 single-digit OTP input boxes wrapped in the shake animation.
                         AnimatedBuilder(
                           animation: _shakeAnimation,
                           builder: (context, child) => Transform.translate(
@@ -205,7 +231,7 @@ class _ForgotPasswordOtpScreenState extends State<ForgotPasswordOtpScreen>
                         
                         const SizedBox(height: 24),
                         
-                        // New Password Fields
+                        // New password input field with strong password validation.
                         CustomTextField(
                           controller: _passwordController,
                           hintText: "New Password",
@@ -214,6 +240,7 @@ class _ForgotPasswordOtpScreenState extends State<ForgotPasswordOtpScreen>
                           validator: Validators.validatePassword,
                         ),
                         const SizedBox(height: 16),
+                        // Confirm password input field checking that both passwords match.
                         CustomTextField(
                           controller: _confirmPasswordController,
                           hintText: "Confirm Password",
@@ -228,6 +255,7 @@ class _ForgotPasswordOtpScreenState extends State<ForgotPasswordOtpScreen>
                         ),
                         
                         const SizedBox(height: 24),
+                        // Primary action button that submits the OTP and new password.
                         PrimaryButton(
                           title: 'Update Password',
                           onPressed: _handleResetPassword,
@@ -235,6 +263,7 @@ class _ForgotPasswordOtpScreenState extends State<ForgotPasswordOtpScreen>
                         ),
                         
                         const SizedBox(height: 20),
+                        // Countdown timer and Resend link row at the bottom of the card.
                         _buildResendSection(),
                       ],
                     ),
@@ -248,6 +277,7 @@ class _ForgotPasswordOtpScreenState extends State<ForgotPasswordOtpScreen>
     );
   }
 
+  // Builds the bottom row showing either the remaining resend seconds or a tappable Resend button.
   Widget _buildResendSection() {
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
@@ -265,6 +295,7 @@ class _ForgotPasswordOtpScreenState extends State<ForgotPasswordOtpScreen>
     );
   }
 
+  // Builds a single numeric text box for one digit of the 6-digit OTP code.
   Widget _buildOtpBox(int index) {
     return SizedBox(
       width: 40,

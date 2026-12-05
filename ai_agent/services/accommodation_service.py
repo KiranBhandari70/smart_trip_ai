@@ -1,13 +1,13 @@
+# Accommodation service for Smart Trip AI that finds and prices hotel rooms for a trip.
+# Uses the KNN hotel recommendation model, calculates required room counts, and computes total stay costs in NPR.
+
 import os
 import sys
 import math
 import pandas as pd
 
 
-# ============================================================
-# PATH SETUP
-# ============================================================
-
+# Add the parent ai_agent folder to Python's import path so local models load cleanly
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 AI_AGENT_DIR = os.path.abspath(
     os.path.join(CURRENT_DIR, "..")
@@ -17,46 +17,19 @@ if AI_AGENT_DIR not in sys.path:
     sys.path.insert(0, AI_AGENT_DIR)
 
 
-# ============================================================
-# IMPORT MODEL
-# ============================================================
-
 from models.recommendation.accommodation_knn import AccommodationKNN
 
 
-# ============================================================
-# ACCOMMODATION SERVICE
-# ============================================================
-
+# Main service class that wraps the KNN hotel model with room sizing, inventory checks, and cost math
 class AccommodationService:
 
+    # Initialize the service and load the trained KNN accommodation recommender
     def __init__(self):
-        """
-        Service layer between:
-
-            User Preferences
-                    ↓
-            AccommodationKNN
-                    ↓
-            Room Selection
-                    ↓
-            Cost Calculation
-                    ↓
-            Budget System
-
-        This service does NOT generate accommodation prices.
-
-        Prices come from the validated Yatra For Fun room dataset
-        through AccommodationKNN.
-        """
 
         self.model = AccommodationKNN()
 
 
-    # ========================================================
-    # NORMALIZATION
-    # ========================================================
-
+    # Safely convert an input value into a non-negative integer, returning default when invalid
     @staticmethod
     def _safe_int(value, default=0):
         try:
@@ -71,6 +44,7 @@ class AccommodationService:
             return default
 
 
+    # Safely convert an input value into a finite float, returning default for NaN, infinity, or bad text
     @staticmethod
     def _safe_float(value, default=None):
         try:
@@ -85,6 +59,7 @@ class AccommodationService:
             return default
 
 
+    # Convert text fields cleanly to stripped strings while turning None or pandas NaN into empty text
     @staticmethod
     def _clean_text(value):
         if value is None:
@@ -96,26 +71,14 @@ class AccommodationService:
         return str(value).strip()
 
 
-    # ========================================================
-    # ROOM COUNT
-    # ========================================================
-
+    # Calculate how many hotel rooms are needed for the group based on travelers and guests per room
     def calculate_required_rooms(
         self,
         travelers,
         room_capacity,
     ):
-        """
-        Calculate how many rooms are required.
 
-        Example:
-
-            2 travelers / capacity 2 = 1 room
-            4 travelers / capacity 2 = 2 rooms
-            5 travelers / capacity 2 = 3 rooms
-            6 travelers / capacity 4 = 2 rooms
-        """
-
+        # Clean and validate both traveler count and single-room guest capacity
         travelers = self._safe_int(
             travelers,
             default=1,
@@ -136,25 +99,17 @@ class AccommodationService:
                 "Room capacity must be greater than 0."
             )
 
+        # Round up so every traveler gets a bed
         return math.ceil(
             travelers / room_capacity
         )
 
 
-    # ========================================================
-    # ROOM AVAILABILITY
-    # ========================================================
-
+    # Check how many rooms of this type are currently active and available to book
     def calculate_available_rooms(
         self,
         room,
     ):
-        """
-        Read available quantity from the actual room record.
-
-        Unknown quantity is treated as unavailable for
-        multi-room allocation rather than inventing inventory.
-        """
 
         quantity = self._safe_int(
             room.get("quantity"),
@@ -165,6 +120,7 @@ class AccommodationService:
             room.get("availability")
         ).lower()
 
+        # Inactive listings or zero-stock rooms return 0 available units
         if availability == "inactive":
             return 0
 
@@ -174,26 +130,15 @@ class AccommodationService:
         return quantity
 
 
-    # ========================================================
-    # ROOM COST
-    # ========================================================
-
+    # Compute the nightly and total NPR stay cost from nightly room price, room count, and nights
     def calculate_room_cost(
         self,
         price_per_night,
         rooms,
         nights,
     ):
-        """
-        Calculate:
 
-            nightly accommodation cost
-            = price × number of rooms
-
-            total accommodation cost
-            = nightly cost × number of nights
-        """
-
+        # Validate nightly room price, room count, and number of nights
         price = self._safe_float(
             price_per_night,
             default=None,
@@ -224,6 +169,7 @@ class AccommodationService:
                 "Nights must be greater than 0."
             )
 
+        # Multiply nightly rate by rooms, then multiply by total nights stayed
         nightly_cost = price * rooms
 
         total_cost = nightly_cost * nights
@@ -243,10 +189,7 @@ class AccommodationService:
         }
 
 
-    # ========================================================
-    # SINGLE ACCOMMODATION RESULT
-    # ========================================================
-
+    # Turn one raw KNN hotel row into a clean dictionary with room counts, coordinates, scores, and total price
     def build_accommodation_result(
         self,
         recommendation,
@@ -254,10 +197,6 @@ class AccommodationService:
         nights,
         enforce_inventory=True,
     ):
-        """
-        Convert one AccommodationKNN result into the
-        service-layer structure used by the rest of SmartTrip AI.
-        """
 
         if not isinstance(
             recommendation,
@@ -267,10 +206,8 @@ class AccommodationService:
                 recommendation
             )
 
-        # ----------------------------------------------------
-        # Actual room price
-        # ----------------------------------------------------
 
+        # Step 1: Read and validate the nightly room rate in NPR
         price = (
             recommendation.get(
                 "actual_price_npr"
@@ -288,10 +225,8 @@ class AccommodationService:
         if price is None or price <= 0:
             return None
 
-        # ----------------------------------------------------
-        # Room capacity
-        # ----------------------------------------------------
 
+        # Step 2: Check room guest capacity and skip invalid zero-capacity rows
         capacity = self._safe_int(
             recommendation.get(
                 "capacity"
@@ -302,10 +237,8 @@ class AccommodationService:
         if capacity <= 0:
             return None
 
-        # ----------------------------------------------------
-        # Required rooms
-        # ----------------------------------------------------
 
+        # Step 3: Compute rooms needed and compare against available hotel room inventory
         required_rooms = (
             self.calculate_required_rooms(
                 travelers=travelers,
@@ -313,9 +246,6 @@ class AccommodationService:
             )
         )
 
-        # ----------------------------------------------------
-        # Actual inventory
-        # ----------------------------------------------------
 
         available_rooms = (
             self.calculate_available_rooms(
@@ -323,10 +253,6 @@ class AccommodationService:
             )
         )
 
-        # ----------------------------------------------------
-        # Do not claim inventory that the dataset
-        # does not support.
-        # ----------------------------------------------------
 
         if (
             enforce_inventory
@@ -335,20 +261,16 @@ class AccommodationService:
         ):
             return None
 
-        # ----------------------------------------------------
-        # Cost
-        # ----------------------------------------------------
 
+        # Step 4: Calculate nightly and full-stay costs in NPR
         cost = self.calculate_room_cost(
             price_per_night=price,
             rooms=required_rooms,
             nights=nights,
         )
 
-        # ----------------------------------------------------
-        # Final service object
-        # ----------------------------------------------------
 
+        # Step 5: Clean hotel GPS coordinates and ignore placeholder (0, 0) coordinates
         hotel_lat = self._safe_float(
             recommendation.get("latitude"),
             default=None,
@@ -360,6 +282,7 @@ class AccommodationService:
         if hotel_lat == 0 and hotel_lon == 0:
             hotel_lat, hotel_lon = None, None
 
+        # Step 6: Assemble the structured hotel recommendation dictionary for downstream services
         result = {
             "hotel_id": self._clean_text(
                 recommendation.get(
@@ -570,10 +493,7 @@ class AccommodationService:
         return result
 
 
-    # ========================================================
-    # RECOMMEND ACCOMMODATION
-    # ========================================================
-
+    # Recommend ranked hotel options for a destination, traveler group, nightly budget, and stay length
     def recommend(
         self,
         destination,
@@ -586,40 +506,9 @@ class AccommodationService:
         max_distance_km=30,
         preferred_star_rating=None,
     ):
-        """
-        Main accommodation recommendation method.
 
-        Parameters
-        ----------
-        destination:
-            User-selected destination/city.
 
-        travelers:
-            Number of travelers.
-
-        nights:
-            Number of hotel nights.
-
-        latitude / longitude:
-            User/destination coordinates.
-
-        max_price_npr:
-            Maximum acceptable room price per night.
-
-        top_k:
-            Number of accommodation recommendations.
-
-        max_distance_km:
-            Maximum geographic search distance.
-
-        preferred_star_rating:
-            Optional preferred hotel star rating.
-        """
-
-        # ----------------------------------------------------
-        # Validate input
-        # ----------------------------------------------------
-
+        # Step 1: Validate required trip inputs before querying the KNN model
         travelers = self._safe_int(
             travelers,
             default=0,
@@ -645,10 +534,8 @@ class AccommodationService:
                 "destination is required."
             )
 
-        # ----------------------------------------------------
-        # Call AccommodationKNN
-        # ----------------------------------------------------
 
+        # Step 2: Query the KNN accommodation model for matching candidate rooms
         recommendations = self.model.recommend(
             destination=destination,
             latitude=latitude,
@@ -662,10 +549,8 @@ class AccommodationService:
             ),
         )
 
-        # ----------------------------------------------------
-        # Normalize result
-        # ----------------------------------------------------
 
+        # Normalize DataFrame or None outputs into a plain list of dictionaries
         if recommendations is None:
             recommendations = []
 
@@ -680,10 +565,8 @@ class AccommodationService:
                 )
             )
 
-        # ----------------------------------------------------
-        # Build service results
-        # ----------------------------------------------------
 
+        # Step 3: Build priced room results while strictly checking room stock first
         results = []
 
         for recommendation in recommendations:
@@ -700,6 +583,7 @@ class AccommodationService:
             if result is not None:
                 results.append(result)
 
+        # Fallback: If strict stock filtering removed every hotel, relax room stock enforcement
         if not results:
             for recommendation in recommendations:
                 result = self.build_accommodation_result(
@@ -711,10 +595,8 @@ class AccommodationService:
                 if result is not None:
                     results.append(result)
 
-        # ----------------------------------------------------
-        # Re-rank after room requirement calculation
-        # ----------------------------------------------------
 
+        # Step 4: Sort candidates by highest recommendation score first, then lowest total cost
         results.sort(
             key=lambda item: (
                 -(
@@ -733,10 +615,7 @@ class AccommodationService:
         return results
 
 
-    # ========================================================
-    # CHEAPEST VALID OPTION
-    # ========================================================
-
+    # Convenience helper that returns the single lowest-cost valid hotel option for the stay
     def recommend_cheapest(
         self,
         destination,
@@ -747,12 +626,6 @@ class AccommodationService:
         max_price_npr=None,
         max_distance_km=30,
     ):
-        """
-        Return the cheapest valid accommodation among
-        KNN-generated recommendations.
-
-        This is useful for the budget optimizer.
-        """
 
         results = self.recommend(
             destination=destination,
@@ -776,10 +649,7 @@ class AccommodationService:
         )
 
 
-# ============================================================
-# TEST
-# ============================================================
-
+# Manual command-line smoke test to preview Kathmandu hotel recommendations
 if __name__ == "__main__":
 
     print("=" * 90)

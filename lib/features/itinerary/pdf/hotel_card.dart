@@ -1,10 +1,15 @@
+// PDF layout builder for the recommended hotel and accommodation page in Smart Trip AI.
+// Renders hotel name, rating, nightly price, stay cost, address, and amenities list.
+
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import '../../../core/constants/pdf_assets.dart';
 import '../../../core/constants/pdf_theme.dart';
 import 'footer.dart';
 
+// Builds the A4 PDF page displaying the recommended hotel or a fallback message.
 pw.Page buildHotelPage(Map<String, dynamic> itinerary) {
+  // Look up accommodation details from top-level fields or nested AI output.
   final aiResult = itinerary["aiResult"];
   final hotel =
       itinerary["accommodation"] ??
@@ -22,6 +27,7 @@ pw.Page buildHotelPage(Map<String, dynamic> itinerary) {
         children: [
           pw.Text("Recommended Accommodation", style: PdfTheme.title()),
           pw.SizedBox(height: 25),
+          // Show a fallback line when no hotel was returned, otherwise render the hotel card.
           if (hotel == null || hotel is! Map)
             pw.Text(
               "No accommodation recommendation available.",
@@ -38,6 +44,7 @@ pw.Page buildHotelPage(Map<String, dynamic> itinerary) {
   );
 }
 
+// Helper widget that builds the bordered detail card for the recommended hotel.
 pw.Widget _hotelCard(Map<String, dynamic> hotel) {
   return pw.Container(
     width: double.infinity,
@@ -46,6 +53,7 @@ pw.Widget _hotelCard(Map<String, dynamic> hotel) {
     child: pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.start,
       children: [
+        // Hotel title and key details such as rating, nightly rate, and address.
         pw.Text(
           (hotel["name"] ?? hotel["hotel_name"] ?? "Recommended accommodation")
               .toString(),
@@ -72,6 +80,7 @@ pw.Widget _hotelCard(Map<String, dynamic> hotel) {
                   : (hotel["city"] ?? hotel["location"] ?? "-"))
               .toString(),
         ),
+        // Optional rows for distance, room type, total stay cost, and price source.
         if (hotel["distance_km"] != null)
           _infoRow("Distance", "${hotel["distance_km"]} km"),
         if (hotel["room_name"] != null)
@@ -83,6 +92,7 @@ pw.Widget _hotelCard(Map<String, dynamic> hotel) {
           ),
         if (hotel["price_source"] != null)
           _infoRow("Price source", hotel["price_source"].toString()),
+        // List hotel amenities as bullet points when available.
         if (hotel["amenities"] is List &&
             (hotel["amenities"] as List).isNotEmpty) ...[
           pw.SizedBox(height: 20),
@@ -100,6 +110,7 @@ pw.Widget _hotelCard(Map<String, dynamic> hotel) {
   );
 }
 
+// Helper widget that formats a label-and-value row inside the hotel PDF card.
 pw.Widget _infoRow(String title, String value) {
   return pw.Padding(
     padding: const pw.EdgeInsets.only(bottom: 10),

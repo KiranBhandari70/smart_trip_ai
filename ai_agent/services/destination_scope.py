@@ -1,25 +1,28 @@
-"""Validate or suggest a requested place against the recommendation model's trained data."""
+# Destination scope validation service for Smart Trip AI.
+# Ensures requested travel places belong to one of the seven trained Nepal districts, extracts coordinates, and suggests best-fit destinations.
 
 import math
 from typing import Any, Optional
 
 
+# Custom exception raised when a user asks for a place outside the seven supported districts
 class UnsupportedDestinationError(ValueError):
-    """Raised when a place cannot be tied to one of the trained districts."""
+    pass
 
 
+# Standard user-facing message returned when an unsupported destination is requested
 ERROR_MESSAGE = (
     "Requested destination is outside SmartTrip's seven trained districts or destination data."
 )
 
 
+# Helper that calls ranker.get_requested_destination with optional coordinates while supporting simpler test fakes
 def _call_get_requested_destination(
     ranker,
     destination: str,
     latitude: Optional[float] = None,
     longitude: Optional[float] = None,
 ):
-    """Call ranker.get_requested_destination, passing coordinates when supported."""
     try:
         return ranker.get_requested_destination(
             destination,
@@ -30,13 +33,14 @@ def _call_get_requested_destination(
         return ranker.get_requested_destination(destination)
 
 
+# Validate that a destination name or coordinate pair maps to one of Smart Trip AI's seven trained districts
 def validate_trained_destination(
     ranker,
     destination: str,
     latitude: Optional[float] = None,
     longitude: Optional[float] = None,
 ):
-    """Resolve a district, catalog destination, gazetteer place, or in-boundary geolocation."""
+    # Step 1: Try direct lookup in the recommendation ranker's destination and district tables
     requested = _call_get_requested_destination(
         ranker,
         destination,
@@ -48,8 +52,7 @@ def validate_trained_destination(
     if district_values is not None:
         supported_ids = set(district_values.astype(str).str.strip().str.lower())
 
-    # If the ranker did not resolve the place directly (or is a custom ranker with real data),
-    # check our 7-district boundary & gazetteer engine when supported_ids intersect D001..D007.
+    # Step 2: Fall back to gazetteer, attraction names, and polygon boundary checks if direct lookup missed
     district_id = str((requested or {}).get("district_id") or "").strip().lower()
     if (not requested or not district_id or district_id not in supported_ids) and hasattr(ranker, "destinations"):
         from services.district_boundaries import resolve_place_in_trained_districts
@@ -67,11 +70,13 @@ def validate_trained_destination(
                 requested = boundary_resolved
                 district_id = b_dist_id
 
+    # Step 3: Reject places that still fall outside the seven trained districts
     if not requested or not district_id or district_id not in supported_ids:
         raise UnsupportedDestinationError(ERROR_MESSAGE)
     return requested
 
 
+# Parse and validate a latitude/longitude pair as finite floating-point numbers
 def _finite_pair(latitude: Any, longitude: Any):
     try:
         lat = float(latitude)
@@ -83,10 +88,11 @@ def _finite_pair(latitude: Any, longitude: Any):
     return lat, lon
 
 
+# Extract the best available (latitude, longitude) tuple for a validated destination record
 def destination_coordinates(ranker, requested):
-    """Return trained-data or boundary-verified coordinates for a resolved destination or district."""
     if not isinstance(requested, dict):
         return None
+    # Check nested destination row first, then top-level fields
     destination = requested.get("destination")
     if destination is not None:
         getter = (
@@ -100,6 +106,7 @@ def destination_coordinates(ranker, requested):
     pair = _finite_pair(requested.get("latitude"), requested.get("longitude"))
     if pair:
         return pair
+    # Fall back to matching rows in the ranker's destinations or districts DataFrames
     district_id = str(requested.get("district_id") or "").strip().lower()
     destinations = getattr(ranker, "destinations", None)
     if district_id and destinations is not None and not destinations.empty and "district_id" in destinations.columns:
@@ -122,6 +129,7 @@ def destination_coordinates(ranker, requested):
     return None
 
 
+# Suggest the highest-scoring trained destination when the user has not chosen a specific place yet
 def suggest_trained_destination(
     ranker,
     interests: list[str] | None = None,
@@ -129,7 +137,7 @@ def suggest_trained_destination(
     travel_type: str | None = None,
     origin: str | None = None,
 ) -> dict:
-    """Suggest the best-matching trained destination for user preferences."""
+    # Normalize interest tags and enrich them using the selected travel style
     requested_interests = [
         str(item).strip().lower()
         for item in (interests or [])
@@ -146,6 +154,7 @@ def suggest_trained_destination(
     best_name = "Pokhara"
     best_score = -1.0
 
+    # Score each of the seven trained hubs (skipping the user's starting city) and keep the top average match
     for candidate in candidates:
         if origin_clean and candidate.lower() == origin_clean and len(candidates) > 1:
             continue
@@ -175,6 +184,7 @@ def suggest_trained_destination(
         except Exception:
             continue
 
+    # Return the winning destination along with its district ID and GPS coordinates
     resolved = validate_trained_destination(ranker, best_name)
     coords = destination_coordinates(ranker, resolved)
     result = {

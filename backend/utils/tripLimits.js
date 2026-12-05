@@ -1,29 +1,23 @@
-/**
- * Shared business rules for SmartTrip planning limits.
- *
- * - SmartTrip plans short trips only: at most one month (30 days).
- * - A plan's estimated cost may come in below the traveler's budget, but it
- *   must never exceed the budget by more than 25% (e.g. NPR 50,000 -> 62,500).
- * - Budgets that cannot realistically cover the trip are rejected up front
- *   with a friendly message instead of producing an unrealistic plan.
- */
+// Validation constants, budget calculators, and friendly error builders for Nepal trip limits.
+// Ensures requested trips stay within realistic bounds (up to 30 days and at least NPR 2,500 per person per day).
 
+// Maximum allowed trip duration (30 days), budget flexibility ratio (25%), minimum NPR floors, and error codes.
 export const MAX_TRIP_DAYS = 30;
 export const MAX_BUDGET_OVERRUN_RATIO = 1.25;
 
-// Bare-minimum realistic spend in Nepal per traveler per day (shared room,
-// local meals, local transport, and a share of the intercity bus fare).
 export const MIN_BUDGET_PER_PERSON_PER_DAY_NPR = 2500;
-// No trip — however short — can be planned below this amount.
 export const MIN_TRIP_BUDGET_NPR = 5000;
 
 export const BUDGET_TOO_LOW_CODE = "BUDGET_TOO_LOW";
 export const TRIP_TOO_LONG_CODE = "TRIP_TOO_LONG";
 
+// Formats a numeric amount as a readable Nepali Rupee string using South Asian comma grouping (e.g., NPR 15,000).
 const formatNpr = (value) => `NPR ${Math.round(Number(value) || 0).toLocaleString("en-IN")}`;
 
+// Rounds a number upward to the nearest clean multiple (such as the nearest 500 NPR).
 const roundUpToNearest = (value, step) => Math.ceil(value / step) * step;
 
+// Calculates the upper ceiling (125% of user budget) that the planner may consider before rejecting an itinerary.
 export const maxAllowedBudget = (budget) => {
   const amount = Number(budget);
   return Number.isFinite(amount) && amount > 0
@@ -31,6 +25,7 @@ export const maxAllowedBudget = (budget) => {
     : null;
 };
 
+// Computes the minimum realistic NPR budget needed for the given number of days and travelers, rounded up to 500 NPR.
 export const minimumBudgetFor = (days = 1, travelers = 1) => {
   const safeDays = Math.max(1, Math.round(Number(days) || 1));
   const safeTravelers = Math.max(1, Math.round(Number(travelers) || 1));
@@ -40,17 +35,20 @@ export const minimumBudgetFor = (days = 1, travelers = 1) => {
   );
 };
 
+// Returns true when a positive user budget falls below the minimum realistic NPR threshold for that trip size.
 export const isBudgetTooLow = (budget, days = 1, travelers = 1) => {
   const amount = Number(budget);
   if (!Number.isFinite(amount) || amount <= 0) return false;
   return amount < minimumBudgetFor(days, travelers);
 };
 
+// Returns true when the requested trip duration exceeds our 30-day maximum limit.
 export const isTripTooLong = (days) => {
   const value = Number(days);
   return Number.isFinite(value) && value > MAX_TRIP_DAYS;
 };
 
+// Builds a short human-readable phrase like "3-day trip for 2 travelers" for chat feedback messages.
 const describeTrip = (days, travelers) => {
   const parts = [];
   const d = Math.round(Number(days));
@@ -61,6 +59,7 @@ const describeTrip = (days, travelers) => {
   return parts.join(" ");
 };
 
+// Builds a polite conversational explanation telling the traveler why their budget is too low and suggesting a realistic minimum.
 export const buildBudgetTooLowMessage = (budget, days = 1, travelers = 1) => {
   const minimum = minimumBudgetFor(days, travelers);
   return `Aww, ${formatNpr(budget)} is a little too tight for a ${describeTrip(days, travelers)} 🥺. ` +
@@ -68,6 +67,7 @@ export const buildBudgetTooLowMessage = (budget, days = 1, travelers = 1) => {
     "Could you try again with a bigger budget, a shorter trip, or fewer travelers? I'd love to plan it for you! ✨";
 };
 
+// Builds a polite conversational message explaining that Smart Trip AI plans getaways up to 30 days.
 export const buildTripTooLongMessage = (days) => {
   const d = Math.round(Number(days));
   const ask = Number.isFinite(d) && d > 0 ? `${d} days sounds like an amazing adventure! 🌄 ` : "That sounds like an amazing adventure! 🌄 ";
@@ -75,6 +75,7 @@ export const buildTripTooLongMessage = (days) => {
     `Could you pick ${MAX_TRIP_DAYS} days or fewer and try again? 😊`;
 };
 
+// Internal helper that creates an HTTP 422 Error object tagged with a machine-readable limit error code.
 const limitError = (message, code) => {
   const error = new Error(message);
   error.statusCode = 422;
@@ -82,6 +83,7 @@ const limitError = (message, code) => {
   return error;
 };
 
+// Exports ready-to-throw HTTP 422 Error builders for low-budget and overly long trip requests.
 export const budgetTooLowError = (budget, days, travelers) =>
   limitError(buildBudgetTooLowMessage(budget, days, travelers), BUDGET_TOO_LOW_CODE);
 

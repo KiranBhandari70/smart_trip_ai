@@ -1,32 +1,45 @@
+// This provider manages authentication state across the entire Smart Trip AI app.
+// It handles login, registration, Google Sign-In, biometric login, profile updates, and logout.
+
 import 'package:flutter/material.dart';
 
 import '../../../core/services/api_service.dart';
 import '../../../core/services/storage_service.dart';
 
+// ChangeNotifier class that stores the active user, JWT token, loading flag, and biometric preference.
 class AuthProvider extends ChangeNotifier {
+  // Tracks whether an authentication API request is currently in progress.
   bool _isLoading = false;
   bool get isLoading => _isLoading;
 
+  // Holds the logged-in user's profile data map such as name, email, and avatar.
   Map<String, dynamic>? _user;
   Map<String, dynamic>? get user => _user;
 
+  // Stores the active JWT Bearer token used for authenticated backend requests.
   String? _token;
   String? get token => _token;
 
+  // Indicates whether fingerprint/face login is enabled for the current or last logged-in user.
   bool _biometricEnabled = false;
   bool get biometricEnabled => _biometricEnabled;
 
+  // Temporarily remembers the password in memory so enabling biometrics in Profile can store it securely.
   String? _plainPassword;
 
+  // Automatically loads any saved login session from local storage as soon as AuthProvider is created.
   AuthProvider() {
     _loadInitialState();
   }
 
+  // Restores saved token, user info, and biometric status from device storage and refreshes from /auth/me.
   Future<void> _loadInitialState() async {
+    // Read cached token and user profile from SharedPreferences.
     _token = await StorageService.getToken();
     _user = await StorageService.getUser();
     String? email =
         _user?['email']?.toString() ?? await StorageService.getLastUserEmail();
+    // Check biometric login preference for the most recent user email.
     if (email != null && email.trim().isNotEmpty) {
       await StorageService.saveLastUserEmail(email);
       _biometricEnabled = await StorageService.isBiometricEnabled(email);
@@ -40,6 +53,7 @@ class AuthProvider extends ChangeNotifier {
     }
     notifyListeners();
 
+    // If a token exists, fetch the latest user profile from the server to keep local data in sync.
     if (_token != null) {
       try {
         final response = await ApiService.getMe(_token!);
@@ -60,17 +74,20 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  // Logs the user in with email and password and saves their session token to local and secure storage.
   Future<Map<String, dynamic>> login(String email, String password) async {
     _isLoading = true;
     notifyListeners();
 
     try {
       final normalizedEmail = email.trim().toLowerCase();
+      // Send login request to the backend server.
       final response = await ApiService.login(
         email: normalizedEmail,
         password: password,
       );
 
+      // When login succeeds, cache the user map, JWT token, and secure biometric credentials.
       if (response['success'] == true && response['data'] is Map) {
         final data = response['data'] as Map;
         if (data['user'] is Map) {
@@ -86,8 +103,6 @@ class AuthProvider extends ChangeNotifier {
         if (_token != null) {
           await StorageService.saveToken(_token!);
           await StorageService.saveLastUserEmail(effectiveEmail);
-          // Always store secure credentials for this account so enabling
-          // Biometric Login later in Profile works without re-logging in
           await StorageService.saveSecurePassword(effectiveEmail, password);
           await StorageService.saveBiometricSession(
             effectiveEmail,
@@ -108,7 +123,9 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  // Logs the user in after a successful fingerprint/face scan using saved secure credentials or token.
   Future<Map<String, dynamic>> loginWithBiometrics() async {
+    // Look up which email account last logged in on this phone.
     String? email = await StorageService.getLastUserEmail();
     if (email == null || email.isEmpty) {
       return {
@@ -117,19 +134,19 @@ class AuthProvider extends ChangeNotifier {
       };
     }
 
-    // 1. Try stored password first for a fresh token
+    // If an encrypted password is saved, perform a fresh API login with email and password.
     String? password = await StorageService.getSecurePassword(email);
     if (password != null && password.isNotEmpty) {
       return await login(email, password);
     }
 
-    // 2. Fallback to stored biometric session token (e.g., when biometrics was
-    // enabled in Profile during an already-active session or Google sign-in)
+    // Otherwise fall back to the encrypted biometric session token (for example, Google Sign-In users).
     final savedToken = await StorageService.getBiometricToken(email);
     if (savedToken != null && savedToken.isNotEmpty) {
       _isLoading = true;
       notifyListeners();
       try {
+        // Verify the saved token against /auth/me or load the cached biometric user profile.
         final meResponse = await ApiService.getMe(savedToken);
         if (meResponse['success'] == true && meResponse['data'] is Map) {
           _user = Map<String, dynamic>.from(meResponse['data'] as Map);
@@ -145,6 +162,7 @@ class AuthProvider extends ChangeNotifier {
           return {"success": true, "data": _user};
         }
       } catch (_) {
+        // Offline fallback using the encrypted user profile stored on the device.
         final cachedUser = await StorageService.getBiometricUser(email);
         if (cachedUser != null) {
           _token = savedToken;
@@ -166,6 +184,7 @@ class AuthProvider extends ChangeNotifier {
     };
   }
 
+  // Turns biometric login on or off in Profile settings and updates secure storage accordingly.
   Future<void> toggleBiometric(bool enabled) async {
     String? email =
         _user?['email']?.toString() ?? await StorageService.getLastUserEmail();
@@ -175,6 +194,7 @@ class AuthProvider extends ChangeNotifier {
       await StorageService.setBiometricEnabled(normalizedEmail, enabled);
       _biometricEnabled = enabled;
 
+      // When enabling biometrics, persist the current password and session token into secure storage.
       if (enabled) {
         if (_plainPassword != null && _plainPassword!.isNotEmpty) {
           await StorageService.saveSecurePassword(
@@ -194,6 +214,7 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  // Calls ApiService.sendOTP while toggling isLoading so the UI button shows a spinner.
   Future<Map<String, dynamic>> sendOTP(String name, String email) async {
     _isLoading = true;
     notifyListeners();
@@ -205,6 +226,7 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  // Verifies the registration OTP, creates the user account, and stores the returned login session.
   Future<Map<String, dynamic>> verifyAndRegister({
     required String name,
     required String email,
@@ -215,6 +237,7 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
     try {
       final normalizedEmail = email.trim().toLowerCase();
+      // Submit registration details and OTP code to the backend.
       final response = await ApiService.verifyAndRegister(
         name: name,
         email: normalizedEmail,
@@ -222,6 +245,7 @@ class AuthProvider extends ChangeNotifier {
         otp: otp,
       );
 
+      // Save the newly registered user's profile and JWT token so they are logged in immediately.
       if (response['success'] == true && response['data'] is Map) {
         final data = response['data'] as Map;
         if (data['user'] is Map) {
@@ -255,6 +279,7 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  // Logs in or registers a Google account via the backend and saves the returned JWT session.
   Future<Map<String, dynamic>> googleLogin({
     required String name,
     required String email,
@@ -264,12 +289,14 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
     try {
       final normalizedEmail = email.trim().toLowerCase();
+      // Send Google profile info to /auth/google-login.
       final response = await ApiService.googleLogin(
         name: name,
         email: normalizedEmail,
         googleId: googleId,
       );
 
+      // Store the returned user profile, JWT token, and biometric session backup.
       if (response['success'] == true && response['data'] is Map) {
         final data = response['data'] as Map;
         if (data['user'] is Map) {
@@ -298,6 +325,7 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  // Requests a password reset OTP email for a forgotten password.
   Future<Map<String, dynamic>> forgotPassword(String email) async {
     _isLoading = true;
     notifyListeners();
@@ -309,6 +337,7 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  // Resets the user's password on the backend using the emailed 6-digit OTP code.
   Future<Map<String, dynamic>> resetPassword({
     required String email,
     required String otp,
@@ -328,6 +357,7 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  // Updates the logged-in user's profile details on the backend and refreshes cached local storage.
   Future<Map<String, dynamic>> updateProfile(
     Map<String, dynamic> updates,
   ) async {
@@ -341,6 +371,7 @@ class AuthProvider extends ChangeNotifier {
         token: _token!,
         data: updates,
       );
+      // Merge updated fields into _user and persist them to SharedPreferences and biometric storage.
       if (response['success'] == true && response['data'] is Map) {
         _user = <String, dynamic>{
           ...?_user,
@@ -348,7 +379,6 @@ class AuthProvider extends ChangeNotifier {
         };
         await StorageService.saveUser(_user!);
       } else {
-        // Persist locally as fallback so UI remains responsive
         _user = <String, dynamic>{...?_user, ...updates};
         await StorageService.saveUser(_user!);
       }
@@ -367,6 +397,7 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  // Changes the user's password and updates the encrypted password stored for biometric login.
   Future<Map<String, dynamic>> changePassword({
     required String currentPassword,
     required String newPassword,
@@ -382,6 +413,7 @@ class AuthProvider extends ChangeNotifier {
         currentPassword: currentPassword,
         newPassword: newPassword,
       );
+      // Update the saved secure password if the backend accepted the password change.
       if (response['success'] == true) {
         _plainPassword = newPassword;
         final email = _user?['email']?.toString();
@@ -396,6 +428,7 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  // Deactivates the user's account on the server and logs them out locally if successful.
   Future<Map<String, dynamic>> deactivateAccount() async {
     if (_token == null) {
       return {"success": false, "message": "Not authenticated"};
@@ -414,6 +447,7 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  // Clears the active token and user state on logout while keeping biometric preference for next login.
   Future<void> logout() async {
     final lastEmail =
         _user?['email']?.toString() ?? await StorageService.getLastUserEmail();

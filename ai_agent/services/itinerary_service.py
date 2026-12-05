@@ -1,3 +1,6 @@
+# End-to-end itinerary orchestration service for Smart Trip AI.
+# Coordinates attraction ranking, daily greedy scheduling, GA route optimization, DoTM bus fares, hotel selection, local foods, and GA budget allocation.
+
 import math
 import re
 from pathlib import Path
@@ -15,10 +18,12 @@ from services.district_boundaries import haversine_km, is_within_nepal_bounds
 from services.transportation_service import TransportationService
 
 
+# Maximum sightseeing stops per day and paths to processed CSV datasets
 MAX_ATTRACTIONS_PER_DAY = 6
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 PROCESSED_DIR = DATA_DIR / "processed"
 
+# Related interest map used to gradually broaden attraction search when strict tags return too few stops
 INTEREST_NEIGHBORS = {
     "food": ["culture", "heritage", "shopping"],
     "culture": ["heritage", "religious", "food", "history"],
@@ -34,6 +39,7 @@ INTEREST_NEIGHBORS = {
 }
 
 
+# Build progressively broader lists of interest tags (exact, neighbor-expanded, and general fallback)
 def _interest_search_profiles(interests: list[str]) -> list[list[str]]:
     requested = list(dict.fromkeys(str(value).strip().lower() for value in interests if str(value).strip()))
     expanded = list(requested)
@@ -47,6 +53,7 @@ def _interest_search_profiles(interests: list[str]) -> list[list[str]]:
     return profiles
 
 
+# Create a blank day schedule template when padding multi-day itineraries
 def _empty_day(day_number: int) -> dict:
     return {
         "day": day_number,
@@ -59,6 +66,7 @@ def _empty_day(day_number: int) -> dict:
     }
 
 
+# Convert a value to a finite float or return the fallback number when missing or invalid
 def _finite_float(value: Any, fallback: float) -> float:
     try:
         number = float(value)
@@ -67,6 +75,7 @@ def _finite_float(value: Any, fallback: float) -> float:
         return float(fallback)
 
 
+# Convert a value to a finite float or return None when missing or non-numeric
 def _optional_float(value: Any) -> Optional[float]:
     try:
         number = float(value)
@@ -75,6 +84,7 @@ def _optional_float(value: Any) -> Optional[float]:
         return None
 
 
+# Top up ranked attractions with other stops and local experiences from the same district if candidates are sparse
 def _complete_destination_candidates(
     ranker,
     ranked: list[dict],
@@ -85,7 +95,6 @@ def _complete_destination_candidates(
     top_k: int,
     max_distance_km: float,
 ) -> list[dict]:
-    """Supplement KNN's limited retrieval with every trained district row."""
     candidates = [dict(item) for item in (ranked or [])]
     seen = {
         str(item.get("attraction_id") or item.get("id") or "").strip().lower()
@@ -97,6 +106,7 @@ def _complete_destination_candidates(
     }
     preference = ranker.knn.build_preference_vector(interests)
     extras = []
+    # Score remaining attractions in the same district so multi-day trips have enough unique places
     for _, row in district_catalog.iterrows():
         attraction_id = str(row.get("attraction_id") or "").strip()
         key = attraction_id.lower()
@@ -137,6 +147,7 @@ def _complete_destination_candidates(
         )
     )
     combined = candidates + extras
+    # Supplement with district entries from local_experiences.csv when small rural towns need more activities
     if len(combined) < min(top_k, 12) and not district_catalog.empty:
         district_id = str(district_catalog.iloc[0].get("district_id") or "").strip().lower()
         dest_ids = _district_destination_ids(ranker, district_id)
@@ -203,6 +214,7 @@ def _complete_destination_candidates(
     return combined[:top_k]
 
 
+# Estimate a realistic Nepal entry ticket or activity fee in NPR based on attraction type keywords
 def _estimate_category_cost_npr(name: str, category: str) -> float:
     text = f"{name} {category}".lower()
     if any(k in text for k in ("national park", "safari", "wildlife", "conservation", "breeding", "zoo", "rafting", "zipline", "paragliding", "cable car")):
@@ -220,13 +232,13 @@ def _estimate_category_cost_npr(name: str, category: str) -> float:
     return 150.0
 
 
+# Populate entry_fee_npr and estimated_cost_npr on scheduled attractions using CSV datasets or category rules
 def _assign_attraction_costs(
     days: list[dict],
     recommendations: list[dict],
     ranker,
     district_id: str,
 ) -> None:
-    """Ensure every scheduled stop and recommendation has a non-empty NPR cost."""
     dest_ids = _district_destination_ids(ranker, district_id)
     cost_by_keyword: list[tuple[str, float]] = []
 
@@ -249,6 +261,7 @@ def _assign_attraction_costs(
         except Exception:
             pass
 
+    # Helper to resolve a single stop's NPR fee from existing fields, CSV matches, or category defaults
     def resolve_cost(item: dict) -> float:
         for field in ("estimated_cost_npr", "entry_fee_npr", "cost_npr", "avg_cost_npr", "price_npr"):
             existing = _optional_float(item.get(field))
@@ -287,8 +300,8 @@ def _assign_attraction_costs(
             item["price_source"] = "smarttrip_activity_cost_dataset"
 
 
+# Normalize an itinerary dictionary so it has the exact requested number of sequential day objects
 def _ensure_day_count(itinerary: Any, number_of_days: int) -> dict:
-    """Keep a day-wise schedule aligned with the requested trip length."""
     if not isinstance(itinerary, dict):
         itinerary = {}
     days = itinerary.get("days") or itinerary.get("itinerary") or []
@@ -313,8 +326,8 @@ def _ensure_day_count(itinerary: Any, number_of_days: int) -> dict:
     return itinerary
 
 
+# Fill missing descriptions on scheduled daily stops using the recommendation catalog
 def _attach_catalog_descriptions(days: list, recommendations: list) -> None:
-    """Copy trained attraction descriptions onto scheduled stops when missing."""
     by_id = {
         str(item.get("attraction_id") or item.get("id") or "").strip().lower(): item
         for item in (recommendations or [])
@@ -335,6 +348,7 @@ def _attach_catalog_descriptions(days: list, recommendations: list) -> None:
             )
 
 
+# Collect all destination_id strings belonging to a given trained district
 def _district_destination_ids(ranker, district_id: str) -> set[str]:
     destinations = getattr(ranker, "destinations", None)
     if destinations is None or destinations.empty or "district_id" not in destinations.columns:
@@ -349,8 +363,8 @@ def _district_destination_ids(ranker, district_id: str) -> set[str]:
     }
 
 
+# Recommend authentic local dishes and typical NPR meal price ranges from food.csv for the target district
 def _recommend_local_foods(ranker, district_id: str, destination: str, limit: int = 6) -> list[dict]:
-    """Return destination-scoped local food and dining recommendations from food.csv."""
     food_path = PROCESSED_DIR / "food.csv"
     exp_path = PROCESSED_DIR / "local_experiences.csv"
     if not food_path.exists():
@@ -370,7 +384,6 @@ def _recommend_local_foods(ranker, district_id: str, destination: str, limit: in
     if scoped.empty:
         return []
 
-    # Enrich missing average_cost_npr from food-related local_experiences when available
     food_exp_costs: list[float] = []
     if exp_path.exists():
         try:
@@ -426,6 +439,7 @@ def _recommend_local_foods(ranker, district_id: str, destination: str, limit: in
     return results
 
 
+# Build actionable upgrade suggestions and money-saving alternatives based on the user's trip budget
 def _build_budget_recommendations(
     *,
     ranker,
@@ -440,7 +454,6 @@ def _build_budget_recommendations(
     accommodation_options: list[dict],
     local_foods: list[dict],
 ) -> dict:
-    """Build budget-aware upgrade suggestions and cheaper alternatives from verified data."""
     baseline_total = float(baseline_budget.get("total") or 0.0)
     selected_hotel_cost = float(
         selected_accommodation.get("total_cost_npr")
@@ -453,7 +466,6 @@ def _build_budget_recommendations(
     upgrade_options: list[dict] = []
     cheaper_alternatives: list[dict] = []
 
-    # 1. Paid Activity & Experience Upgrades from activities.csv & local_experiences.csv
     act_path = PROCESSED_DIR / "activities.csv"
     exp_path = PROCESSED_DIR / "local_experiences.csv"
 
@@ -540,7 +552,6 @@ def _build_budget_recommendations(
         except Exception:
             pass
 
-    # Sort paid candidates by moderate total cost so "slight budget increase" items come first
     paid_candidates.sort(key=lambda item: float(item["total_cost_npr"]))
     seen_titles: set[str] = set()
     for candidate in paid_candidates:
@@ -570,7 +581,6 @@ def _build_budget_recommendations(
         if len(upgrade_options) >= 3:
             break
 
-    # 2. Hotel Upgrade Option from accommodation_options
     better_hotels = [
         opt for opt in (accommodation_options or [])
         if str(opt.get("hotel_name") or "").strip() != selected_hotel_name
@@ -603,7 +613,6 @@ def _build_budget_recommendations(
             "description": f"Higher-tier stay in {destination} at {up_hotel.get('hotel_name')}.",
         })
 
-    # 3. Cheaper Alternatives (Lower-cost hotels, street food, and low-cost/free experiences)
     cheaper_hotels = [
         opt for opt in (accommodation_options or [])
         if str(opt.get("hotel_name") or "").strip() != selected_hotel_name
@@ -681,8 +690,8 @@ def _build_budget_recommendations(
     }
 
 
+# Extract valid Nepal GPS coordinates of all scheduled attractions so hotels can be picked near daily stops
 def _collect_planned_attraction_points(days: list[dict]) -> list[tuple[float, float]]:
-    """Extract valid (latitude, longitude) coordinates for all scheduled daily attractions."""
     points: list[tuple[float, float]] = []
     for day in days or []:
         if not isinstance(day, dict):
@@ -697,6 +706,7 @@ def _collect_planned_attraction_points(days: list[dict]) -> list[tuple[float, fl
     return points
 
 
+# Choose the best hotel option by balancing proximity to planned attractions, budget share, and hotel quality
 def _select_best_accommodation(
     accommodation_options: list[dict],
     *,
@@ -707,16 +717,10 @@ def _select_best_accommodation(
     round_trip_transport_total: float,
     is_luxury: bool = False,
 ) -> dict:
-    """
-    Pick the best real hotel balancing:
-      1. Proximity to planned daily attractions and destination center,
-      2. Mid-range value and budget share (never spending >42-50% of a small/normal
-         trip budget on a high-end hotel when closer/more affordable options exist),
-      3. Overall accommodation match quality.
-    """
     if len(accommodation_options) == 1:
         return accommodation_options[0]
 
+    # Set target and maximum share of the total trip budget that accommodation should consume
     max_hotel_share = 0.48 if is_luxury else 0.42
     ideal_hotel_share = 0.38 if is_luxury else 0.30
     mid_range_night_cap = 10000.0 if is_luxury else 5000.0
@@ -742,6 +746,7 @@ def _select_best_accommodation(
         if dest_km is None:
             dest_km = 12.0 if not has_hotel_coords else 5.0
 
+        # Compute average distance from this hotel to all scheduled daily attractions
         if attraction_points and has_hotel_coords:
             dists = [
                 haversine_km(hotel_lat, hotel_lon, alat, alon)
@@ -758,9 +763,9 @@ def _select_best_accommodation(
         if not has_hotel_coords:
             proximity_score *= 0.65
 
+        # Score how well the hotel's total stay cost fits within the user's trip budget
         budget_share = stay_total / max(1.0, float(user_budget))
         if budget_share <= ideal_hotel_share:
-            # Prefer solid mid-range value without penalizing slightly cheaper stays.
             budget_score = 1.0 - max(0.0, (ideal_hotel_share - budget_share) * 0.25)
         elif budget_share <= max_hotel_share:
             span = max(0.01, max_hotel_share - ideal_hotel_share)
@@ -768,7 +773,6 @@ def _select_best_accommodation(
         else:
             budget_score = max(0.0, 0.35 - (budget_share - max_hotel_share) * 1.5)
 
-        # Discourage high-end/luxury hotels on non-luxury trips.
         if not is_luxury:
             if night_price > mid_range_night_cap:
                 budget_score *= 0.55
@@ -783,7 +787,7 @@ def _select_best_accommodation(
         )
         scored.append((opt, selection_score, stay_total, combined_dist_km))
 
-    # Tier 1: Strictly under max_hotel_share (<= 42% of budget) and leaves room after transport
+    # Tier 1: Prefer hotels within the target budget share that leave room for transport and daily expenses
     tier1 = [
         entry for entry in scored
         if entry[2] <= float(user_budget) * max_hotel_share
@@ -793,7 +797,7 @@ def _select_best_accommodation(
         tier1.sort(key=lambda entry: (-entry[1], entry[3], entry[2]))
         return tier1[0][0]
 
-    # Tier 2: Strictly under 50% of total trip budget
+    # Tier 2: Accept hotels costing under half of total budget, otherwise fall back to cheapest stay
     tier2 = [
         entry for entry in scored
         if entry[2] < float(user_budget) * 0.50
@@ -802,19 +806,14 @@ def _select_best_accommodation(
         tier2.sort(key=lambda entry: (-entry[1], entry[2], entry[3]))
         return tier2[0][0]
 
-    # Tier 3: Tight budget — choose the most affordable option, tie-broken by closeness to attractions
     scored.sort(key=lambda entry: (entry[2], entry[3], -entry[1]))
     return scored[0][0]
 
 
+# Main itinerary service class that runs both the activity-only pipeline and the full end-to-end trip pipeline
 class ItineraryService:
-    """
-    Main service responsible for constructing a Smart Trip itinerary.
 
-    Transportation is obtained from the official DoTM fare dataset
-    through TransportationService.
-    """
-
+    # Initialize the itinerary service with an optional custom transportation service instance
     def __init__(
         self,
         transport_service: Optional[TransportationService] = None,
@@ -823,10 +822,8 @@ class ItineraryService:
             transport_service or TransportationService()
         )
 
-    # ------------------------------------------------------------------
-    # ATTRACTIONS / ACTIVITIES
-    # ------------------------------------------------------------------
 
+    # Rank attractions for a destination, schedule them into daily slots, and optimize stop order with ItineraryGA
     def generate_activity_itinerary(
         self,
         destination: str,
@@ -839,13 +836,8 @@ class ItineraryService:
         preferred_duration_hours: float = 2.0,
         top_k: int = 20,
     ):
-        """
-        Generate a destination-specific activity itinerary.
 
-        Pipeline:
-            RecommendationRanker -> GreedyScheduler -> ItineraryGA
-        """
-
+        # Step 1: Validate inputs and confirm destination belongs to Smart Trip AI's seven trained districts
         if not destination:
             raise ValueError("Destination is required.")
 
@@ -860,6 +852,7 @@ class ItineraryService:
             longitude=user_longitude,
         )
         district_id = str(destination_scope.get("district_id") or "").strip().lower()
+        # Snap user coordinates to the resolved destination hub when caller passed origin or out-of-district coords
         resolved_coords = destination_coordinates(ranker, destination_scope)
         if resolved_coords is not None:
             if not is_within_nepal_bounds(user_latitude, user_longitude):
@@ -897,6 +890,7 @@ class ItineraryService:
             district_catalog["district_id"].astype(str).str.strip().str.lower() == district_id
         ]
 
+        # Step 2: Prepare search radii and daily time-window profiles for GreedyScheduler
         capacity = max(1, number_of_days * MAX_ATTRACTIONS_PER_DAY)
         effective_top_k = min(max(int(top_k), min(capacity, 12)), capacity)
         search_radii = list(dict.fromkeys([
@@ -921,6 +915,7 @@ class ItineraryService:
         best_relaxation = {"search_radius_km": max_distance_km, "schedule": "standard"}
         last_error: Optional[Exception] = None
 
+        # Step 3: Search across interest profiles and radii to schedule as many valid attractions as possible
         interest_profiles = _interest_search_profiles(interests)
         dataset_interests = [
             str(column).replace("interest_", "").strip().lower()
@@ -1026,6 +1021,7 @@ class ItineraryService:
             if best_schedule is not None and len(best_recommendations) >= effective_top_k and profile_index == 0:
                 break
 
+        # Step 4: Best-effort fallback schedule if strict greedy time windows could not place remote mountain stops
         if best_schedule is None:
             fallback_ranked = []
             for profile in interest_profiles:
@@ -1116,6 +1112,7 @@ class ItineraryService:
             number_of_days,
         )
 
+        # Step 5: Refine day-to-day route order and interest diversity using the Itinerary Genetic Algorithm
         itinerary_ga = ItineraryGA(
             population_size=40,
             generations=80,
@@ -1172,6 +1169,7 @@ class ItineraryService:
             },
         }
 
+    # Run the complete Smart Trip AI pipeline combining activities, transport, hotel stay, food, and budget GA
     def generate_full_itinerary(
         self,
         *,
@@ -1195,6 +1193,7 @@ class ItineraryService:
         travel_type: Optional[str] = None,
     ) -> Dict[str, Any]:
 
+        # Step 1: Validate core trip parameters (origin, destination, travelers, days, and NPR budget)
         if not origin:
             raise ValueError("Origin is required.")
 
@@ -1216,9 +1215,7 @@ class ItineraryService:
         nights = max(1, number_of_days - 1)
         normalized_travel_type = str(travel_type).strip().lower() if travel_type else None
 
-        # ---------------------------------------------------------
-        # 1. ACTIVITY / ITINERARY GENERATION
-        # ---------------------------------------------------------
+        # Step 2: Generate and optimize daily sightseeing activities
         activity_result = self.generate_activity_itinerary(
             destination=destination,
             interests=interests,
@@ -1233,9 +1230,7 @@ class ItineraryService:
         user_latitude = float(activity_result.get("user_latitude", user_latitude))
         user_longitude = float(activity_result.get("user_longitude", user_longitude))
 
-        # ---------------------------------------------------------
-        # 2. TRANSPORTATION (resolved first so hotel budget respects real fares)
-        # ---------------------------------------------------------
+        # Step 3: Look up the best inter-city transportation route and fare
         transportation_service = TransportationService(
             fare_type=fare_type
         )
@@ -1263,9 +1258,7 @@ class ItineraryService:
         transport_total = one_way_fare * travelers
         round_trip_transport_total = 0.0 if is_same_place else one_way_fare * 2.0 * travelers
 
-        # ---------------------------------------------------------
-        # 3. ACCOMMODATION (near planned daily attractions + mid-range budget fit)
-        # ---------------------------------------------------------
+        # Step 4: Recommend hotels near the centroid of planned attractions and select the best fit
         planned_days = activity_result["optimized_itinerary"].get("days") or []
         attraction_points = _collect_planned_attraction_points(planned_days)
         if attraction_points:
@@ -1339,6 +1332,7 @@ class ItineraryService:
             selected_accommodation["longitude"] = round(float(search_longitude) - 0.0014, 6)
             selected_accommodation["coordinates_estimated"] = True
 
+        # Step 5: Assign realistic attraction fees and run BudgetGA to allocate spending across categories
         budget_tolerance = min(5000.0, max(500.0, float(budget) * 0.15))
         soft_budget_limit = float(budget) + budget_tolerance
         fixed_costs = (
@@ -1360,9 +1354,6 @@ class ItineraryService:
             district_id=district_id,
         )
 
-        # ---------------------------------------------------------
-        # 4. BUDGET GENETIC ALGORITHM
-        # ---------------------------------------------------------
         budget_ga = BudgetGA(
             population_size=40,
             generations=80,
@@ -1387,6 +1378,7 @@ class ItineraryService:
                 + str(budget_result.get("reason", "unknown budget constraint"))
             )
 
+        # Step 6: Compute remaining budget, local food recommendations, and upgrade/saving tips
         estimated_total = float((budget_result.get("baseline_budget") or {}).get("total") or 0.0)
         optimizer_remaining = float(budget_result.get("remaining_budget") or 0.0)
         requested_remaining = max(0.0, float(budget) - float((budget_result.get("optimized_budget") or {}).get("total") or 0.0))
@@ -1405,9 +1397,6 @@ class ItineraryService:
         if isinstance(budget_result.get("itinerary"), dict):
             budget_result["itinerary"]["budget_flexibility"] = budget_flexibility
 
-        # ---------------------------------------------------------
-        # 5. LOCAL FOODS & BUDGET INTELLIGENCE
-        # ---------------------------------------------------------
         local_foods = _recommend_local_foods(
             ranker=ranker,
             district_id=district_id,
@@ -1429,9 +1418,7 @@ class ItineraryService:
         )
         budget_result["budget_recommendations"] = budget_recommendations
 
-        # ---------------------------------------------------------
-        # 6. BUILD FINAL ITINERARY
-        # ---------------------------------------------------------
+        # Step 7: Assemble the final itinerary response payload with data source provenance
         final_itinerary = budget_result.get(
             "final_itinerary",
             budget_result.get("itinerary", {}),
@@ -1475,9 +1462,6 @@ class ItineraryService:
         final_itinerary["days"] = padded["days"]
         final_itinerary["total_attractions"] = padded["total_attractions"]
 
-        # ---------------------------------------------------------
-        # 7. SOURCE METADATA
-        # ---------------------------------------------------------
         sources = {
             "transportation": transportation_result.get(
                 "source_type",

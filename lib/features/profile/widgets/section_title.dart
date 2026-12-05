@@ -1,5 +1,9 @@
+// Reusable section heading widget for the Traveler Profile screen in Smart Trip AI.
+// Displays a bold category heading, an optional short description subtitle,
+// and an optional leading icon box to separate groups of profile cards cleanly.
 import 'package:flutter/material.dart';
 
+// Stateless heading widget used above sections like Travel Statistics and Account & Settings.
 class SectionTitle extends StatelessWidget {
   final String title;
   final String? subtitle;
@@ -12,12 +16,14 @@ class SectionTitle extends StatelessWidget {
     this.icon,
   });
 
+  // Builds the horizontal row containing the optional icon badge, bold title, and subtitle text.
   @override
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: Row(
         children: [
+          // Render a soft-tinted icon container on the left only if an icon was provided.
           if (icon != null) ...[
             Container(
               padding: const EdgeInsets.all(6),
@@ -33,6 +39,7 @@ class SectionTitle extends StatelessWidget {
             ),
             const SizedBox(width: 10),
           ],
+          // Column displaying the main section title and optional helper subtitle underneath.
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

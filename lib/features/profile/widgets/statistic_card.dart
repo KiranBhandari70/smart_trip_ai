@@ -1,5 +1,9 @@
+// Individual statistic metric card widget used inside the Profile screen in Smart Trip AI.
+// Shows a circular colored icon, a large bold number value, and a short two-line caption
+// inside a tappable white card with a soft shadow.
 import 'package:flutter/material.dart';
 
+// Stateless card widget that displays one numeric travel statistic with custom accent styling.
 class StatisticCard extends StatelessWidget {
   final IconData icon;
   final String title;
@@ -16,6 +20,7 @@ class StatisticCard extends StatelessWidget {
     this.onTap,
   });
 
+  // Builds the rounded white card containing the circular icon badge, count number, and label.
   @override
   Widget build(BuildContext context) {
     return Material(
@@ -23,6 +28,7 @@ class StatisticCard extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(20),
+        // Card container styled with a subtle tinted border and elevation shadow.
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 10),
           decoration: BoxDecoration(
@@ -43,6 +49,7 @@ class StatisticCard extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              // Circular pastel badge at the top holding the metric's icon.
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
@@ -56,6 +63,7 @@ class StatisticCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 10),
+              // Large bold number displaying the calculated statistic value.
               Text(
                 value,
                 style: const TextStyle(
@@ -65,6 +73,7 @@ class StatisticCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 4),
+              // Centered two-line title explaining what the number represents.
               Text(
                 title,
                 textAlign: TextAlign.center,

@@ -1,5 +1,10 @@
-// Mirrors ai_agent/data/processed/districts.csv, destinations.csv, and services/district_boundaries.py.
+// Master reference data and matching helpers for Smart Trip AI's seven trained Nepal districts.
+// Contains destination aliases, clean display names, Romanized Nepali phonetic normalization,
+// Levenshtein string similarity, and natural-language destination extraction from user chat messages.
+
+// List of the seven supported Nepal districts and every town, temple, lake, or trek alias mapped to each district.
 export const TRAINED_DISTRICTS = [
+  // Kaski district aliases: Pokhara city, Phewa/Begnas/Rupa lakes, Annapurna Base Camp, Mardi Himal, and Gurung villages.
   {
     name: "Kaski",
     aliases: [
@@ -79,6 +84,7 @@ export const TRAINED_DISTRICTS = [
       "pame",
     ],
   },
+  // Kathmandu district aliases: UNESCO heritage squares, stupas, temples, Thamel, Kirtipur, and surrounding valley hills.
   {
     name: "Kathmandu",
     aliases: [
@@ -147,6 +153,7 @@ export const TRAINED_DISTRICTS = [
       "matatirtha",
     ],
   },
+  // Chitwan district aliases: Chitwan National Park, Sauraha, Meghauli, Bharatpur, Devghat, and Chepang hill trails.
   {
     name: "Chitwan",
     aliases: [
@@ -190,6 +197,7 @@ export const TRAINED_DISTRICTS = [
       "lothar",
     ],
   },
+  // Lalitpur district aliases: Patan Durbar Square, Newari craft towns (Bungamati/Khokana), Godawari, and Phulchoki hill.
   {
     name: "Lalitpur",
     aliases: [
@@ -244,6 +252,7 @@ export const TRAINED_DISTRICTS = [
       "santaneshwor",
     ],
   },
+  // Bhaktapur district aliases: Bhaktapur Durbar Square, Nyatapola, Changu Narayan, Nagarkot sunrise ridge, and Thimi.
   {
     name: "Bhaktapur",
     aliases: [
@@ -284,6 +293,7 @@ export const TRAINED_DISTRICTS = [
       "kamalbinayak",
     ],
   },
+  // Mustang district aliases: Jomsom, Marpha, Kagbeni, Muktinath temple, Upper Mustang (Lo Manthang), and Chhoser caves.
   {
     name: "Mustang",
     aliases: [
@@ -332,6 +342,7 @@ export const TRAINED_DISTRICTS = [
       "thorong la",
     ],
   },
+  // Ilam district aliases: Kanyam and Fikkal tea gardens, Shree Antu sunrise viewpoint, Mai Pokhari, and Sandakpur.
   {
     name: "Ilam",
     aliases: [
@@ -405,9 +416,12 @@ export const TRAINED_DISTRICTS = [
   },
 ];
 
+// Flat array of the seven canonical district names (Kaski, Kathmandu, Chitwan, Lalitpur, Bhaktapur, Mustang, Ilam).
 export const TRAINED_DISTRICT_NAMES = TRAINED_DISTRICTS.map(({ name }) => name);
 
+// Lookup table converting lowercase aliases or abbreviations (such as "abc" or "boudha") into clean, formatted hub titles.
 const DISPLAY_PLACE_NAMES = {
+  // Canonical display titles for Kaski and Annapurna region aliases.
   pokhara: "Pokhara",
   "annapurna base camp": "Annapurna Base Camp",
   abc: "Annapurna Base Camp",
@@ -482,7 +496,7 @@ const DISPLAY_PLACE_NAMES = {
   batulechaur: "Pokhara",
   pame: "Pokhara",
 
-  // Kathmandu
+  // Canonical display titles for Kathmandu valley heritage sites, neighborhoods, and hiking trails.
   "kathmandu durbar square": "Kathmandu Durbar Square",
   basantapur: "Kathmandu Durbar Square",
   "hanuman dhoka": "Kathmandu Durbar Square",
@@ -546,7 +560,7 @@ const DISPLAY_PLACE_NAMES = {
   thankot: "Chandragiri Hills",
   matatirtha: "Chandragiri Hills",
 
-  // Chitwan
+  // Canonical display titles for Chitwan safari hubs, lakes, and hill viewpoints.
   sauraha: "Sauraha",
   "chitwan national park": "Sauraha",
   kasara: "Kasara (Chitwan National Park Headquarters)",
@@ -585,7 +599,7 @@ const DISPLAY_PLACE_NAMES = {
   tandi: "Sauraha",
   lothar: "Upardangadhi & Chepang Hill Trail",
 
-  // Lalitpur
+  // Canonical display titles for Lalitpur (Patan) squares, traditional villages, and southern hills.
   patan: "Patan",
   yala: "Yala",
   "patan durbar square": "Patan",
@@ -635,7 +649,7 @@ const DISPLAY_PLACE_NAMES = {
   kaleshwor: "Gotikhel & Simba Falls",
   santaneshwor: "Lele, Tika Bhairab & Bhattedanda",
 
-  // Bhaktapur
+  // Canonical display titles for Bhaktapur heritage squares, temples, and ridge viewpoints.
   "bhaktapur durbar square": "Bhaktapur Durbar Square",
   bhadgaon: "Bhaktapur",
   khwopa: "Bhaktapur",
@@ -671,7 +685,7 @@ const DISPLAY_PLACE_NAMES = {
   bojhini: "Nagarkot",
   kamalbinayak: "Bhaktapur Durbar Square",
 
-  // Mustang
+  // Canonical display titles for Lower and Upper Mustang villages, lakes, and border caves.
   "lower mustang": "Jomsom",
   "upper mustang": "Lo Manthang",
   jomsom: "Jomsom",
@@ -715,7 +729,7 @@ const DISPLAY_PLACE_NAMES = {
   "damodar kunda": "Lo Manthang",
   "thorong la": "Muktinath",
 
-  // Ilam
+  // Canonical display titles for Ilam tea estates, lakes, waterfalls, and sunrise hills.
   ilam: "Ilam",
   illam: "Ilam",
   elam: "Ilam",
@@ -784,12 +798,15 @@ const DISPLAY_PLACE_NAMES = {
   namsaling: "Ilam Bazaar",
 };
 
+// Converts a Romanized Nepali place name into a simplified phonetic key so common spelling variations match each other.
 export const nepaliPhoneticKey = (value = "") => {
+  // Lowercase the input, remove any trailing ", Nepal", and keep only letters and digits.
   let s = String(value || "")
     .toLowerCase()
     .replace(/,\s*nepal$/i, "")
     .replace(/[^a-z0-9]/g, "");
   if (!s) return "";
+  // Collapse aspirated consonants (chh/sh/bh/dh/th/ph/gh/kh) and vowel pairs (aa/ee/oo/ou/au) into standard base letters.
   for (const [src, dst] of [
     ["chh", "ch"],
     ["sh", "s"],
@@ -813,14 +830,17 @@ export const nepaliPhoneticKey = (value = "") => {
   ]) {
     s = s.replaceAll(src, dst);
   }
+  // Merge consecutive duplicate letters (such as "illam" -> "ilam") and return the phonetic signature.
   return s.replace(/(.)\1+/g, "$1");
 };
 
+// Computes a normalized Levenshtein edit-distance similarity score from 0.0 (completely different) to 1.0 (identical).
 export const stringSimilarity = (a = "", b = "") => {
   if (!a || !b) return 0;
   if (a === b) return 1;
   const m = a.length;
   const n = b.length;
+  // Build the dynamic programming matrix of character insertion, deletion, and substitution costs.
   const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
   for (let i = 0; i <= m; i++) dp[i][0] = i;
   for (let j = 0; j <= n; j++) dp[0][j] = j;
@@ -830,13 +850,15 @@ export const stringSimilarity = (a = "", b = "") => {
       dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
     }
   }
+  // Convert the final edit distance into a similarity ratio between 0 and 1.
   const dist = dp[m][n];
   return 1 - dist / Math.max(m, n);
 };
 
-/** Select the requested destination, ignoring place names stated as an origin. */
+// Scans a user's natural-language message to detect the intended destination while ignoring origin phrases like "from Kathmandu".
 export const extractSupportedDestination = (message = "") => {
   const text = String(message).toLowerCase();
+  // Find all whole-word matches of trained district aliases and sort them by position and longest phrase first.
   const matches = TRAINED_DISTRICTS.flatMap((district) =>
     district.aliases.map((alias) => {
       const escaped = alias.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replaceAll(" ", "\\s+");
@@ -853,10 +875,12 @@ export const extractSupportedDestination = (message = "") => {
     .sort((a, b) => a.start - b.start || (b.end - b.start) - (a.end - a.start));
 
   if (!matches.length) return null;
+  // Drop shorter alias matches that are completely inside a longer matched place name (e.g., "pokhara" vs "annapurna base camp").
   const nonOverlapping = matches.filter(
     (candidate, index) =>
       !matches.slice(0, index).some((prior) => candidate.start >= prior.start && candidate.end <= prior.end),
   );
+  // Distinguish destination prepositions ("to Pokhara", "visit Ilam") from origin prepositions ("from Kathmandu").
   const destinationContext =
     /(?:\bto|\binto|\bvisit|\bexplore|\bfor|\bgoing\s+to|\btravel(?:ing|ling)?\s+to|\bheaded\s+to)\s*$/i;
   const originContext = /\bfrom\s*$/i;
@@ -865,6 +889,7 @@ export const extractSupportedDestination = (message = "") => {
       destinationContext.test(text.slice(Math.max(0, match.start - 30), match.start)) &&
       !originContext.test(text.slice(Math.max(0, match.start - 10), match.start)),
   );
+  // Pick the explicit destination match first, or fall back to a non-origin place mention, and return its display name.
   const chosen =
     explicit.at(-1) ??
     (nonOverlapping.length > 1

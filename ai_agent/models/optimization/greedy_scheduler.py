@@ -1,25 +1,7 @@
-"""
-SmartTrip AI - Greedy Itinerary Scheduler
-
-Responsibilities:
-    1. Receive ranked attractions.
-    2. Preserve ALL selected attractions.
-    3. Distribute attractions across requested days.
-    4. Create an initial chronological schedule.
-    5. Provide day sizes for downstream GA optimization.
-
-IMPORTANT:
-    This scheduler must NOT silently remove recommended attractions.
-
-    Previous behavior:
-        attraction doesn't fit -> continue -> attraction lost
-
-    New behavior:
-        all attractions are allocated first
-        -> days are created
-        -> scheduling is performed
-        -> GA receives the complete attraction set
-"""
+# Initial Day-by-Day Greedy Scheduler for Smart Trip AI.
+# This module takes ranked attractions and builds a valid starting multi-day itinerary before Genetic Algorithm refinement.
+# It assigns exact arrival and departure times between 9:00 AM and 6:00 PM while respecting travel time and a 1:00 PM to 2:00 PM lunch break.
+# A beam-search allocator ensures every chosen attraction fits into a feasible daily slot without exceeding daily limits.
 
 import os
 import sys
@@ -31,10 +13,7 @@ from typing import Optional, Dict, List, Set, Any
 import pandas as pd
 
 
-# ============================================================================
-# PROJECT PATH
-# ============================================================================
-
+# Locate the root ai_agent directory and add it to sys.path so shared project modules resolve cleanly.
 CURRENT_DIR = os.path.dirname(
     os.path.abspath(__file__)
 )
@@ -54,10 +33,7 @@ if AI_AGENT_DIR not in sys.path:
     )
 
 
-# ============================================================================
-# CONFIGURATION
-# ============================================================================
-
+# Default daily schedule window (9:00 AM to 6:00 PM), lunch break window, travel speed, and visit duration bounds.
 DEFAULT_START_HOUR = 9.0
 DEFAULT_END_HOUR = 18.0
 
@@ -73,17 +49,12 @@ DEFAULT_MAX_VISIT_DURATION_HOURS = 4.0
 DEFAULT_MAX_ATTRACTIONS_PER_DAY = 6
 
 
-# ============================================================================
-# HELPERS
-# ============================================================================
-
+# Safely converts any numeric or comma-formatted string value into a float.
+# Takes value and a fallback default float, and returns the converted float (or default on failure).
 def safe_float(
     value: Any,
     default: float = 0.0,
 ):
-    """
-    Safely convert a value to float.
-    """
 
     if value is None:
         return default
@@ -102,12 +73,11 @@ def safe_float(
         return default
 
 
+# Safely converts any value into a trimmed string while treating None and pandas NaN values as empty strings.
+# Takes value of any type and returns a clean string.
 def safe_text(
     value: Any,
 ) -> str:
-    """
-    Safely convert a value to string.
-    """
 
     if value is None:
         return ""
@@ -126,16 +96,11 @@ def safe_text(
     return str(value).strip()
 
 
+# Converts a decimal hour (such as 13.5) into a 12-hour clock string (such as "1:30 PM").
+# Takes decimal_hour as a float and returns a formatted AM/PM time string.
 def format_time(
     decimal_hour: float,
 ) -> str:
-    """
-    Convert decimal hour to readable time.
-
-    Example:
-        9.0  -> 9:00 AM
-        13.5 -> 1:30 PM
-    """
 
     decimal_hour = max(
         0.0,
@@ -156,6 +121,7 @@ def format_time(
         )
     )
 
+    # Carry over 60 rounded minutes into the next hour cleanly.
     if minute >= 60:
 
         hour += 1
@@ -179,18 +145,18 @@ def format_time(
     )
 
 
+# Computes the straight-line great-circle distance in kilometers between two GPS coordinates using the Haversine formula.
+# Takes two latitude/longitude pairs and returns the distance in kilometers (or 0.0 if coordinates are invalid).
 def haversine_distance_km(
     lat1,
     lon1,
     lat2,
     lon2,
 ) -> float:
-    """
-    Calculate Haversine distance.
-    """
 
     try:
 
+        # Convert latitude and longitude degrees into radians for trigonometric math.
         lat1 = math.radians(
             float(lat1)
         )
@@ -217,6 +183,7 @@ def haversine_distance_km(
     dlat = lat2 - lat1
     dlon = lon2 - lon1
 
+    # Apply the Haversine formula on Earth's mean radius (6,371 km).
     a = (
         math.sin(
             dlat / 2
@@ -252,12 +219,11 @@ def haversine_distance_km(
     return 6371.0 * c
 
 
-# ============================================================================
-# GREEDY SCHEDULER
-# ============================================================================
-
+# Builds an initial feasible day-by-day travel schedule from ranked attractions using time windows and travel distances.
 class GreedyScheduler:
 
+    # Configures the scheduler with daily operating hours, lunch break hours, travel speed, and maximum stops per day.
+    # Validates max_attractions_per_day and stores all scheduling rules on the instance.
     def __init__(
         self,
         start_hour: float = DEFAULT_START_HOUR,
@@ -297,17 +263,13 @@ class GreedyScheduler:
             1,
         )
 
-    # ========================================================================
-    # VISIT DURATION
-    # ========================================================================
 
+    # Reads how many hours a traveler needs at an attraction, converting minutes to hours and clamping to [0.5, 4.0] hours.
+    # Takes an attraction row or dictionary and returns the bounded visit duration in hours.
     def get_visit_duration(
         self,
         attraction,
     ) -> float:
-        """
-        Get attraction visit duration.
-        """
 
         possible_columns = [
             "visit_duration_hours",
@@ -325,6 +287,7 @@ class GreedyScheduler:
             if value is None:
                 continue
 
+            # Parse text durations such as "90 minutes" or "2 hours" into decimal hours.
             if isinstance(
                 value,
                 str,
@@ -376,17 +339,13 @@ class GreedyScheduler:
 
         return DEFAULT_MIN_VISIT_DURATION_HOURS
 
-    # ========================================================================
-    # SCORE
-    # ========================================================================
 
+    # Extracts the numerical ranking score assigned to an attraction by the RecommendationRanker.
+    # Takes an attraction row or dictionary and returns its score as a float (or 0.0 if missing).
     def get_recommendation_score(
         self,
         attraction,
     ) -> float:
-        """
-        Get recommendation score.
-        """
 
         for key in (
             "final_score",
@@ -418,17 +377,13 @@ class GreedyScheduler:
 
         return 0.0
 
-    # ========================================================================
-    # INTERESTS
-    # ========================================================================
 
+    # Extracts the list of user interest tags matched by an attraction (handling lists, sets, tuples, or stringified lists).
+    # Takes an attraction object and returns a clean list of interest strings.
     def get_matched_interests(
         self,
         attraction,
     ) -> List[str]:
-        """
-        Get matched interests.
-        """
 
         value = attraction.get(
             "matched_interests",
@@ -476,18 +431,14 @@ class GreedyScheduler:
 
         return []
 
-    # ========================================================================
-    # DISTANCE
-    # ========================================================================
 
+    # Calculates the travel distance in kilometers from the traveler's current GPS position to the next attraction.
+    # Takes current_location dict and attraction record, and returns Haversine distance in km (or 0.0 if coordinates are missing).
     def calculate_distance(
         self,
         current_location: Dict,
         attraction,
     ) -> float:
-        """
-        Calculate distance from current location.
-        """
 
         current_lat = current_location.get(
             "latitude"
@@ -526,17 +477,13 @@ class GreedyScheduler:
             attraction_lon,
         )
 
-    # ========================================================================
-    # TRAVEL TIME
-    # ========================================================================
 
+    # Estimates travel time in hours from distance divided by average road speed, enforcing a 6-minute (0.10 hr) minimum buffer.
+    # Takes distance_km as a float and returns travel duration in hours.
     def calculate_travel_time(
         self,
         distance_km: float,
     ) -> float:
-        """
-        Calculate travel time.
-        """
 
         if distance_km <= 0:
 
@@ -550,17 +497,13 @@ class GreedyScheduler:
             DEFAULT_MIN_TRAVEL_TIME_HOURS,
         )
 
-    # ========================================================================
-    # NORMALIZE DATAFRAME
-    # ========================================================================
 
+    # Converts input attractions into a deduplicated pandas DataFrame sorted from highest to lowest final_score.
+    # Takes ranked_attractions (list or DataFrame) and returns a normalized, sorted DataFrame.
     def _normalize_candidates(
         self,
         ranked_attractions,
     ) -> pd.DataFrame:
-        """
-        Normalize ranked attractions to DataFrame.
-        """
 
         if ranked_attractions is None:
 
@@ -605,10 +548,8 @@ class GreedyScheduler:
             ranked_attractions.copy()
         )
 
-        # ----------------------------------------------------
-        # Remove duplicate attraction IDs only.
-        # ----------------------------------------------------
 
+        # Remove duplicate attraction IDs and ensure a standardized final_score column exists for sorting.
         if (
             "attraction_id"
             in candidates.columns
@@ -623,9 +564,6 @@ class GreedyScheduler:
                 )
             )
 
-        # ----------------------------------------------------
-        # Ensure score.
-        # ----------------------------------------------------
 
         if (
             "final_score"
@@ -660,9 +598,6 @@ class GreedyScheduler:
                     "final_score"
                 ] = 0.0
 
-        # ----------------------------------------------------
-        # Sort by recommendation score.
-        # ----------------------------------------------------
 
         candidates = (
             candidates.sort_values(
@@ -679,16 +614,14 @@ class GreedyScheduler:
 
         return candidates
 
-    # ========================================================================
-    # DISTRIBUTE ALL ATTRACTIONS
-    # ========================================================================
 
+    # Checks total daily capacity and calculates an even target count of attractions per day across the trip.
+    # Takes candidates DataFrame and number_of_days, raises ValueError if over capacity, and returns non-zero daily target counts.
     def _distribute_attractions(
     self,
     candidates: pd.DataFrame,
     number_of_days: int,
     ) -> List[int]:
-        """Distribute candidates without exceeding the requested days."""
 
         total = len(candidates)
         requested_days = int(number_of_days)
@@ -710,6 +643,7 @@ class GreedyScheduler:
                 "increase the configured daily attraction limit."
             )
 
+        # Divide attractions evenly across days and distribute any remainder one-by-one to the earliest days.
         base, remainder = divmod(total, requested_days)
 
         sizes = [
@@ -718,10 +652,9 @@ class GreedyScheduler:
         ]
 
         return [size for size in sizes if size > 0]
-    # ========================================================================
-    # CREATE DAY CANDIDATES
-    # ========================================================================
 
+    # Deals candidate rows round-robin across days while respecting each day's target size.
+    # Takes candidates DataFrame and day_sizes list, and returns a list of attraction row lists per day.
     def _create_day_candidates(
         self,
         candidates: pd.DataFrame,
@@ -729,12 +662,6 @@ class GreedyScheduler:
     ) -> List[
         List[pd.Series]
     ]:
-        """
-        Assign every candidate to exactly one day.
-
-        High-score attractions are distributed in a round-robin
-        pattern instead of placing all high-score items on Day 1.
-        """
 
         rows = [
             candidates.iloc[index]
@@ -752,7 +679,6 @@ class GreedyScheduler:
 
         for row in rows:
 
-            # Find next day with capacity.
             attempts = 0
 
             while (
@@ -787,6 +713,8 @@ class GreedyScheduler:
 
         return days
 
+    # Returns a stable string identifier for an attraction row using attraction_id, id, or attraction_name.
+    # Takes an attraction record and returns its unique identifier string.
     def _candidate_id(self, attraction) -> str:
         return (
             safe_text(attraction.get("attraction_id"))
@@ -794,6 +722,8 @@ class GreedyScheduler:
             or safe_text(attraction.get("attraction_name"))
         )
 
+    # Uses beam search to place all candidate attractions into feasible daily sequences that obey time windows and minimize route cost.
+    # Takes candidates DataFrame, number_of_days, start_location, and beam_width; returns the best list of daily candidate lists.
     def _allocate_feasible_candidates(
         self,
         candidates: pd.DataFrame,
@@ -801,7 +731,7 @@ class GreedyScheduler:
         start_location: Dict[str, Any],
         beam_width: int = 64,
     ) -> List[List[Any]]:
-        """Place all candidates using bounded, feasible insertion search."""
+        # Place longer-duration and higher-scoring attractions first so the hardest items are scheduled early.
         rows = [candidates.iloc[i] for i in range(len(candidates))]
         rows.sort(
             key=lambda row: (
@@ -813,6 +743,7 @@ class GreedyScheduler:
         empty = [[] for _ in range(number_of_days)]
         schedule_cache = {}
 
+        # Helper that tests whether a single day's ordered list fits inside daily hours and caches the result.
         def evaluate(day_rows, day_number):
             if not day_rows:
                 return {
@@ -849,6 +780,7 @@ class GreedyScheduler:
             schedule_cache[cache_key] = built
             return built
 
+        # Helper that scores a multi-day partial plan by combining travel distance, workload balance across days, and score order.
         def state_cost(days):
             metrics = [evaluate(day, index + 1) for index, day in enumerate(days)]
             loads = [
@@ -861,16 +793,11 @@ class GreedyScheduler:
                 m["total_distance_km"] + 10.0 * m["total_travel_time_hours"]
                 for m in metrics
             )
-            # Recommendation scores break otherwise similar placement/order ties.
             relevance_penalty = sum(
                 position * self.get_recommendation_score(row)
                 for day in days
                 for position, row in enumerate(day)
             )
-            # When loads/routes tie, prefer to use earlier trip days first.
-            # Without this occupancy tie-break, empty day tuples sorted before
-            # populated ones and the beam could push every visit to the end
-            # of a multi-day itinerary.
             occupancy_key = tuple(0 if day else 1 for day in days)
             attraction_key = tuple(
                 tuple(self._candidate_id(row) for row in day)
@@ -879,6 +806,7 @@ class GreedyScheduler:
             tie_key = (occupancy_key, attraction_key)
             return route_cost + 0.25 * balance_penalty + 0.001 * relevance_penalty, tie_key
 
+        # Expand the beam one attraction at a time, trying every valid day and insertion position and keeping the lowest-cost beam_width states.
         beam = [(empty,)]
         for candidate_index, candidate in enumerate(rows):
             next_states = {}
@@ -925,10 +853,9 @@ class GreedyScheduler:
 
         return beam[0][0]
 
-    # ========================================================================
-    # BUILD ONE DAY
-    # ========================================================================
 
+    # Builds a timed single-day itinerary from an ordered list of attractions while checking travel times, lunch break, and closing hour.
+    # Takes day candidates, day_number, start_location, and used_ids set; returns a structured day dictionary (or raises ValueError if infeasible).
     def build_day(
         self,
         candidates,
@@ -937,13 +864,6 @@ class GreedyScheduler:
         used_ids: Set[str],
         preserve_all: bool = True,
     ) -> Dict:
-        """
-        Build one day.
-
-        Activities that cannot fit within the daily window cause an
-        explicit error. The downstream GA rebuilds timestamps after
-        optimization, but must never receive an overrun as success.
-        """
 
         itinerary_items = []
 
@@ -969,6 +889,7 @@ class GreedyScheduler:
 
         interests = set()
 
+        # Walk through each candidate attraction in sequence and compute its travel leg, lunch adjustment, and visit window.
         for attraction in candidates:
 
             attraction_id = safe_text(
@@ -993,16 +914,15 @@ class GreedyScheduler:
                     )
                 )
 
+            # Skip any attraction that has already been scheduled earlier in the trip.
             if (
                 attraction_id
                 in used_ids
             ):
                 continue
 
-            # ------------------------------------------------
-            # Distance
-            # ------------------------------------------------
 
+            # Compute road distance, travel time, and expected visit duration for this stop.
             distance_km = (
                 self.calculate_distance(
                     current_location,
@@ -1022,10 +942,8 @@ class GreedyScheduler:
                 )
             )
 
-            # ------------------------------------------------
-            # Lunch.
-            # ------------------------------------------------
 
+            # Lunch-window check: if departure or visit overlaps 1:00 PM - 2:00 PM, shift start time to after lunch (2:00 PM).
             if (
                 current_time
                 >= self.lunch_start
@@ -1043,10 +961,6 @@ class GreedyScheduler:
                 + travel_time
             )
 
-            # ------------------------------------------------
-            # If activity crosses lunch,
-            # move it after lunch.
-            # ------------------------------------------------
 
             if (
                 arrival_time
@@ -1070,6 +984,7 @@ class GreedyScheduler:
                 + visit_duration
             )
 
+            # Daily end-of-day window check: raise ValueError if the visit finishes past the 6:00 PM daily cutoff.
             if visit_end > self.end_hour:
                 raise ValueError(
                     f"Cannot schedule {len(candidates)} attractions on day "
@@ -1097,6 +1012,7 @@ class GreedyScheduler:
                 else safe_float(start_location.get("longitude"), None)
             )
 
+            # Package the scheduled stop with formatted AM/PM times, scores, coordinates, and travel metrics.
             item = {
 
                 "order":
@@ -1204,6 +1120,7 @@ class GreedyScheduler:
                 item
             )
 
+            # Advance the clock and current GPS position to the end of this visit and accumulate daily totals.
             used_ids.add(
                 attraction_id
             )
@@ -1292,10 +1209,9 @@ class GreedyScheduler:
                 ),
         }
 
-    # ========================================================================
-    # MAIN SCHEDULE
-    # ========================================================================
 
+    # Main entry point that schedules ranked attractions across all requested trip days into a complete initial itinerary.
+    # Takes ranked_attractions, number_of_days, and optional starting GPS coordinates; returns the multi-day itinerary dictionary.
     def schedule(
         self,
         ranked_attractions,
@@ -1307,12 +1223,8 @@ class GreedyScheduler:
             float
         ] = None,
     ) -> Dict:
-        """
-        Generate initial itinerary.
 
-        ALL ranked attractions are preserved.
-        """
-
+        # Clean, deduplicate, and sort the input attractions by score, then validate the requested day count.
         candidates = (
             self._normalize_candidates(
                 ranked_attractions
@@ -1334,10 +1246,8 @@ class GreedyScheduler:
                 "days": [],
             }
 
-        # ----------------------------------------------------
-        # Starting location.
-        # ----------------------------------------------------
 
+        # Set the daily starting coordinates from user input or fall back to the top-ranked attraction's location.
         if (
             start_latitude is not None
             and
@@ -1382,8 +1292,7 @@ class GreedyScheduler:
                     ),
             }
 
-        # Reject count overflow up front, then allocate using duration,
-        # route distance, travel time, recommendation score, and feasibility.
+        # Verify total capacity and run the beam-search allocator to find a feasible day-by-day grouping.
         self._distribute_attractions(candidates, requested_days)
         candidate_days = self._allocate_feasible_candidates(
             candidates,
@@ -1391,10 +1300,8 @@ class GreedyScheduler:
             starting_location,
         )
 
-        # ----------------------------------------------------
-        # Build days.
-        # ----------------------------------------------------
 
+        # Build each day's exact timed schedule and confirm zero candidate attractions were dropped.
         used_ids = set()
 
         days = []
@@ -1419,9 +1326,6 @@ class GreedyScheduler:
                 day
             )
 
-        # ----------------------------------------------------
-        # INTEGRITY CHECK
-        # ----------------------------------------------------
 
         total_candidates = len(
             candidates
@@ -1449,10 +1353,8 @@ class GreedyScheduler:
                 f"{total_scheduled}."
             )
 
-        # ----------------------------------------------------
-        # Totals.
-        # ----------------------------------------------------
 
+        # Aggregate trip-wide distance, travel hours, and visit hours across all scheduled days.
         total_distance = sum(
             day.get(
                 "total_distance_km",
@@ -1477,9 +1379,6 @@ class GreedyScheduler:
             for day in days
         )
 
-        # ----------------------------------------------------
-        # Result.
-        # ----------------------------------------------------
 
         return {
 
@@ -1533,10 +1432,7 @@ class GreedyScheduler:
         }
 
 
-# ============================================================================
-# MANUAL TEST
-# ============================================================================
-
+# Quick smoke-check banner printed when greedy_scheduler.py is executed directly from the command line.
 if __name__ == "__main__":
 
     print()

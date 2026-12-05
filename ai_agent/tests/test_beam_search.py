@@ -1,8 +1,11 @@
+# This test file checks the Beam Search algorithm used for finding bus routes in Nepal.
+# It makes sure direct routes, multi-stop routes, fare classes, and invalid city names are handled properly.
 from models.transportation.beam_search import (
     BeamSearch,
 )
 
 
+# Checks that BeamSearch starts with the expected default settings (beam width 5, max 4 stops, normal bus fare).
 def test_beam_search_initializes():
 
     searcher = BeamSearch()
@@ -12,6 +15,7 @@ def test_beam_search_initializes():
     assert searcher.fare_type == "normal"
 
 
+# Checks that looking up a known direct bus route (Kakadbhitta to Pokhara) returns the exact distance and official fare.
 def test_direct_route():
 
     searcher = BeamSearch()
@@ -33,6 +37,7 @@ def test_direct_route():
     assert result.total_fare_npr == 1982.0
 
 
+# Checks that Beam Search finds at least one valid route from Kakadbhitta to Pokhara with positive distance and fare.
 def test_beam_search_finds_real_route():
 
     searcher = BeamSearch(
@@ -47,6 +52,7 @@ def test_beam_search_finds_real_route():
 
     assert len(paths) > 0
 
+    # Pick the top-ranked route and confirm its start and end cities match the request.
     best = paths[0]
 
     assert best.locations[0] == "Kakadbhitta"
@@ -56,6 +62,7 @@ def test_beam_search_finds_real_route():
     assert best.total_fare_npr > 0
 
 
+# Checks that every path returned by Beam Search actually ends at the requested destination city.
 def test_search_only_returns_destination_paths():
 
     searcher = BeamSearch(
@@ -76,6 +83,7 @@ def test_search_only_returns_destination_paths():
         )
 
 
+# Checks that Beam Search returns an empty list instead of inventing a fake route when the destination does not exist.
 def test_search_does_not_create_fake_route():
 
     searcher = BeamSearch()
@@ -88,6 +96,7 @@ def test_search_does_not_create_fake_route():
     assert paths == []
 
 
+# Checks that Beam Search returns an empty list when the starting city is not in the dataset.
 def test_unknown_origin():
 
     searcher = BeamSearch()
@@ -100,6 +109,7 @@ def test_unknown_origin():
     assert paths == []
 
 
+# Checks that passing an unsupported bus fare class raises a ValueError right away.
 def test_invalid_fare_type():
 
     try:
@@ -115,6 +125,7 @@ def test_invalid_fare_type():
         assert True
 
 
+# Checks that deluxe bus fares are higher than normal bus fares for the same route.
 def test_different_fare_types():
 
     normal = BeamSearch(
@@ -149,6 +160,7 @@ def test_different_fare_types():
     )
 
 
+# Checks that Beam Search never visits the same city twice in a loop within a single route.
 def test_no_cycles_in_paths():
 
     searcher = BeamSearch(

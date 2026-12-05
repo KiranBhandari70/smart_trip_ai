@@ -1,3 +1,6 @@
+// Main Traveler Profile screen for the Smart Trip AI Flutter app.
+// Displays the user's header banner, travel statistics, AI personalization insights,
+// avatar/photo picker, personal info editor, biometric login toggle, password dialog, and account controls.
 import 'dart:convert';
 import 'dart:io';
 
@@ -22,6 +25,7 @@ import '../widgets/statistics_grid.dart';
 import 'my_trips_screen.dart';
 import 'profile_feature_screens.dart';
 
+// Stateful screen widget representing the main Traveler Profile tab.
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
 
@@ -29,9 +33,12 @@ class ProfileScreen extends StatefulWidget {
   State<ProfileScreen> createState() => _ProfileScreenState();
 }
 
+// State class managing profile statistics, AI persona calculation, security sheets, and account dialogs.
 class _ProfileScreenState extends State<ProfileScreen> {
+  // LocalAuthentication instance used to check fingerprint or face unlock hardware support.
   final LocalAuthentication _localAuth = LocalAuthentication();
 
+  // Refreshes the user's saved trips and chat history sessions after the screen first mounts.
   @override
   void initState() {
     super.initState();
@@ -40,6 +47,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     });
   }
 
+  // Fetches both saved itineraries and chat sessions in parallel so profile stats stay up to date.
   Future<void> _refreshData() async {
     final auth = context.read<AuthProvider>();
     final tripProvider = context.read<TripProvider>();
@@ -53,6 +61,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
+  // Calculates weighted frequency scores for travel interest categories across preferences, trips, and chats.
   Map<String, int> _computeInterestCounts(
     Map<String, dynamic> user,
     List<dynamic> trips,
@@ -60,6 +69,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   ) {
     final counts = <String, int>{};
 
+    // Normalizes raw interest keywords into clean Nepal travel categories and adds to their score.
     void increment(String raw, [int weight = 1]) {
       final clean = raw.trim().toLowerCase();
       if (clean.isEmpty) return;
@@ -104,6 +114,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       counts[normalized] = (counts[normalized] ?? 0) + weight;
     }
 
+    // Count interests explicitly saved in the user's account travel preferences with high weight.
     final prefs = user['travelPreferences'] is Map
         ? Map<String, dynamic>.from(user['travelPreferences'] as Map)
         : <String, dynamic>{};
@@ -113,6 +124,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       }
     }
 
+    // Scan all saved trips, their preferences, and daily matched activity tags for interest signals.
     for (final rawTrip in trips) {
       if (rawTrip is! Map) continue;
       final trip = Map<String, dynamic>.from(rawTrip);
@@ -143,6 +155,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       }
     }
 
+    // Check recent user chat messages for travel interest keywords like trekking, heritage, or safari.
     for (final msg in chatProvider.messages) {
       if (msg.sender != MessageSender.user) continue;
       final text = msg.text.toLowerCase();
@@ -167,6 +180,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       }
     }
 
+    // Also scan saved chat session titles so past conversations contribute to the AI persona.
     for (final s in chatProvider.chatSessions) {
       if (s is! Map) continue;
       final title = (s['title'] ?? '').toString().toLowerCase();
@@ -184,17 +198,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
       }
     }
 
+    // Provide sensible starter Nepal interest scores for brand-new accounts with no history yet.
     if (counts.isEmpty) {
       counts['Nature & Mountains'] = 3;
       counts['Culture & Heritage'] = 2;
       counts['Adventure & Trekking'] = 2;
     }
 
+    // Sort interest categories from highest frequency to lowest before returning.
     final sortedEntries = counts.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
     return Map<String, int>.fromEntries(sortedEntries);
   }
 
+  // Maps the user's top-scoring interest category to a friendly AI Travel Personality badge title.
   String _derivePersonalityLabel(Map<String, int> interestCounts) {
     if (interestCounts.isEmpty) return 'Himalayan Explorer';
     final top = interestCounts.keys.first.toLowerCase();
@@ -219,6 +236,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return 'Personalized Nepal Explorer';
   }
 
+  // Counts how many unique Nepal destinations appear across the user's saved trips and saved places.
   int _computeUniqueDestinationsCount(
     List<dynamic> trips,
     Map<String, dynamic> user,
@@ -242,6 +260,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return destinations.length;
   }
 
+  // Lets the user pick an image file under 4 MB from their phone, encodes it as base64, and saves it.
   Future<void> _pickImageFromDevice() async {
     final auth = context.read<AuthProvider>();
     final messenger = ScaffoldMessenger.of(context);
@@ -254,6 +273,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (filePath == null || !mounted) return;
       final file = File(filePath);
       final bytes = await file.readAsBytes();
+      // Reject images larger than 4 MB so profile payloads stay fast and lightweight.
       if (bytes.length > 4 * 1024 * 1024) {
         if (!mounted) return;
         messenger.showSnackBar(
@@ -263,6 +283,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         );
         return;
       }
+      // Convert image bytes into a base64 data URI and persist to the backend user profile.
       final base64Str = 'data:image/jpeg;base64,${base64Encode(bytes)}';
       if (!mounted) return;
       final res = await auth.updateProfile({
@@ -286,6 +307,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
+  // Opens a bottom sheet where users can either upload a device photo or pick a Nepal preset avatar.
   void _showAvatarPickerSheet(Map<String, dynamic> user) {
     final currentAvatar = (user['profilePicture'] ?? '').toString();
     final auth = context.read<AuthProvider>();
@@ -329,6 +351,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600),
                 ),
                 const SizedBox(height: 16),
+                // Button to launch the native device gallery picker.
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton.icon(
@@ -354,6 +377,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
                 ),
                 const SizedBox(height: 14),
+                // Grid of themed Nepal Explorer preset avatars (Everest, Phewa, Stupa, Rhino, Tea Hills).
                 Center(
                   child: Wrap(
                     spacing: 18,
@@ -439,6 +463,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  // Opens a modal bottom sheet form allowing the user to edit their full name, phone number, and bio.
   void _showEditProfileSheet(Map<String, dynamic> user) {
     final nameCtrl = TextEditingController(
       text: (user['name'] ?? '').toString(),
@@ -504,6 +529,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ),
                     ),
                     const SizedBox(height: 12),
+                    // Read-only verified email field so users can see which email is linked.
                     TextField(
                       enabled: false,
                       controller: TextEditingController(
@@ -554,6 +580,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       label: const Text('Change Profile Picture'),
                     ),
                     const SizedBox(height: 18),
+                    // Submit button that sends updated personal fields to AuthProvider.updateProfile.
                     SizedBox(
                       width: double.infinity,
                       child: ElevatedButton(
@@ -603,6 +630,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  // Shows a dialog where the user enters their current password and sets a new verified password.
   void _showChangePasswordDialog() {
     final currentCtrl = TextEditingController();
     final newCtrl = TextEditingController();
@@ -662,6 +690,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   onPressed: () => Navigator.pop(ctx),
                   child: const Text('Cancel'),
                 ),
+                // Validates password length and confirmation match before calling AuthProvider.changePassword.
                 ElevatedButton(
                   onPressed: loading
                       ? null
@@ -717,6 +746,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  // Opens the Privacy & Security sheet with a biometric login switch and a Terms & Privacy link.
   void _showPrivacySecuritySheet(AuthProvider authProvider) {
     final messenger = ScaffoldMessenger.of(context);
     showModalBottomSheet(
@@ -739,6 +769,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
                   ),
                   const SizedBox(height: 12),
+                  // Toggle switch that verifies fingerprint/face support before enabling biometric sign-in.
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text(
@@ -798,6 +829,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     },
                   ),
                   const Divider(),
+                  // Link tile navigating to the Terms & Privacy Policy screen.
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: const Icon(
@@ -831,6 +863,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  // Opens the Help & Travel Support bottom sheet containing expandable FAQs and Nepal helpline details.
   void _showHelpSupportSheet() {
     showModalBottomSheet(
       context: context,
@@ -864,6 +897,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 'Your account is deactivated for 15 days. Logging back in within 15 days restores everything automatically; otherwise it is permanently deleted after 15 days.',
               ),
               const SizedBox(height: 10),
+              // Support contact box showing support email and the Nepal Tourist Police emergency number.
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
@@ -891,6 +925,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  // Helper widget that renders a single collapsible FAQ question-and-answer item.
   Widget _buildFaqTile(String q, String a) {
     return ExpansionTile(
       tilePadding: EdgeInsets.zero,
@@ -914,6 +949,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  // Displays a confirmation dialog before logging the user out and returning to LoginScreen.
   Future<void> _confirmLogout(AuthProvider authProvider) async {
     final navigator = Navigator.of(context);
     final confirmed = await showDialog<bool>(
@@ -954,6 +990,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
+  // Shows a warning dialog explaining the 15-day account deactivation and permanent deletion rule.
   Future<void> _confirmDeactivateDeleteAccount(
     AuthProvider authProvider,
   ) async {
@@ -998,6 +1035,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ),
     );
 
+    // If confirmed, deactivate the account on the backend and redirect the user to LoginScreen.
     if (confirmed == true && mounted) {
       final result = await authProvider.deactivateAccount();
       if (!mounted) return;
@@ -1027,23 +1065,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
+  // Builds the full Traveler Profile page, computing live stats and laying out all menu sections.
   @override
   Widget build(BuildContext context) {
     final authProvider = context.watch<AuthProvider>();
     final tripProvider = context.watch<TripProvider>();
     final chatProvider = context.watch<ChatProvider>();
 
+    // Fall back to default placeholder user info if authProvider.user has not loaded yet.
     final user = authProvider.user ??
         <String, dynamic>{
           'name': 'Nepal Traveler',
           'email': 'traveler@smarttripai.com',
         };
 
+    // Derive AI travel interests and personality label from user preferences, trips, and chats.
     final trips = tripProvider.userTrips;
     final interestCounts = _computeInterestCounts(user, trips, chatProvider);
     final personalityLabel = _derivePersonalityLabel(interestCounts);
     final topInterests = interestCounts.keys.take(4).toList();
 
+    // Calculate summary counts for the three-card Travel Statistics grid.
     final totalTripsPlanned =
         chatProvider.chatSessions.length > trips.length
             ? chatProvider.chatSessions.length
@@ -1079,7 +1121,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // 1. Profile Header
+                // Top gradient profile card with avatar picker, AI persona pill, and Edit Profile button.
                 ProfileHeader(
                   user: user,
                   travelPersonalityLabel: personalityLabel,
@@ -1089,7 +1131,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
                 const SizedBox(height: 24),
 
-                // 2. Travel Statistics
+                // Travel Statistics section displaying Total Trips, Destinations Explored, and Saved Trips.
                 const SectionTitle(
                   title: 'Travel Statistics',
                   subtitle: 'Your Nepal journey footprint & planned adventures',
@@ -1102,7 +1144,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
                 const SizedBox(height: 26),
 
-                // 3. Travel Management Section
+                // Travel Management menu tiles for My Trips and My Wishlist.
                 const SectionTitle(
                   title: 'Travel Management',
                   subtitle: 'Organize itineraries & bucket-list destinations',
@@ -1132,7 +1174,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
                 const SizedBox(height: 22),
 
-                // 4. Personalization Section
+                // AI Personalization menu tiles for AI Recommendations, Personality, and Budget & Expenses.
                 const SectionTitle(
                   title: 'AI Personalization',
                   subtitle: 'Your travel persona, recommendations & budgets',
@@ -1187,7 +1229,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
                 const SizedBox(height: 22),
 
-                // 5. Account and Settings Section
+                // Account & Settings menu cards for personal info, security, password, support, about, logout, and delete.
                 const SectionTitle(
                   title: 'Account & Settings',
                   subtitle: 'Security, profile details & account controls',
@@ -1248,6 +1290,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
         ),
       ),
+      // Bottom navigation bar highlighting the Profile tab and allowing quick switching to AI Chat, Plan Trip, or My Trips.
       bottomNavigationBar: NavigationBar(
         selectedIndex: 3,
         backgroundColor: Colors.white,

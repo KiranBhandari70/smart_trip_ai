@@ -1,11 +1,16 @@
+// Shared PDF footer widget used across all exported itinerary pages in Smart Trip AI.
+// Shows the app attribution, export date, and current page number at the bottom of each page.
+
 import 'package:intl/intl.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import '../../../core/constants/pdf_theme.dart';
 
+// Builds the horizontal footer bar with branding, formatted date, and page counter.
 pw.Widget buildFooter(pw.Context context) {
   return pw.Container(
     padding: const pw.EdgeInsets.only(top: 10),
+    // Spread the three footer labels evenly across the bottom of the PDF page.
     child: pw.Row(
       mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
       children: [

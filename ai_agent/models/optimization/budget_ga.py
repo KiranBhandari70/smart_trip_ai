@@ -1,37 +1,7 @@
-"""
-SmartTrip AI - Budget Genetic Algorithm
-
-Optimizes the estimated budget of an itinerary.
-
-Pipeline:
-
-    RecommendationRanker
-            ↓
-    GreedyScheduler
-            ↓
-    ItineraryGA
-            ↓
-    BudgetGA
-            ↓
-    Budget-optimized itinerary
-
-The Budget GA does NOT replace recommendation or itinerary generation.
-
-Its responsibility is to estimate and optimize the allocation of:
-
-    - Accommodation
-    - Food
-    - Transport
-    - Attractions / Activities
-    - Miscellaneous
-
-All monetary values are NPR.
-
-Accommodation integration is backward-compatible:
-    - Existing callers can continue using the old cost-per-night model.
-    - When AccommodationService data is supplied, the real selected
-      accommodation cost is used as a fixed cost.
-"""
+# Budget Genetic Algorithm for Smart Trip AI.
+# This module balances trip spending across five categories: accommodation, food, transport, attractions, and miscellaneous costs.
+# It respects real hotel and bus fare quotes as fixed costs while scaling flexible expenses to stay within the traveler's total budget.
+# Over multiple generations, it evolves spending ratios using selection, crossover, mutation, and elitism to find a realistic budget split.
 
 import copy
 import math
@@ -43,10 +13,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import pandas as pd
 
 
-# ============================================================================
-# PROJECT PATH
-# ============================================================================
-
+# Locate the root ai_agent folder and add it to sys.path so project modules can be imported smoothly.
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 AI_AGENT_DIR = os.path.abspath(
     os.path.join(CURRENT_DIR, "..", "..")
@@ -56,10 +23,7 @@ if AI_AGENT_DIR not in sys.path:
     sys.path.insert(0, AI_AGENT_DIR)
 
 
-# ============================================================================
-# DATA PATH
-# ============================================================================
-
+# Point to the processed CSV data directory and the food price dataset used for meal cost estimates.
 DATA_DIR = os.path.join(
     AI_AGENT_DIR,
     "data",
@@ -72,16 +36,14 @@ FOOD_FILE = os.path.join(
 )
 
 
-# ============================================================================
-# DEFAULT GA CONFIGURATION
-# ============================================================================
-
+# Default Genetic Algorithm settings controlling population size, number of generations, and evolutionary rates.
 DEFAULT_POPULATION_SIZE = 40
 DEFAULT_GENERATIONS = 80
 DEFAULT_MUTATION_RATE = 0.15
 DEFAULT_CROSSOVER_RATE = 0.85
 DEFAULT_ELITE_SIZE = 4
 
+# Fallback daily cost estimates in Nepalese Rupees (NPR) when real dataset quotes are not provided.
 DEFAULT_FOOD_COST_PER_PERSON_PER_DAY = 1200.0
 DEFAULT_ACCOMMODATION_COST_PER_ROOM_PER_NIGHT = 3000.0
 DEFAULT_TRANSPORT_COST_PER_PERSON_PER_DAY = 800.0
@@ -89,7 +51,7 @@ DEFAULT_MISC_COST_PER_PERSON_PER_DAY = 300.0
 
 DEFAULT_MIN_ATTRACTION_COST = 0.0
 
-# Default budget allocation targets.
+# Standard starting budget split percentages across the five trip spending categories.
 DEFAULT_ALLOCATION = {
     "accommodation": 0.35,
     "food": 0.25,
@@ -99,21 +61,19 @@ DEFAULT_ALLOCATION = {
 }
 
 
-# ============================================================================
-# HELPERS
-# ============================================================================
-
+# Safely converts numbers, currency strings (like "NPR 1,200"), or price ranges (like "500-700") into a float.
+# Uses value and a fallback default float as inputs, and returns the cleaned numeric float value.
 def safe_float(
     value: Any,
     default: float = 0.0,
 ) -> float:
-    """Safely convert a value to float."""
 
     if value is None:
         return default
 
     try:
 
+        # If the input is text, strip currency labels and commas, and average any hyphen-separated price range.
         if isinstance(value, str):
 
             text = value.strip()
@@ -129,7 +89,6 @@ def safe_float(
                 .strip()
             )
 
-            # Handle simple ranges.
             if "-" in text:
 
                 parts = text.split("-")
@@ -159,12 +118,13 @@ def safe_float(
         return default
 
 
+# Restricts a numeric value so it stays between a given minimum and maximum bound.
+# Takes value, minimum, and maximum floats, and returns the bounded float.
 def clamp(
     value: float,
     minimum: float,
     maximum: float,
 ) -> float:
-    """Clamp value between minimum and maximum."""
 
     return max(
         minimum,
@@ -172,42 +132,8 @@ def clamp(
     )
 
 
-# ============================================================================
-# BUDGET GENETIC ALGORITHM
-# ============================================================================
-
+# Genetic Algorithm optimizer that computes baseline trip costs and evolves an affordable spending breakdown.
 class BudgetGA:
-    """
-    Genetic Algorithm for budget optimization.
-
-    A chromosome contains spending allocation percentages:
-
-        accommodation
-        food
-        transport
-        attractions
-        miscellaneous
-
-    The GA finds an allocation that satisfies the user's budget while
-    maintaining reasonable spending proportions.
-
-    Accommodation behavior:
-
-        OLD:
-            accommodation_cost_per_night
-            × rooms
-            × nights
-
-        NEW:
-            When accommodation_result is supplied, the actual selected
-            accommodation cost from AccommodationService is treated as
-            a fixed real-world cost.
-
-            The remaining budget is then available to the existing
-            budget optimization logic.
-
-    The original five-category chromosome is intentionally preserved.
-    """
 
     CATEGORIES = [
         "accommodation",
@@ -217,6 +143,8 @@ class BudgetGA:
         "miscellaneous",
     ]
 
+    # Sets up the BudgetGA optimizer with evolutionary parameters, fallback daily rates, and local food price data.
+    # Accepts GA settings (population, generations, rates, seed) and default per-unit NPR costs; initializes instance state.
     def __init__(
         self,
         population_size: int = DEFAULT_POPULATION_SIZE,
@@ -238,6 +166,7 @@ class BudgetGA:
             DEFAULT_MISC_COST_PER_PERSON_PER_DAY
         ),
     ):
+        # Clamp GA settings to safe valid ranges so evolution always has enough chromosomes and elites.
         self.population_size = max(
             4,
             population_size,
@@ -268,10 +197,12 @@ class BudgetGA:
             ),
         )
 
+        # Use a dedicated seeded random generator so test runs are reproducible.
         self.random = random.Random(
             random_seed
         )
 
+        # Store non-negative fallback rates for food, hotel rooms, transport, and miscellaneous daily spending.
         self.food_cost_per_person_per_day = (
             max(
                 0.0,
@@ -300,15 +231,13 @@ class BudgetGA:
             )
         )
 
-        # Load food data if available.
+        # Preload the processed food dataset once so meal estimates can look up real local prices.
         self.food_df = self._load_food_data()
 
-    # ========================================================================
-    # DATA
-    # ========================================================================
 
+    # Loads the processed food CSV file into a pandas DataFrame with lowercase column names.
+    # Takes no extra arguments and returns the loaded DataFrame (or an empty DataFrame if missing or unreadable).
     def _load_food_data(self) -> pd.DataFrame:
-        """Load processed food data."""
 
         if not os.path.exists(FOOD_FILE):
             return pd.DataFrame()
@@ -331,15 +260,13 @@ class BudgetGA:
         except Exception:
             return pd.DataFrame()
 
-    # ========================================================================
-    # ITINERARY EXTRACTION
-    # ========================================================================
 
+    # Extracts the list of daily schedule dictionaries from an itinerary dictionary or list.
+    # Takes the itinerary object and returns a list of day dictionaries (or an empty list if none exist).
     def _get_days(
         self,
         itinerary: Any,
     ) -> List[Dict[str, Any]]:
-        """Extract itinerary days."""
 
         if itinerary is None:
             return []
@@ -377,11 +304,12 @@ class BudgetGA:
 
         return []
 
+    # Pulls the scheduled attraction or activity items out of a single day dictionary.
+    # Checks common keys like "attractions", "schedule", or "items" and returns the matching list.
     def _get_day_items(
         self,
         day: Dict[str, Any],
     ) -> List[Any]:
-        """Extract itinerary items."""
 
         if not isinstance(
             day,
@@ -408,11 +336,12 @@ class BudgetGA:
 
         return []
 
+    # Reads the human-readable name of an attraction or activity item.
+    # Takes an item string or dictionary and returns its display name (or "Unknown" if missing).
     def _get_name(
         self,
         item: Any,
     ) -> str:
-        """Get attraction/activity name."""
 
         if isinstance(
             item,
@@ -441,19 +370,13 @@ class BudgetGA:
 
         return "Unknown"
 
-    # ========================================================================
-    # COST EXTRACTION
-    # ========================================================================
 
+    # Looks up the per-person entry fee or cost in NPR for a single attraction dictionary.
+    # Takes an item dictionary and returns the non-negative float cost, or None if no price field is present.
     def _get_attraction_cost(
         self,
         item: Any,
     ) -> Optional[float]:
-        """
-        Extract attraction/activity cost.
-
-        Returns None when no price is present; unknown fees are not free.
-        """
 
         if not isinstance(
             item,
@@ -484,11 +407,12 @@ class BudgetGA:
 
         return None
 
+    # Reads the destination city or region name from the top-level itinerary dictionary.
+    # Takes the itinerary object and returns the destination string if found, or None otherwise.
     def _get_destination(
         self,
         itinerary: Any,
     ) -> Optional[str]:
-        """Try to determine itinerary destination."""
 
         if isinstance(
             itinerary,
@@ -507,31 +431,13 @@ class BudgetGA:
 
         return None
 
-    # ========================================================================
-    # ACCOMMODATION EXTRACTION
-    # ========================================================================
 
+    # Standardizes hotel recommendation output into a clean dictionary with rooms, nightly price, nights, and total cost.
+    # Takes an optional accommodation_result dictionary and returns normalized hotel pricing details.
     def _extract_accommodation_result(
     self,
     accommodation_result: Optional[Dict[str, Any]],
     ) -> Dict[str, Any]:
-        """
-        Normalize accommodation data returned by AccommodationService.
-
-        Supports the exact AccommodationService response fields:
-
-            hotel_name
-            room_name
-            capacity_per_room
-            rooms
-            nights
-            price_per_night_npr
-            nightly_cost_npr
-            total_cost_npr
-            price_source
-
-        Also keeps compatibility with older/alternate field names.
-        """
 
         if not accommodation_result:
             return {
@@ -545,10 +451,8 @@ class BudgetGA:
                 "price_source": None,
             }
 
-        # ------------------------------------------------------------
-        # Rooms
-        # ------------------------------------------------------------
 
+        # Parse room count and room guest capacity safely from the hotel quote.
         rooms = max(
             1,
             int(
@@ -562,14 +466,6 @@ class BudgetGA:
             ),
         )
 
-        # ------------------------------------------------------------
-        # Capacity
-        #
-        # AccommodationService uses:
-        #     capacity_per_room
-        #
-        # Keep capacity as the normalized internal field.
-        # ------------------------------------------------------------
 
         capacity_value = accommodation_result.get(
             "capacity_per_room",
@@ -592,15 +488,8 @@ class BudgetGA:
                     parsed_capacity
                 )
 
-        # ------------------------------------------------------------
-        # Price per night
-        #
-        # AccommodationService uses:
-        #     price_per_night_npr
-        #
-        # Fallbacks preserve compatibility.
-        # ------------------------------------------------------------
 
+        # Extract the nightly room price, number of nights, and total stay cost across supported field names.
         price_per_night = safe_float(
             accommodation_result.get(
                 "price_per_night_npr",
@@ -621,9 +510,6 @@ class BudgetGA:
             0.0,
         )
 
-        # ------------------------------------------------------------
-        # Nights
-        # ------------------------------------------------------------
 
         nights = max(
             0,
@@ -638,12 +524,6 @@ class BudgetGA:
             ),
         )
 
-        # ------------------------------------------------------------
-        # Total accommodation cost
-        #
-        # AccommodationService uses:
-        #     total_cost_npr
-        # ------------------------------------------------------------
 
         total_cost = safe_float(
             accommodation_result.get(
@@ -659,13 +539,8 @@ class BudgetGA:
             0.0,
         )
 
-        # ------------------------------------------------------------
-        # Fallback calculation
-        #
-        # If total was not supplied but nightly price, rooms and nights
-        # are available, calculate it.
-        # ------------------------------------------------------------
 
+        # Compute total hotel cost from nightly price * rooms * nights if total_cost was not pre-calculated.
         if (
             total_cost <= 0
             and price_per_night > 0
@@ -702,23 +577,15 @@ class BudgetGA:
                 "Yatra For Fun",
             ),
         }
-    # ========================================================================
-    # FOOD ESTIMATION
-    # ========================================================================
 
+    # Estimates total food spending for the whole group across all trip days using local meal prices from food.csv.
+    # Takes destination name, number_of_days, and travelers count, and returns the estimated total food cost in NPR.
     def _estimate_food_cost(
         self,
         destination: Optional[str],
         number_of_days: int,
         travelers: int,
     ) -> float:
-        """
-        Estimate food cost.
-
-        Uses food.csv when possible.
-
-        Otherwise uses the configured default.
-        """
 
         if (
             travelers <= 0
@@ -726,10 +593,8 @@ class BudgetGA:
         ):
             return 0.0
 
-        # ------------------------------------------------------------
-        # Try dataset first.
-        # ------------------------------------------------------------
 
+        # Look up average meal cost in food.csv (filtered by destination when available) and multiply by 3 meals per day.
         if not self.food_df.empty:
 
             cost_column = None
@@ -749,7 +614,6 @@ class BudgetGA:
 
                 df = self.food_df.copy()
 
-                # Destination filtering.
                 if destination:
 
                     destination_text = (
@@ -809,8 +673,6 @@ class BudgetGA:
                         costs.mean()
                     )
 
-                    # Dataset food entries generally represent
-                    # individual food/meal experiences.
                     meals_per_day = 3
 
                     return (
@@ -820,20 +682,17 @@ class BudgetGA:
                         * number_of_days
                     )
 
-        # ------------------------------------------------------------
-        # Fallback.
-        # ------------------------------------------------------------
 
+        # Fall back to the configured daily per-person food rate if food.csv has no usable prices.
         return (
             self.food_cost_per_person_per_day
             * travelers
             * number_of_days
         )
 
-    # ========================================================================
-    # BASE BUDGET
-    # ========================================================================
 
+    # Calculates the initial unoptimized baseline cost for every spending category before running the Genetic Algorithm.
+    # Takes the itinerary, group size, room count, optional custom rates, and real hotel/transport quotes; returns a baseline cost dictionary.
     def estimate_base_budget(
         self,
         itinerary: Any,
@@ -846,18 +705,8 @@ class BudgetGA:
         accommodation_result: Optional[Dict[str, Any]] = None,
         transportation_result: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
-        """
-        Estimate the initial trip budget.
 
-        Backward compatibility:
-            If accommodation_result is not supplied, the original
-            accommodation_cost_per_night behavior is used.
-
-        New behavior:
-            If accommodation_result is supplied and contains a real
-            accommodation total, that real cost is used.
-        """
-
+        # Determine trip days, nights, travelers, and rooms with safe minimum bounds of at least 1.
         days = self._get_days(
             itinerary
         )
@@ -882,10 +731,8 @@ class BudgetGA:
             number_of_days - 1,
         )
 
-        # ------------------------------------------------------------
-        # Accommodation.
-        # ------------------------------------------------------------
 
+        # Step 1: Compute accommodation cost using the real hotel quote if available, or fall back to nightly rate * rooms * nights.
         accommodation_info = (
             self._extract_accommodation_result(
                 accommodation_result
@@ -898,8 +745,6 @@ class BudgetGA:
                 accommodation_info["total_cost"]
             )
 
-            # If callers did not explicitly provide rooms,
-            # retain the room count selected by AccommodationService.
             if (
                 accommodation_result
                 and accommodation_result.get(
@@ -927,10 +772,8 @@ class BudgetGA:
                 * nights
             )
 
-        # ------------------------------------------------------------
-        # Food.
-        # ------------------------------------------------------------
 
+        # Step 2: Compute food cost from food.csv meal averages unless a custom daily food rate was passed in.
         if food_cost_per_person_per_day is None:
 
             food = self._estimate_food_cost(
@@ -952,12 +795,8 @@ class BudgetGA:
                 * number_of_days
             )
 
-        # ------------------------------------------------------------
-        # Transport.
-        # ------------------------------------------------------------
 
-        # Real TransportationService result takes priority.
-        # total_fare_npr is the official DoTM fare for one traveler.
+        # Step 3: Compute transport cost from official route fares per traveler when available, or use the daily fallback rate.
         real_transport_fare = 0.0
 
         if transportation_result:
@@ -970,8 +809,6 @@ class BudgetGA:
             )
 
         if transportation_result and transportation_result.get("fare_available") is False:
-            # An explicit unknown fare must not silently turn into the
-            # generic per-day estimate; the total is reported as excluding it.
             transport = 0.0
         elif transportation_result and transportation_result.get("fare_available") is True:
             transport = real_transport_fare * travelers
@@ -996,10 +833,8 @@ class BudgetGA:
                 * number_of_days
             )
 
-        # ------------------------------------------------------------
-        # Attractions.
-        # ------------------------------------------------------------
 
+        # Step 4: Sum known attraction entry fees across all scheduled items and track any attractions missing price data.
         attractions = 0.0
         unpriced_attractions = []
 
@@ -1017,10 +852,8 @@ class BudgetGA:
                 else:
                     attractions += fee * travelers
 
-        # ------------------------------------------------------------
-        # Miscellaneous.
-        # ------------------------------------------------------------
 
+        # Step 5: Compute miscellaneous daily buffer costs and sum all five categories into the baseline total.
         misc_rate = (
             self.miscellaneous_cost_per_person_per_day
             if miscellaneous_cost_per_person_per_day is None
@@ -1059,21 +892,20 @@ class BudgetGA:
             "unpriced_attraction_ids": unpriced_attractions,
         }
 
-    # ========================================================================
-    # NORMALIZATION
-    # ========================================================================
 
+    # Rescales a five-category chromosome so all weights are non-negative and sum to 1.0 (100%).
+    # Takes a list of five category floats and returns the normalized list of budget proportions.
     def _normalize_chromosome(
         self,
         chromosome: List[float],
     ) -> List[float]:
-        """Normalize allocation percentages so they sum to 1."""
 
         total = sum(
             max(0.0, value)
             for value in chromosome
         )
 
+        # If every weight became zero, fall back to the standard default budget split.
         if total <= 0:
             return [
                 DEFAULT_ALLOCATION[
@@ -1087,15 +919,14 @@ class BudgetGA:
             for value in chromosome
         ]
 
-    # ========================================================================
-    # POPULATION
-    # ========================================================================
 
+    # Builds the starting GA population: one default allocation chromosome plus random normalized chromosomes.
+    # Uses self.population_size and returns a list of normalized 5-element chromosomes.
     def _create_initial_population(
         self,
     ) -> List[List[float]]:
-        """Create initial allocation population."""
 
+        # Seed the first slot with the standard balanced allocation so evolution starts with a strong baseline.
         base = [
             DEFAULT_ALLOCATION[
                 category
@@ -1107,6 +938,7 @@ class BudgetGA:
             base
         ]
 
+        # Fill the rest of the population with randomly sampled and normalized category ratios.
         for _ in range(
             self.population_size - 1
         ):
@@ -1131,10 +963,9 @@ class BudgetGA:
 
         return population
 
-    # ========================================================================
-    # FITNESS
-    # ========================================================================
 
+    # Scores how well a candidate budget split stays within the user's budget while matching realistic cost proportions.
+    # Takes a chromosome, baseline costs, user_budget, and any fixed hotel/transport costs, and returns a numeric fitness score.
     def _fitness(
         self,
         chromosome: List[float],
@@ -1143,19 +974,8 @@ class BudgetGA:
         fixed_accommodation_cost: float = 0.0,
         fixed_transport_cost: float = 0.0,
     ) -> float:
-        """
-        Evaluate a budget allocation.
 
-        Higher is better.
-
-        The original fitness structure is preserved.
-
-        When a real accommodation result is supplied, accommodation is
-        treated as a fixed cost and the remaining budget is evaluated
-        against the other categories. This prevents the GA from inventing
-        a different hotel price for the selected hotel.
-        """
-
+        # Normalize the candidate weights and convert them into NPR amounts against the baseline total.
         allocation = (
             self._normalize_chromosome(
                 chromosome
@@ -1172,9 +992,6 @@ class BudgetGA:
             user_budget,
         )
 
-        # ------------------------------------------------------------
-        # Allocation cost.
-        # ------------------------------------------------------------
 
         allocated_cost = {
             category: (
@@ -1186,22 +1003,14 @@ class BudgetGA:
             )
         }
 
-        # ------------------------------------------------------------
-        # Real accommodation is fixed.
-        #
-        # The chromosome still contains the accommodation gene for
-        # backward compatibility, but when a real accommodation result
-        # exists, the selected hotel's actual cost is not changed by GA.
-        # ------------------------------------------------------------
 
+        # Lock accommodation and transport to their real quoted amounts whenever fixed costs are supplied.
         if fixed_accommodation_cost > 0:
 
             allocated_cost[
                 "accommodation"
             ] = fixed_accommodation_cost
 
-        # Real transportation fare is also fixed.
-        # The GA must never replace the official DoTM fare with an estimate.
         if fixed_transport_cost > 0:
 
             allocated_cost[
@@ -1214,10 +1023,8 @@ class BudgetGA:
 
         fitness = 100.0
 
-        # ------------------------------------------------------------
-        # Budget constraint.
-        # ------------------------------------------------------------
 
+        # Heavily penalize going over the user's budget; otherwise reward healthy budget utilization and penalize under-spending.
         if total > budget:
 
             over_budget = (
@@ -1251,10 +1058,8 @@ class BudgetGA:
                     0.50 - utilization
                 ) * 30.0
 
-        # ------------------------------------------------------------
-        # Baseline alignment.
-        # ------------------------------------------------------------
 
+        # Penalize candidates whose effective category shares drift too far away from the realistic baseline proportions.
         baseline_allocation = []
 
         for category in self.CATEGORIES:
@@ -1281,9 +1086,6 @@ class BudgetGA:
                 for value in baseline_allocation
             ]
 
-            # If accommodation is fixed, compare the actual fixed
-            # accommodation proportion rather than the chromosome's
-            # accommodation gene.
             effective_allocation = (
                 allocation.copy()
             )
@@ -1341,10 +1143,8 @@ class BudgetGA:
                 difference * 25.0
             )
 
-        # ------------------------------------------------------------
-        # Minimum category constraints.
-        # ------------------------------------------------------------
 
+        # Penalize flexible essential categories (food, transport, accommodation) if their share drops below practical minimums.
         minimums = {
             "food": 0.10,
             "transport": 0.05,
@@ -1382,10 +1182,9 @@ class BudgetGA:
 
         return fitness
 
-    # ========================================================================
-    # SELECTION
-    # ========================================================================
 
+    # Picks up to 4 random chromosomes from the population and returns a copy of the one with the highest fitness.
+    # Takes the current population and parallel fitnesses list, and returns the winning parent chromosome.
     def _tournament_selection(
         self,
         population: List[List[float]],
@@ -1411,16 +1210,16 @@ class BudgetGA:
             population[winner]
         )
 
-    # ========================================================================
-    # CROSSOVER
-    # ========================================================================
 
+    # Blends two parent budget chromosomes using random weighted averages (arithmetic crossover) and re-normalizes the child.
+    # Takes parent_a and parent_b chromosomes and returns a normalized child chromosome.
     def _crossover(
         self,
         parent_a: List[float],
         parent_b: List[float],
     ) -> List[float]:
 
+        # Skip crossover and clone parent_a directly when a random roll exceeds crossover_rate.
         if (
             self.random.random()
             > self.crossover_rate
@@ -1431,6 +1230,7 @@ class BudgetGA:
 
         child = []
 
+        # Combine each category gene from both parents using a random blend factor alpha between 0 and 1.
         for index in range(
             len(self.CATEGORIES)
         ):
@@ -1451,10 +1251,9 @@ class BudgetGA:
             child
         )
 
-    # ========================================================================
-    # MUTATION
-    # ========================================================================
 
+    # Randomly nudges one spending category weight up or down by up to 0.15 so the GA explores new budget splits.
+    # Takes a chromosome list and returns the mutated and re-normalized chromosome.
     def _mutate(
         self,
         chromosome: List[float],
@@ -1464,12 +1263,14 @@ class BudgetGA:
             chromosome
         )
 
+        # Leave the chromosome unchanged when the random roll exceeds mutation_rate.
         if (
             self.random.random()
             > self.mutation_rate
         ):
             return chromosome
 
+        # Pick one random category gene, apply a small delta, keep it positive, and re-normalize to 1.0.
         index = self.random.randrange(
             len(chromosome)
         )
@@ -1489,10 +1290,9 @@ class BudgetGA:
             chromosome
         )
 
-    # ========================================================================
-    # OPTIMIZATION
-    # ========================================================================
 
+    # Runs the complete Budget Genetic Algorithm to produce a balanced, budget-safe cost breakdown for the itinerary.
+    # Takes the itinerary, user_budget, group/room counts, and optional real hotel/transport quotes; returns optimization results and enriched itinerary.
     def optimize(
         self,
         itinerary: Any,
@@ -1506,19 +1306,8 @@ class BudgetGA:
         accommodation_result: Optional[Dict[str, Any]] = None,
         transportation_result: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
-        """
-        Optimize itinerary budget.
 
-        Returns the original itinerary plus budget metadata.
-
-        Backward compatible:
-            accommodation_result is optional.
-
-        When supplied:
-            the actual selected accommodation cost is fixed and the
-            existing GA optimizes the remaining budget allocation.
-        """
-
+        # Validate that both a positive user budget and at least one itinerary day exist before optimizing.
         user_budget = max(
             0.0,
             safe_float(
@@ -1551,10 +1340,8 @@ class BudgetGA:
                 ),
             }
 
-        # ------------------------------------------------------------
-        # Accommodation result.
-        # ------------------------------------------------------------
 
+        # Extract real fixed accommodation and transport costs so those quoted prices are never scaled down artificially.
         accommodation_info = (
             self._extract_accommodation_result(
                 accommodation_result
@@ -1567,11 +1354,6 @@ class BudgetGA:
             ]
         )
 
-        # ------------------------------------------------------------
-        # If the real accommodation result supplies a room count,
-        # use it instead of silently overriding it with the old
-        # default room count.
-        # ------------------------------------------------------------
 
         if (
             accommodation_result
@@ -1583,9 +1365,6 @@ class BudgetGA:
                 "rooms"
             ]
 
-        # ------------------------------------------------------------
-        # Real transportation
-        # ------------------------------------------------------------
 
         fixed_transport_cost = 0.0
 
@@ -1604,10 +1383,8 @@ class BudgetGA:
                     transport_fare * travelers
                 )
 
-        # ------------------------------------------------------------
-        # Baseline.
-        # ------------------------------------------------------------
 
+        # Compute the baseline cost estimate across all five categories and verify fixed quotes fit inside user_budget.
         base_budget = (
             self.estimate_base_budget(
                 itinerary=itinerary,
@@ -1634,6 +1411,7 @@ class BudgetGA:
             )
         )
 
+        # Reject immediately if real hotel + official transport fares alone already exceed the traveler's total budget.
         fixed_costs = fixed_accommodation_cost + fixed_transport_cost
         if fixed_costs > user_budget:
             return {
@@ -1646,10 +1424,8 @@ class BudgetGA:
                 "baseline_budget": base_budget,
             }
 
-        # ------------------------------------------------------------
-        # Population.
-        # ------------------------------------------------------------
 
+        # Initialize the GA population and evaluate the starting best chromosome.
         population = (
             self._create_initial_population()
         )
@@ -1672,14 +1448,13 @@ class BudgetGA:
 
         history = []
 
-        # ------------------------------------------------------------
-        # Evolution.
-        # ------------------------------------------------------------
 
+        # Main GA loop: score chromosomes, track the best solution, preserve elites, and breed the next generation.
         for generation in range(
             self.generations
         ):
 
+            # Score every chromosome in the current generation.
             fitnesses = [
                 self._fitness(
                     chromosome,
@@ -1706,6 +1481,7 @@ class BudgetGA:
                 ]
             )
 
+            # Update the all-time best chromosome if this generation found a higher fitness score.
             if (
                 generation_best_fitness
                 > best_fitness
@@ -1725,6 +1501,7 @@ class BudgetGA:
                 generation_best_fitness
             )
 
+            # Elitism: carry the top elite_size chromosomes straight into the next generation unchanged.
             ranked_indices = sorted(
                 range(len(population)),
                 key=lambda index: fitnesses[index],
@@ -1740,6 +1517,7 @@ class BudgetGA:
                 ]
             ]
 
+            # Fill the rest of the next generation using tournament selection, arithmetic crossover, and mutation.
             while len(next_population) < (
                 self.population_size
             ):
@@ -1773,24 +1551,20 @@ class BudgetGA:
 
             population = next_population
 
-        # ------------------------------------------------------------
-        # Final allocation.
-        # ------------------------------------------------------------
 
+        # Build final category budgets from baseline estimates, scaling flexible categories down if baseline exceeds user_budget.
         allocation = (
             self._normalize_chromosome(
                 best_chromosome
             )
         )
 
-        # The chromosome is a proposed distribution, not evidence that
-        # optional costs will be incurred. Keep allocations bounded by
-        # the estimates and source-backed prices in the baseline.
         optimized_budget = {
             category: max(0.0, safe_float(base_budget.get(category), 0.0))
             for category in self.CATEGORIES
         }
 
+        # Keep fixed hotel and transport quotes intact while proportionally scaling flexible categories to fit remaining budget.
         if sum(optimized_budget.values()) > user_budget:
             fixed_categories = set()
             if fixed_accommodation_cost > 0:
@@ -1807,14 +1581,8 @@ class BudgetGA:
             for name in flexible:
                 optimized_budget[name] *= scale
 
-        # ------------------------------------------------------------
-        # IMPORTANT:
-        # Real accommodation is a fixed actual cost.
-        #
-        # We preserve the old five-category chromosome, but do not
-        # allow the GA to change the price of the selected hotel.
-        # ------------------------------------------------------------
 
+        # Re-apply exact fixed quotes for accommodation and transport and compute total and remaining NPR amounts.
         if fixed_accommodation_cost > 0:
 
             optimized_budget[
@@ -1840,10 +1608,10 @@ class BudgetGA:
             - optimized_total
         )
 
-        # Avoid tiny floating-point negative values.
         if abs(remaining_budget) < 0.005:
             remaining_budget = 0.0
 
+        # Record transparent metadata explaining where each price came from (real quotes, CSV data, or defaults).
         food_price_source = (
             "data/processed/food.csv average_cost_npr"
             if not self.food_df.empty
@@ -1884,10 +1652,8 @@ class BudgetGA:
             "unpriced_attraction_ids"
         ]
 
-        # ------------------------------------------------------------
-        # Result.
-        # ------------------------------------------------------------
 
+        # Attach the full budget optimization summary, hotel breakdown, and transport breakdown to a copy of the itinerary.
         result_itinerary = copy.deepcopy(
             itinerary
         )
@@ -1974,10 +1740,8 @@ class BudgetGA:
             ],
         }
 
-        # ------------------------------------------------------------
-        # Real accommodation metadata.
-        # ------------------------------------------------------------
 
+        # Include structured hotel and official bus route details when real quotes were supplied.
         if accommodation_result:
 
             result_itinerary[
@@ -2017,9 +1781,6 @@ class BudgetGA:
                 ],
             }
 
-        # ------------------------------------------------------------
-        # Real transportation metadata.
-        # ------------------------------------------------------------
 
         if transportation_result:
 
@@ -2084,15 +1845,13 @@ class BudgetGA:
             "price_sources": price_sources,
         }
 
-    # ========================================================================
-    # REPORT
-    # ========================================================================
 
+    # Prints a formatted console report comparing baseline costs, real hotel details, GA optimized totals, and percentage shares.
+    # Takes the result dictionary returned by optimize() and writes human-readable output to stdout.
     def print_result(
         self,
         result: Dict[str, Any],
     ) -> None:
-        """Print budget optimization result."""
 
         print()
         print("=" * 80)
@@ -2148,10 +1907,8 @@ class BudgetGA:
             f"NPR {baseline['total']:,.2f}"
         )
 
-        # ------------------------------------------------------------
-        # Real accommodation.
-        # ------------------------------------------------------------
 
+        # Display real quoted hotel details if accommodation metadata was attached.
         budget_optimization = result[
             "itinerary"
         ].get(
@@ -2218,6 +1975,7 @@ class BudgetGA:
                 f"{accommodation.get('price_source') or 'Unknown'}"
             )
 
+        # Print the final GA-optimized category amounts, remaining budget, fitness score, and percentage breakdown.
         print()
         print(
             "GA OPTIMIZED BUDGET"
@@ -2299,9 +2057,7 @@ class BudgetGA:
             )
 
 
-# ============================================================================
-# TEST
-# ============================================================================
+# Standalone validation runner that tests the full recommendation, scheduling, hotel, transport, and BudgetGA pipeline.
 if __name__ == "__main__":
 
     print()
@@ -2309,9 +2065,6 @@ if __name__ == "__main__":
     print("SMARTTRIP AI - BUDGET GA VALIDATION SUITE")
     print("=" * 100)
 
-    # ------------------------------------------------------------------------
-    # Imports
-    # ------------------------------------------------------------------------
 
     from models.recommendation.recommendation_ranker import (
         RecommendationRanker,
@@ -2333,10 +2086,8 @@ if __name__ == "__main__":
         TransportationService,
     )
 
-    # ------------------------------------------------------------------------
-    # Common travel configuration
-    # ------------------------------------------------------------------------
 
+    # Configure shared trip parameters and six test cases covering varied traveler counts, durations, and budgets.
     test_interests = [
         "culture",
         "heritage",
@@ -2359,9 +2110,6 @@ if __name__ == "__main__":
 
     hotel_max_price_per_night = 6000.0
 
-    # ------------------------------------------------------------------------
-    # Validation test cases
-    # ------------------------------------------------------------------------
 
     TEST_CASES = [
         {
@@ -2402,9 +2150,6 @@ if __name__ == "__main__":
         },
     ]
 
-    # ------------------------------------------------------------------------
-    # Create shared services
-    # ------------------------------------------------------------------------
 
     print()
     print("Initializing SmartTrip components...")
@@ -2432,16 +2177,11 @@ if __name__ == "__main__":
         distance_weight=0.4,
     )
 
-    # ------------------------------------------------------------------------
-    # Validation results
-    # ------------------------------------------------------------------------
 
     validation_results = []
 
-    # ------------------------------------------------------------------------
-    # Run every test case
-    # ------------------------------------------------------------------------
 
+    # Execute each test scenario end-to-end and verify fixed costs, room counts, and budget constraints.
     for test_number, test_case in enumerate(
         TEST_CASES,
         start=1,
@@ -2462,9 +2202,6 @@ if __name__ == "__main__":
 
         try:
 
-            # ---------------------------------------------------------------
-            # Nights
-            # ---------------------------------------------------------------
 
             nights = max(
                 1,
@@ -2487,10 +2224,8 @@ if __name__ == "__main__":
                 f"User budget        : NPR {user_budget:,.2f}"
             )
 
-            # ---------------------------------------------------------------
-            # Recommendation
-            # ---------------------------------------------------------------
 
+            # Rank candidate attractions, build a greedy schedule, and refine attraction order with ItineraryGA.
             ranked = ranker.rank(
                 interests=test_interests,
                 destination=destination,
@@ -2513,9 +2248,6 @@ if __name__ == "__main__":
                     "No recommendations returned."
                 )
 
-            # ---------------------------------------------------------------
-            # Greedy itinerary
-            # ---------------------------------------------------------------
 
             itinerary = scheduler.schedule(
                 ranked_attractions=ranked,
@@ -2524,9 +2256,6 @@ if __name__ == "__main__":
                 start_longitude=user_longitude,
             )
 
-            # ---------------------------------------------------------------
-            # Itinerary GA
-            # ---------------------------------------------------------------
 
             itinerary_result = (
                 itinerary_ga.optimize(
@@ -2556,10 +2285,8 @@ if __name__ == "__main__":
                 ]
             )
 
-            # ---------------------------------------------------------------
-            # Real accommodation
-            # ---------------------------------------------------------------
 
+            # Recommend a real hotel room and check that room count, nights, and total stay cost are consistent.
             accommodation_results = (
                 accommodation_service.recommend(
                     destination=destination,
@@ -2583,9 +2310,6 @@ if __name__ == "__main__":
                 accommodation_results[0]
             )
 
-            # ---------------------------------------------------------------
-            # Extract accommodation fields
-            # ---------------------------------------------------------------
 
             hotel_name = (
                 accommodation_result.get(
@@ -2654,9 +2378,6 @@ if __name__ == "__main__":
                 )
             )
 
-            # ---------------------------------------------------------------
-            # Expected room calculation
-            # ---------------------------------------------------------------
 
             if capacity > 0:
 
@@ -2670,9 +2391,6 @@ if __name__ == "__main__":
 
                 expected_rooms = actual_rooms
 
-            # ---------------------------------------------------------------
-            # Expected accommodation calculation
-            # ---------------------------------------------------------------
 
             expected_accommodation = (
                 price_per_night
@@ -2701,9 +2419,6 @@ if __name__ == "__main__":
                 == nights
             )
 
-            # ---------------------------------------------------------------
-            # Print accommodation result
-            # ---------------------------------------------------------------
 
             print()
             print("REAL ACCOMMODATION")
@@ -2757,10 +2472,8 @@ if __name__ == "__main__":
                 f"Price source       : {price_source}"
             )
 
-            # ---------------------------------------------------------------
-            # Real transportation
-            # ---------------------------------------------------------------
 
+            # Find the best official bus route and run BudgetGA with both real hotel and transport quotes.
             transportation_result = (
                 transportation_service.best(
                     origin=origin,
@@ -2818,9 +2531,6 @@ if __name__ == "__main__":
                 f"{transportation_result.get('source_type')}"
             )
 
-            # ---------------------------------------------------------------
-            # Budget GA
-            # ---------------------------------------------------------------
 
             budget_ga = BudgetGA(
                 population_size=40,
@@ -2844,10 +2554,8 @@ if __name__ == "__main__":
                 ),
             )
 
-            # ---------------------------------------------------------------
-            # Extract optimized budget
-            # ---------------------------------------------------------------
 
+            # Verify that fixed hotel and transport costs remained unchanged and total spending stayed within user_budget.
             optimized_budget = (
                 budget_result.get(
                     "optimized_budget",
@@ -2908,9 +2616,6 @@ if __name__ == "__main__":
                 < 0.01
             )
 
-            # ---------------------------------------------------------------
-            # Final test checks
-            # ---------------------------------------------------------------
 
             checks = {
                 "recommendations": len(ranked) > 0,
@@ -2930,9 +2635,6 @@ if __name__ == "__main__":
                 checks.values()
             )
 
-            # ---------------------------------------------------------------
-            # Print GA result
-            # ---------------------------------------------------------------
 
             print()
             print("BUDGET GA RESULT")
@@ -3007,9 +2709,6 @@ if __name__ == "__main__":
                 f"{within_budget}"
             )
 
-            # ---------------------------------------------------------------
-            # Print checks
-            # ---------------------------------------------------------------
 
             print()
             print("VALIDATION CHECKS")
@@ -3028,9 +2727,6 @@ if __name__ == "__main__":
                     f"{status}"
                 )
 
-            # ---------------------------------------------------------------
-            # Save result
-            # ---------------------------------------------------------------
 
             validation_results.append(
                 {
@@ -3095,9 +2791,6 @@ if __name__ == "__main__":
                 }
             )
 
-    # =========================================================================
-    # FINAL VALIDATION SUMMARY
-    # =========================================================================
 
     print()
     print()

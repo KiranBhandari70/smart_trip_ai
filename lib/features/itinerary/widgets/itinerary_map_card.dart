@@ -1,9 +1,12 @@
+// Interactive OpenStreetMap widget and schedule sorting utilities for Smart Trip AI itineraries.
+// Extracts GPS coordinates for attractions and hotels, connects daily routes with polylines, and supports day filtering and full-screen map view.
+
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
-/// Parses a clock string like "12:30 PM" or "14:00" into minutes from midnight.
+// Parses a 12-hour (AM/PM) or 24-hour time string into total minutes since midnight.
 int? parseItineraryTimeMinutes(dynamic raw) {
   final text = raw?.toString().trim() ?? '';
   if (text.isEmpty) return null;
@@ -24,7 +27,7 @@ int? parseItineraryTimeMinutes(dynamic raw) {
   return null;
 }
 
-/// Returns a shallow copy of [items] sorted chronologically by `startTime`.
+// Sorts daily schedule or activity maps chronologically by startTime while preserving original order on ties.
 List<Map<String, dynamic>> sortScheduleChronologically(
   List<Map<String, dynamic>> items,
 ) {
@@ -42,7 +45,7 @@ List<Map<String, dynamic>> sortScheduleChronologically(
   return indexed.map((e) => e.value).toList();
 }
 
-/// A single mappable stop extracted from a trip itinerary.
+// Data model representing a single numbered stop, hotel, or destination pin on the itinerary map.
 class TripMapPin {
   final String id;
   final String title;
@@ -56,6 +59,7 @@ class TripMapPin {
   final bool isHotel;
   final bool isDestinationFallback;
 
+  // Creates an immutable map pin with coordinates, display labels, day number, and marker type flags.
   const TripMapPin({
     required this.id,
     required this.title,
@@ -71,12 +75,12 @@ class TripMapPin {
   });
 }
 
-/// Extracts all valid map pins (activities, hotel if geocoded, or destination
-/// fallback) from an itinerary map.
+// Extracts, deduplicates, and orders all map pins for attractions, hotels, and fallback destinations from an itinerary JSON map.
 List<TripMapPin> extractItineraryMapPins(Map<String, dynamic> itinerary) {
   final pins = <TripMapPin>[];
   final seen = <String>{};
 
+  // Safely parses a numeric or string value into a finite double coordinate.
   double? asCoord(dynamic value) {
     if (value is num && value.isFinite) return value.toDouble();
     if (value is String) {
@@ -86,12 +90,14 @@ List<TripMapPin> extractItineraryMapPins(Map<String, dynamic> itinerary) {
     return null;
   }
 
+  // Checks that latitude and longitude are non-zero and within valid world geographic bounds.
   bool isValidLatLng(double? lat, double? lng) {
     if (lat == null || lng == null) return false;
     if (lat == 0 && lng == 0) return false;
     return lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
   }
 
+  // Normalizes any dynamic map into a string-keyed Map<String, dynamic>.
   Map<String, dynamic> asMap(dynamic raw) {
     if (raw is Map<String, dynamic>) return raw;
     if (raw is Map) {
@@ -100,6 +106,7 @@ List<TripMapPin> extractItineraryMapPins(Map<String, dynamic> itinerary) {
     return const {};
   }
 
+  // Reads latitude and longitude from nested coordinates or flat fields on an item map.
   LatLng? extractPoint(Map<String, dynamic> item) {
     final coords = asMap(item['coordinates']);
     final lat = asCoord(
@@ -116,6 +123,7 @@ List<TripMapPin> extractItineraryMapPins(Map<String, dynamic> itinerary) {
     return isValidLatLng(lat, lng) ? LatLng(lat!, lng!) : null;
   }
 
+  // Slightly offsets pins that share almost identical coordinates so markers do not overlap visually.
   LatLng deoverlapPoint(LatLng rawPoint) {
     var candidate = rawPoint;
     var step = 0;
@@ -136,6 +144,7 @@ List<TripMapPin> extractItineraryMapPins(Map<String, dynamic> itinerary) {
     return candidate;
   }
 
+  // Computes a gentle golden-angle spiral offset around a nearby anchor for stops missing exact GPS coordinates.
   LatLng spiralOffset(LatLng anchor, int seedIndex) {
     final idx = seedIndex <= 0 ? 1 : seedIndex;
     final angle = idx * 2.399963229728653;
@@ -146,6 +155,7 @@ List<TripMapPin> extractItineraryMapPins(Map<String, dynamic> itinerary) {
     );
   }
 
+  // Deduplicates and appends a new TripMapPin with sequential numbering for non-hotel stops.
   void addPin({
     required String title,
     required LatLng point,
@@ -182,10 +192,10 @@ List<TripMapPin> extractItineraryMapPins(Map<String, dynamic> itinerary) {
     );
   }
 
+  // Build lookup dictionaries of coordinates by attraction ID and title from raw AI output.
   final aiResult = asMap(itinerary['aiResult']);
   final finalItinerary = asMap(aiResult['final_itinerary']);
 
-  // Build lookup of known coordinates from AI recommendations / final_itinerary
   final coordsById = <String, LatLng>{};
   final coordsByTitle = <String, LatLng>{};
   final rawRecs = aiResult['activities'] is Map
@@ -229,7 +239,7 @@ List<TripMapPin> extractItineraryMapPins(Map<String, dynamic> itinerary) {
     }
   }
 
-  // 1. Primary source: itinerary['days'][i]['activities']
+  // Extract chronologically sorted activity pins for every day of the trip.
   final days = itinerary['days'] is List ? itinerary['days'] as List : const [];
   final pendingUnlocated = <Map<String, dynamic>>[];
 
@@ -278,8 +288,7 @@ List<TripMapPin> extractItineraryMapPins(Map<String, dynamic> itinerary) {
     }
   }
 
-  // If the trip has geocoded stops, backfill any user-added / unlocated activities
-  // around their day's anchor or the trip centroid so every day and stop is visible.
+  // Place any custom or unlocated activities near same-day stops or the trip's geographic center.
   if (pins.isNotEmpty && pendingUnlocated.isNotEmpty) {
     final tripCenter = LatLng(
       pins.map((p) => p.point.latitude).reduce((a, b) => a + b) / pins.length,
@@ -312,7 +321,7 @@ List<TripMapPin> extractItineraryMapPins(Map<String, dynamic> itinerary) {
     }
   }
 
-  // 2. Fallback source: aiResult.final_itinerary.days (if activities lacked coords)
+  // Fall back to raw final_itinerary items if the formatted days list yielded no pins.
   if (pins.isEmpty && finalItinerary['days'] is List) {
     final aiDays = finalItinerary['days'] as List;
     for (var i = 0; i < aiDays.length; i++) {
@@ -345,7 +354,7 @@ List<TripMapPin> extractItineraryMapPins(Map<String, dynamic> itinerary) {
     }
   }
 
-  // Re-order activity pins by (dayNumber, time, order) and re-index 1..N cleanly
+  // Sort attraction pins by day number and reassign clean 1..N sequential order badges.
   if (pins.length > 1) {
     pins.sort((a, b) => (a.dayNumber ?? 0).compareTo(b.dayNumber ?? 0));
     for (var idx = 0; idx < pins.length; idx++) {
@@ -366,7 +375,7 @@ List<TripMapPin> extractItineraryMapPins(Map<String, dynamic> itinerary) {
     }
   }
 
-  // 3. Hotel pin: extract coordinates or fall back to trip centroid if hotel lacked scraped coords
+  // Add a dedicated hotel pin for the recommended accommodation if available.
   final accommodation = asMap(
     itinerary['accommodation'] ??
         itinerary['hotel'] ??
@@ -408,7 +417,7 @@ List<TripMapPin> extractItineraryMapPins(Map<String, dynamic> itinerary) {
     }
   }
 
-  // 4. Destination center fallback if no individual stops had coordinates
+  // If no attraction or hotel pins exist, fall back to plotting the destination or user coordinates.
   if (pins.isEmpty) {
     final prefs = asMap(itinerary['preferences']);
     final lat = asCoord(
@@ -442,8 +451,6 @@ List<TripMapPin> extractItineraryMapPins(Map<String, dynamic> itinerary) {
 class ItineraryMapCard extends StatefulWidget {
   final Map<String, dynamic> itinerary;
 
-  /// When true, renders a compact non-interactive preview suitable for inline
-  /// chat cards so scrolling and card taps remain smooth.
   final bool compact;
 
   const ItineraryMapCard({
@@ -458,24 +465,24 @@ class ItineraryMapCard extends StatefulWidget {
 
 class _ItineraryMapCardState extends State<ItineraryMapCard> {
   static const List<Color> _dayPalette = [
-    Color(0xFF3949AB), // Day 1 - Indigo
-    Color(0xFF00897B), // Day 2 - Teal
-    Color(0xFFE65100), // Day 3 - Deep Orange
-    Color(0xFF7B1FA2), // Day 4 - Purple
-    Color(0xFF2E7D32), // Day 5 - Green
-    Color(0xFF0277BD), // Day 6 - Light Blue
-    Color(0xFF6D4C41), // Day 7 - Brown
-    Color(0xFF558B2F), // Day 8 - Olive Green
-    Color(0xFF5E35B1), // Day 9 - Deep Purple
-    Color(0xFF00838F), // Day 10 - Cyan
-    Color(0xFFEF6C00), // Day 11 - Amber Orange
-    Color(0xFF455A64), // Day 12 - Blue Grey
+    Color(0xFF3949AB),
+    Color(0xFF00897B),
+    Color(0xFFE65100),
+    Color(0xFF7B1FA2),
+    Color(0xFF2E7D32),
+    Color(0xFF0277BD),
+    Color(0xFF6D4C41),
+    Color(0xFF558B2F),
+    Color(0xFF5E35B1),
+    Color(0xFF00838F),
+    Color(0xFFEF6C00),
+    Color(0xFF455A64),
   ];
 
   final MapController _mapController = MapController();
   late List<TripMapPin> _allPins;
   bool _isMapReady = false;
-  int? _selectedDay; // null => All Days
+  int? _selectedDay;
   TripMapPin? _selectedPin;
 
   @override
@@ -579,7 +586,6 @@ class _ItineraryMapCardState extends State<ItineraryMapCard> {
         ),
       );
     } catch (_) {
-      // Ignore camera calls if the map controller is detaching or not yet laid out.
     }
   }
 
@@ -655,6 +661,7 @@ class _ItineraryMapCardState extends State<ItineraryMapCard> {
         ? '$stopCount attraction${stopCount == 1 ? '' : 's'} + 1 hotel${_selectedDay == null && days.length > 1 ? ' · ${days.length} days' : ''}'
         : '${visible.length} mapped location${visible.length == 1 ? '' : 's'}${_selectedDay == null && days.length > 1 ? ' · ${days.length} days' : ''}';
 
+    // Build the interactive map card container with header buttons, day filter chips, map canvas, and stop chips.
     return Container(
       padding: EdgeInsets.all(widget.compact ? 12 : 18),
       decoration: BoxDecoration(
@@ -665,6 +672,7 @@ class _ItineraryMapCardState extends State<ItineraryMapCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Top header showing the destination title, stop count, recenter button, and full-screen button.
           Row(
             children: [
               Icon(
@@ -711,6 +719,7 @@ class _ItineraryMapCardState extends State<ItineraryMapCard> {
               ],
             ],
           ),
+          // Horizontal day-selector chips so the user can view all stops at once or filter pins by a single day.
           if (!widget.compact && days.length > 1) ...[
             const SizedBox(height: 10),
             SingleChildScrollView(
@@ -763,6 +772,7 @@ class _ItineraryMapCardState extends State<ItineraryMapCard> {
             ),
           ],
           const SizedBox(height: 12),
+          // Embedded OpenStreetMap view rendering street tiles, colored daily route lines, and numbered stop markers.
           ClipRRect(
             borderRadius: BorderRadius.circular(14),
             child: SizedBox(
@@ -858,6 +868,7 @@ class _ItineraryMapCardState extends State<ItineraryMapCard> {
                       ),
                     ],
                   ),
+                  // Floating plus and minus zoom buttons in the bottom-right corner of the interactive map.
                   if (!widget.compact)
                     Positioned(
                       right: 10,
@@ -923,6 +934,7 @@ class _ItineraryMapCardState extends State<ItineraryMapCard> {
               ),
             ),
           ),
+          // Details banner and scrollable stop chips below the map so tapping any stop centers the camera on it.
           if (!widget.compact && _selectedPin != null) ...[
             const SizedBox(height: 12),
             _buildSelectedPinBanner(_selectedPin!),
@@ -984,6 +996,7 @@ class _ItineraryMapCardState extends State<ItineraryMapCard> {
     );
   }
 
+  // Builds a small square floating icon button used for map zoom-in and zoom-out actions.
   Widget _mapControlButton({
     required IconData icon,
     required String tooltip,
@@ -1008,6 +1021,7 @@ class _ItineraryMapCardState extends State<ItineraryMapCard> {
     );
   }
 
+  // Displays the currently selected pin's name, day number, visit time window, category, and entry cost.
   Widget _buildSelectedPinBanner(TripMapPin pin) {
     final color = _colorForPin(pin);
     final details = <String>[
@@ -1082,6 +1096,7 @@ class _ItineraryMapCardState extends State<ItineraryMapCard> {
   }
 }
 
+// Full-screen map page opened when the user taps the expand button on the itinerary map card.
 class _FullScreenItineraryMapPage extends StatefulWidget {
   final Map<String, dynamic> itinerary;
   final int? initialDay;
@@ -1096,6 +1111,7 @@ class _FullScreenItineraryMapPage extends StatefulWidget {
       _FullScreenItineraryMapPageState();
 }
 
+// Manages day filtering, camera fitting, and pin selection inside the full-screen trip map view.
 class _FullScreenItineraryMapPageState
     extends State<_FullScreenItineraryMapPage> {
   static const List<Color> _dayPalette = _ItineraryMapCardState._dayPalette;

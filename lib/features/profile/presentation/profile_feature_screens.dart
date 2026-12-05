@@ -1,3 +1,6 @@
+// Secondary profile feature screens for the Smart Trip AI Flutter app.
+// Contains My Wishlist (bucket-list Nepal destinations), AI Travel Personality & Recommendations,
+// and Budget & Expenses analytics comparing estimated vs. GA-allocated travel costs.
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../authentication/providers/auth_provider.dart';
@@ -5,7 +8,7 @@ import '../../itinerary/models/trip_model.dart';
 import '../../itinerary/presentation/generate_trip_screen.dart';
 import '../../itinerary/providers/trip_provider.dart';
 
-/// 1. MY WISHLIST SCREEN
+// Screen where travelers manage their bucket-list Nepal destinations and target trip budgets.
 class WishlistScreen extends StatefulWidget {
   const WishlistScreen({super.key});
 
@@ -13,7 +16,9 @@ class WishlistScreen extends StatefulWidget {
   State<WishlistScreen> createState() => _WishlistScreenState();
 }
 
+// State class handling wishlist reading, custom destination dialog, quick-add chips, and deletion.
 class _WishlistScreenState extends State<WishlistScreen> {
+  // Curated list of popular Nepal destinations that users can add to their wishlist with one tap.
   static const List<Map<String, String>> _suggestedNepalGems = [
     {
       'name': 'Mustang',
@@ -53,6 +58,7 @@ class _WishlistScreenState extends State<WishlistScreen> {
     },
   ];
 
+  // Extracts saved wishlist items from the user profile, or returns two starter Nepal destinations.
   List<Map<String, dynamic>> _wishlistFromUser(Map<String, dynamic>? user) {
     final raw = user?['wishlist'];
     if (raw is List && raw.isNotEmpty) {
@@ -77,10 +83,12 @@ class _WishlistScreenState extends State<WishlistScreen> {
     ];
   }
 
+  // Saves the updated wishlist array to the user's profile via AuthProvider.
   Future<void> _saveWishlist(List<Map<String, dynamic>> items) async {
     await context.read<AuthProvider>().updateProfile({'wishlist': items});
   }
 
+  // Shows a popup dialog where the user can type a custom destination, note, and NPR target budget.
   Future<void> _addDestinationDialog(
     List<Map<String, dynamic>> current,
   ) async {
@@ -88,6 +96,7 @@ class _WishlistScreenState extends State<WishlistScreen> {
     final noteCtrl = TextEditingController();
     final budgetCtrl = TextEditingController(text: '30000');
 
+    // Render form fields inside an AlertDialog and return the new wishlist map when "Add" is tapped.
     final added = await showDialog<Map<String, dynamic>>(
       context: context,
       builder: (context) => AlertDialog(
@@ -145,12 +154,14 @@ class _WishlistScreenState extends State<WishlistScreen> {
       ),
     );
 
+    // Prepend the newly created item to the top of the wishlist and save it to the backend.
     if (added != null) {
       final updated = [added, ...current];
       await _saveWishlist(updated);
     }
   }
 
+  // Builds the Wishlist screen showing saved bucket-list cards and quick-add destination chips.
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
@@ -166,6 +177,7 @@ class _WishlistScreenState extends State<WishlistScreen> {
         backgroundColor: Colors.white,
         foregroundColor: const Color(0xFF1A2B48),
         elevation: 0,
+        // Top-right button to open the custom Add Destination dialog.
         actions: [
           IconButton(
             tooltip: "Add Destination",
@@ -186,6 +198,7 @@ class _WishlistScreenState extends State<WishlistScreen> {
             ),
           ),
           const SizedBox(height: 12),
+          // Render one card per wishlist destination with heart icon, budget, Plan button, and Delete icon.
           for (int i = 0; i < items.length; i++)
             Container(
               margin: const EdgeInsets.only(bottom: 12),
@@ -241,6 +254,7 @@ class _WishlistScreenState extends State<WishlistScreen> {
                       ],
                     ),
                   ),
+                  // Opens the AI Trip Planner pre-filled with this wishlist destination and target budget.
                   FilledButton.tonal(
                     onPressed: () {
                       Navigator.push(
@@ -258,6 +272,7 @@ class _WishlistScreenState extends State<WishlistScreen> {
                     },
                     child: const Text("Plan"),
                   ),
+                  // Removes this item from the wishlist and saves the updated list.
                   IconButton(
                     icon: const Icon(
                       Icons.delete_outline,
@@ -274,6 +289,7 @@ class _WishlistScreenState extends State<WishlistScreen> {
               ),
             ),
           const SizedBox(height: 22),
+          // Section below the wishlist offering one-tap ActionChips for popular Nepal destinations.
           const Text(
             "Quick-Add Curated Nepal Gems",
             style: TextStyle(
@@ -290,6 +306,7 @@ class _WishlistScreenState extends State<WishlistScreen> {
               return ActionChip(
                 avatar: const Icon(Icons.add_location_alt_outlined, size: 16),
                 label: Text("${gem['name']} · ${gem['tag']}"),
+                // Only add the suggested gem if it is not already in the user's wishlist.
                 onPressed: () async {
                   final exists = items.any(
                     (e) =>
@@ -317,9 +334,9 @@ class _WishlistScreenState extends State<WishlistScreen> {
   }
 }
 
-/// 2. AI RECOMMENDATIONS & AI TRAVEL PERSONALITY SCREEN
+// Detail screen displaying either the user's AI Travel Personality breakdown or AI Recommendations.
 class AiPersonalizationDetailScreen extends StatelessWidget {
-  final String mode; // 'recommendations' or 'personality'
+  final String mode;
   final String personalityLabel;
   final Map<String, int> interestCounts;
 
@@ -330,14 +347,17 @@ class AiPersonalizationDetailScreen extends StatelessWidget {
     required this.interestCounts,
   });
 
+  // Builds the AI persona banner, optional interest progress bars, and tailored Nepal trip cards.
   @override
   Widget build(BuildContext context) {
     final isPersonality = mode == 'personality';
+    // Gather up to four top travel interests, or fall back to balanced default interests.
     final topInterests = interestCounts.keys.take(4).toList();
     if (topInterests.isEmpty) {
       topInterests.addAll(['nature', 'culture', 'heritage']);
     }
 
+    // Curated Nepal itinerary suggestions with match scores, highlights, days, and NPR budgets.
     final recommendations = [
       {
         'destination': 'Pokhara & Sarangkot',
@@ -387,6 +407,7 @@ class AiPersonalizationDetailScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
+          // Top gradient banner displaying the user's computed AI Travel Persona title.
           Container(
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
@@ -430,6 +451,7 @@ class AiPersonalizationDetailScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 20),
+          // When opened in personality mode, show horizontal progress bars for each interest category.
           if (isPersonality) ...[
             Container(
               padding: const EdgeInsets.all(18),
@@ -496,6 +518,7 @@ class AiPersonalizationDetailScreen extends StatelessWidget {
             ),
             const SizedBox(height: 20),
           ],
+          // List of AI-matched Nepal recommendations with a shortcut button to generate each itinerary.
           const Text(
             "Personalized Nepal Recommendations",
             style: TextStyle(
@@ -570,6 +593,7 @@ class AiPersonalizationDetailScreen extends StatelessWidget {
                           color: Color(0xFF1E3A8A),
                         ),
                       ),
+                      // Navigates to GenerateTripScreen pre-loaded with this recommendation's parameters.
                       FilledButton.tonalIcon(
                         onPressed: () {
                           Navigator.push(
@@ -602,10 +626,11 @@ class AiPersonalizationDetailScreen extends StatelessWidget {
   }
 }
 
-/// 5. BUDGET & EXPENSES SCREEN
+// Budget analytics screen summarizing estimated costs, GA allocations, and category spending across trips.
 class BudgetExpensesScreen extends StatelessWidget {
   const BudgetExpensesScreen({super.key});
 
+  // Aggregates spending numbers across all saved itineraries and builds the budget breakdown UI.
   @override
   Widget build(BuildContext context) {
     final trips = context
@@ -615,6 +640,7 @@ class BudgetExpensesScreen extends StatelessWidget {
         .map((t) => Map<String, dynamic>.from(t))
         .toList();
 
+    // Running totals for overall estimated budget, GA allocation, and the four expense categories.
     double totalEstimated = 0;
     double totalAllocated = 0;
     double hotelTotal = 0;
@@ -622,6 +648,7 @@ class BudgetExpensesScreen extends StatelessWidget {
     double transportTotal = 0;
     double attractionsTotal = 0;
 
+    // Loop through every saved trip to sum its estimated cost and category-level breakdown.
     for (final trip in trips) {
       final est = trip['estimatedBudget'];
       if (est is num) totalEstimated += est.toDouble();
@@ -660,6 +687,7 @@ class BudgetExpensesScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
+          // Summary gradient card comparing total baseline estimated spend against GA budget allocation.
           Container(
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
@@ -737,6 +765,7 @@ class BudgetExpensesScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 20),
+          // White card listing cumulative spending across Accommodation, Food, Transport, and Attractions.
           Container(
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
@@ -764,6 +793,7 @@ class BudgetExpensesScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 20),
+          // Trip-by-trip comparison list showing each saved itinerary's requested vs. estimated budget.
           const Text(
             "Trip-by-Trip Budget Comparison",
             style: TextStyle(
@@ -827,6 +857,7 @@ class BudgetExpensesScreen extends StatelessWidget {
     );
   }
 
+  // Helper row displaying one spending category label on the left and its rounded NPR amount on the right.
   Widget _expenseRow(String label, double amount) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),

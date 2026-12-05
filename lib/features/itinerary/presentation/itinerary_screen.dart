@@ -1,3 +1,6 @@
+// Full-screen itinerary detail view in Smart Trip AI.
+// Shows the complete AI trip summary, transport, hotel photos, budget breakdown, local food, daily schedule, and interactive map.
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../shared/widgets/app_background.dart';
@@ -10,6 +13,7 @@ import '../widgets/itinerary_map_card.dart';
 import 'edit_itinerary_screen.dart';
 import 'generate_trip_screen.dart';
 
+// Stateful screen displaying all details and actions for a single generated or saved trip itinerary.
 class ItineraryDetailScreen extends StatefulWidget {
   final Map<String, dynamic> itinerary;
 
@@ -19,15 +23,18 @@ class ItineraryDetailScreen extends StatefulWidget {
   State<ItineraryDetailScreen> createState() => _ItineraryDetailScreenState();
 }
 
+// State class holding the active itinerary map and handling save, edit, PDF export, and regeneration actions.
 class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
   late Map<String, dynamic> _currentItinerary;
 
+  // Copies the passed itinerary into mutable local state when the screen opens.
   @override
   void initState() {
     super.initState();
     _currentItinerary = Map<String, dynamic>.from(widget.itinerary);
   }
 
+  // Cleans transient metadata and saves the current itinerary to the user's profile via TripProvider.
   Future<void> _handleSave() async {
     final auth = Provider.of<AuthProvider>(context, listen: false);
     final tripProvider = Provider.of<TripProvider>(context, listen: false);
@@ -35,6 +42,7 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
 
     if (auth.token == null) return;
 
+    // Promote accommodation and transportation out of aiResult before stripping server/raw fields.
     final aiRes = _currentItinerary['aiResult'];
     final payload = Map<String, dynamic>.from(_currentItinerary);
     if (payload['accommodation'] == null &&
@@ -58,6 +66,7 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
       auth.token!,
     );
 
+    // Merge the saved trip document back into local state and notify ChatProvider.
     if (mounted) {
       if (result['success'] == true && result['data'] is Map) {
         final saved = Map<String, dynamic>.from(result['data'] as Map);
@@ -79,6 +88,7 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
     }
   }
 
+  // Extracts existing trip preferences so GenerateTripScreen can pre-fill fields for regeneration.
   Map<String, dynamic> _extractInitialPreferences() {
     final prefs = _object(_currentItinerary['preferences']);
     return {
@@ -98,6 +108,7 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
     };
   }
 
+  // Builds the full itinerary detail page with action bar, summary card, recommendations, daily schedule, and map.
   @override
   Widget build(BuildContext context) {
     final days = _currentItinerary['days'] as List<dynamic>? ?? [];
@@ -110,6 +121,7 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
         ?.toString();
 
     return Scaffold(
+      // AppBar with Regenerate, Download PDF, Edit Itinerary, and Save Trip buttons.
       appBar: AppBar(
         title: Text(
           formatTripDisplayTitle(_currentItinerary, fallback: "Trip Itinerary"),
@@ -185,6 +197,7 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // Top Trip Summary card containing overview text, transport, hotel, duration, and cost breakdown.
                 Container(
                   padding: const EdgeInsets.all(20),
                   decoration: BoxDecoration(
@@ -209,6 +222,7 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
                           color: Colors.black87,
                         ),
                       ),
+                      // Show intercity transport and recommended hotel sections when present.
                       if (_aiSection('transportation') != null ||
                           _aiSection('accommodation') != null) ...[
                         const Divider(height: 24),
@@ -218,6 +232,7 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
                           _hotelCard(_aiSection('accommodation')),
                       ],
                       const Divider(height: 30),
+                      // Key trip metrics: duration, travel type, and total estimated NPR budget.
                       _buildInfoRow(
                         Icons.calendar_today,
                         "Duration",
@@ -237,6 +252,7 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
                         "Budget",
                         _formatNpr(_currentItinerary['estimatedBudget']),
                       ),
+                      // Show either the actual estimated cost breakdown or the fallback GA budget allocation.
                       if (_currentItinerary['budgetBreakdown'] is Map &&
                           (_currentItinerary['budgetBreakdown'] as Map)
                               .isNotEmpty) ...[
@@ -277,6 +293,7 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
                           ),
                         ),
                       ],
+                      // Warn about attractions with unknown entry fees and list price data sources.
                       if (_unpricedAttractionIds().isNotEmpty) ...[
                         const SizedBox(height: 8),
                         Text(
@@ -300,6 +317,7 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
                     ],
                   ),
                 ),
+                // Optional AI budget intelligence and local food recommendation cards.
                 if (_budgetRecommendations().isNotEmpty) ...[
                   const SizedBox(height: 20),
                   _buildBudgetIntelligenceCard(_budgetRecommendations()),
@@ -309,6 +327,7 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
                   _buildLocalFoodCard(_localFoods()),
                 ],
                 const SizedBox(height: 30),
+                // Day-by-day chronological schedule cards followed by the interactive trip map.
                 const Text(
                   "Daily Schedule",
                   style: TextStyle(
@@ -330,6 +349,7 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
     );
   }
 
+  // Returns budget upgrade and saving recommendations from top-level fields or nested AI output.
   Map<String, dynamic> _budgetRecommendations() {
     final direct = _currentItinerary['budgetRecommendations'];
     if (direct is Map && direct.isNotEmpty) return _object(direct);
@@ -338,6 +358,7 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
     return const {};
   }
 
+  // Returns local food and restaurant recommendations from saved fields or nested AI output.
   List<Map<String, dynamic>> _localFoods() {
     final restaurants = _currentItinerary['restaurants'];
     if (restaurants is List && restaurants.isNotEmpty) {
@@ -628,6 +649,7 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
       ? value.map((key, item) => MapEntry(key.toString(), item))
       : <String, dynamic>{};
 
+  // Converts internal transport mode codes (like bus_and_mountain_jeep) into clean display labels.
   String _formatTransportType(dynamic raw) {
     final text = raw?.toString().trim() ?? '';
     if (text.isEmpty) return 'Bus';
@@ -650,6 +672,7 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
     }
   }
 
+  // Builds the transportation summary block showing route stops, bus class, one-way/round-trip fares, and fare source.
   Widget _transportCard(dynamic value) {
     final transport = _object(value);
     final fareNpr =
@@ -708,11 +731,13 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
     );
   }
 
+  // Checks whether the itinerary lacks an NPR transport fare so a helpful notice can be shown.
   bool get _transportFareUnavailable {
     final transport = _object(_aiSection('transportation'));
     return transport.isNotEmpty && transport['total_fare_npr'] == null;
   }
 
+  // Builds the recommended hotel card with ratings, room details, nightly/total cost, horizontal photo gallery, and booking link.
   Widget _hotelCard(dynamic value) {
     final hotel = _object(value);
     final room = [hotel['room_name'], hotel['bed_type'], hotel['view']]
@@ -817,6 +842,7 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
     );
   }
 
+  // Reusable helper widget that renders a bold indigo heading followed by bullet-style text lines.
   Widget _summarySection(String title, List<String> details) => Padding(
     padding: const EdgeInsets.only(bottom: 10),
     child: Column(
@@ -838,6 +864,7 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
     ),
   );
 
+  // Displays the itemized budget breakdown across hotel, food, transport, attraction fees, and miscellaneous spending.
   Widget _buildDetailedBudget(Map<String, dynamic> breakdown) {
     final attractionFees = breakdown['attractions'] ?? breakdown['activities'];
     final unpricedFees = _unpricedAttractionIds().isNotEmpty;
@@ -864,6 +891,7 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
     );
   }
 
+  // Returns any attraction IDs whose entry fees were missing in the raw dataset.
   List<String> _unpricedAttractionIds() {
     final aiResult = _currentItinerary['aiResult'];
     if (aiResult is! Map) return const [];
@@ -878,6 +906,7 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
     return ids is List ? ids.map((id) => id.toString()).toList() : const [];
   }
 
+  // Collects the unique list of data sources used for pricing and recommendations.
   List<String> _priceSources() {
     final aiResult = _currentItinerary['aiResult'];
     if (aiResult is! Map) return const [];
@@ -895,6 +924,7 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
     return const [];
   }
 
+  // Renders a single left-label, right-amount row inside the budget breakdown card.
   Widget _budgetDetailRow(String label, dynamic value) {
     final displayValue = value is num
         ? _formatNpr(value)
@@ -917,6 +947,7 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
     );
   }
 
+  // Formats numbers into readable Nepalese Rupees with thousands commas (for example, "NPR 12,500").
   String _formatNpr(dynamic value) {
     if (value is! num) return "Not available";
     final rounded = value.round().toString();
@@ -927,6 +958,7 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
     return "NPR $formatted";
   }
 
+  // Builds a card for a single day of the trip, sorting its schedule or activities in chronological order.
   Widget _buildDayCard(Map<String, dynamic> dayData) {
     final activities = sortScheduleChronologically(
       (dayData['activities'] is List
@@ -975,6 +1007,7 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
     );
   }
 
+  // Finds the matching activity record for a schedule timeline row by attraction ID or title.
   Map<String, dynamic>? _findMatchingActivity(
       Map<String, dynamic> scheduleItem,
       List<Map<String, dynamic>> activities,
@@ -994,6 +1027,7 @@ class _ItineraryDetailScreenState extends State<ItineraryDetailScreen> {
     return null;
   }
 
+  // Renders one scheduled event (meal, break, return to hotel, or attraction stop) with time, icon, description, and cost.
   Widget _buildScheduleItem(
       Map<String, dynamic> item,
       List<Map<String, dynamic>> activities,

@@ -1,3 +1,6 @@
+# Data cleaning module that standardizes raw Smart Trip AI Excel worksheets into clean CSV datasets.
+# It fixes column names, trims messy text, converts coordinates to numbers, and parses cost and duration ranges.
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -5,20 +8,21 @@ import re
 import pandas as pd
 
 
+# Main cleaner class that processes districts, destinations, attractions, activities, food, experiences, and seasonality.
 class SmartTripDataCleaner:
 
+    # Stores the target output folder and creates it automatically if it does not already exist.
     def __init__(self, output_dir: str | Path):
         self.output_dir = Path(output_dir)
         self.output_dir.mkdir(parents=True, exist_ok=True)
 
-    # ---------------------------------------------------------
-    # Generic helpers
-    # ---------------------------------------------------------
 
+    # Takes a DataFrame, converts column headers to lowercase snake_case, fixes typos, and returns the updated copy.
     @staticmethod
     def clean_column_names(df: pd.DataFrame) -> pd.DataFrame:
         df = df.copy()
 
+        # Strip spaces, lowercase letters, and replace special characters with underscores.
         df.columns = (
             df.columns
             .astype(str)
@@ -28,12 +32,13 @@ class SmartTripDataCleaner:
             .str.strip("_")
         )
 
-        # Known typo in the Excel file
+        # Correct a known spelling typo in the raw Excel longitude column header.
         if "lomgitude" in df.columns:
             df = df.rename(columns={"lomgitude": "longitude"})
 
         return df
 
+    # Takes a cell value, collapses extra whitespace, and returns a clean string or None if blank/missing.
     @staticmethod
     def clean_text(value):
         if pd.isna(value):
@@ -41,29 +46,16 @@ class SmartTripDataCleaner:
 
         value = str(value)
 
-        # Normalize excessive whitespace
+        # Replace multiple spaces, tabs, or newlines with a single space.
         value = re.sub(r"\s+", " ", value)
 
         return value.strip()
 
+    # Extracts numbers from a cost string like "500-1000" and returns a dict with min_cost, max_cost, and avg_cost.
     @staticmethod
     def parse_cost_range(value):
-        """
-        Converts values such as:
 
-        600-1500
-        400-900
-        1500-3000
-        600
-        Rs. 500-1000
-
-        into:
-
-        min_cost
-        max_cost
-        avg_cost
-        """
-
+        # Return None values when the cost cell is empty.
         if pd.isna(value):
             return {
                 "min_cost": None,
@@ -73,7 +65,7 @@ class SmartTripDataCleaner:
 
         text = str(value).strip()
 
-        # Extract numbers
+        # Find all integer or decimal numbers inside the cost text.
         numbers = re.findall(r"\d+(?:\.\d+)?", text)
 
         if not numbers:
@@ -85,6 +77,7 @@ class SmartTripDataCleaner:
 
         numbers = [float(number) for number in numbers]
 
+        # Handle both single fixed prices and min-to-max price ranges, then compute the midpoint average.
         if len(numbers) == 1:
             minimum = numbers[0]
             maximum = numbers[0]
@@ -101,25 +94,16 @@ class SmartTripDataCleaner:
             "avg_cost": average,
         }
 
+    # Parses visit duration strings like "1-2 hours" or "45 min" and returns the average duration in hours.
     @staticmethod
     def parse_duration(value):
-        """
-        Converts duration text into an approximate number of hours.
-
-        Examples:
-
-        1–3 hours       -> 2.0
-        30–45 min       -> 0.625
-        2-2.5 hrs       -> 2.25
-        1 hr             -> 1.0
-        """
 
         if pd.isna(value):
             return None
 
         text = str(value).lower().strip()
 
-        # Normalize different dash characters
+        # Normalize different dash symbols before extracting numeric values.
         text = (
             text
             .replace("–", "-")
@@ -135,15 +119,14 @@ class SmartTripDataCleaner:
 
         average = sum(numbers) / len(numbers)
 
+        # Convert minutes into hours when the text mentions "min".
         if "min" in text:
             return average / 60
 
         return average
 
-    # ---------------------------------------------------------
-    # Individual sheet cleaners
-    # ---------------------------------------------------------
 
+    # Cleans the Districts sheet by normalizing text fields and converting latitude and longitude to floats.
     def clean_districts(self, df):
         df = self.clean_column_names(df)
 
@@ -158,6 +141,7 @@ class SmartTripDataCleaner:
             if column in df.columns:
                 df[column] = df[column].apply(self.clean_text)
 
+        # Convert map coordinates to numeric values, turning invalid entries into NaN.
         df["latitude"] = pd.to_numeric(
             df["latitude"],
             errors="coerce"
@@ -170,6 +154,7 @@ class SmartTripDataCleaner:
 
         return df
 
+    # Cleans the Destinations sheet, standardizing text descriptions and geographic coordinates.
     def clean_destinations(self, df):
         df = self.clean_column_names(df)
 
@@ -198,6 +183,7 @@ class SmartTripDataCleaner:
 
         return df
 
+    # Cleans the Attractions sheet and computes a numeric visit_duration_hours column from text durations.
     def clean_attractions(self, df):
         df = self.clean_column_names(df)
 
@@ -224,6 +210,7 @@ class SmartTripDataCleaner:
             errors="coerce"
         )
 
+        # Parse human-readable duration strings into decimal hours for daily itinerary scheduling.
         df["visit_duration_hours"] = (
             df["estimated_visit_duration"]
             .apply(self.parse_duration)
@@ -231,6 +218,7 @@ class SmartTripDataCleaner:
 
         return df
 
+    # Cleans the Activities sheet and splits estimated_cost_npr into min, max, and average NPR cost columns.
     def clean_activities(self, df):
         df = self.clean_column_names(df)
 
@@ -246,6 +234,7 @@ class SmartTripDataCleaner:
             if column in df.columns:
                 df[column] = df[column].apply(self.clean_text)
 
+        # Parse cost ranges into structured numeric columns for budget calculations.
         costs = df["estimated_cost_npr"].apply(
             self.parse_cost_range
         )
@@ -258,6 +247,7 @@ class SmartTripDataCleaner:
 
         return df
 
+    # Cleans the Local Experience sheet and extracts numeric cost ranges and duration in hours.
     def clean_local_experiences(self, df):
         df = self.clean_column_names(df)
 
@@ -275,6 +265,7 @@ class SmartTripDataCleaner:
             if column in df.columns:
                 df[column] = df[column].apply(self.clean_text)
 
+        # Expand text cost ranges into min, max, and average NPR columns.
         costs = df["estimated_cost_npr"].apply(
             self.parse_cost_range
         )
@@ -285,6 +276,7 @@ class SmartTripDataCleaner:
         df["max_cost_npr"] = cost_df["max_cost"]
         df["avg_cost_npr"] = cost_df["avg_cost"]
 
+        # Convert experience duration strings into numeric hours.
         df["duration_hours"] = (
             df["duration"]
             .apply(self.parse_duration)
@@ -292,6 +284,7 @@ class SmartTripDataCleaner:
 
         return df
 
+    # Cleans the Food sheet by trimming text columns and converting average_cost_npr to a numeric column.
     def clean_food(self, df):
         df = self.clean_column_names(df)
 
@@ -317,6 +310,7 @@ class SmartTripDataCleaner:
 
         return df
 
+    # Cleans the Seasonality sheet by normalizing weather conditions, tourism levels, and travel notes.
     def clean_seasonality(self, df):
         df = self.clean_column_names(df)
 
@@ -338,10 +332,8 @@ class SmartTripDataCleaner:
 
         return df
 
-    # ---------------------------------------------------------
-    # Save helper
-    # ---------------------------------------------------------
 
+    # Saves a cleaned DataFrame to CSV in the output directory using UTF-8-SIG encoding and prints row counts.
     def save(self, df: pd.DataFrame, filename: str):
         path = self.output_dir / filename
 
@@ -355,14 +347,13 @@ class SmartTripDataCleaner:
         print(f"Rows: {len(df)}")
         print(f"Columns: {len(df.columns)}")
 
-    # ---------------------------------------------------------
-    # Full cleaning pipeline
-    # ---------------------------------------------------------
 
+    # Takes the dictionary of raw Excel sheets, cleans each available table, saves all CSVs, and returns them.
     def process(self, sheets: dict[str, pd.DataFrame]):
 
         cleaned = {}
 
+        # Run the dedicated cleaning method for each expected sheet present in the workbook.
         if "Districts" in sheets:
             cleaned["districts"] = self.clean_districts(
                 sheets["Districts"]
@@ -400,7 +391,7 @@ class SmartTripDataCleaner:
                 sheets["Seasonality"]
             )
 
-        # Save processed datasets
+        # Map each internal dataset key to its final output CSV filename and write all files to disk.
         filenames = {
             "districts": "districts.csv",
             "destinations": "destinations.csv",

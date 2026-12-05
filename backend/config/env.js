@@ -1,8 +1,14 @@
+// Centralized environment configuration for the Smart Trip AI backend.
+// This file loads variables from the .env file and exports a clean config object with safe fallback defaults.
+
 import dotenv from 'dotenv';
 
+// Load key-value pairs from the .env file into process.env before reading them below.
 dotenv.config();
 
+// Export all server, database, JWT, email, LLM, and Python AI settings in one shared object.
 export const config = {
+  // Core server port, MongoDB URI, JWT authentication secrets, and CORS settings.
   port: process.env.PORT || 5000,
   mongodbUri: process.env.MONGODB_URI,
   jwtSecret: process.env.JWT_SECRET,
@@ -10,11 +16,13 @@ export const config = {
   nodeEnv: process.env.NODE_ENV,
   corsOrigin: process.env.CORS_ORIGIN,
 
+  // SMTP email server credentials used by Nodemailer to send OTP verification and password reset emails.
   emailHost: process.env.EMAIL_HOST,
   emailPort: process.env.EMAIL_PORT ? String(process.env.EMAIL_PORT).replace(/,+$/, '').trim() : undefined,
   emailUser: process.env.EMAIL_USER,
   emailPassword: process.env.EMAIL_PASSWORD,
 
+  // API keys and model names for AI language models (Gemini, Qwen, and Groq) used in chat and narrative generation.
   geminiApiKey: process.env.GEMINI_API_KEY,
   geminiModel: process.env.GEMINI_MODEL || "gemini-2.5-flash",
   qwenApiKey: process.env.QWEN_API_KEY,
@@ -22,6 +30,7 @@ export const config = {
   qwenBaseUrl: process.env.QWEN_BASE_URL || "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions",
   groqApiKey: process.env.GROQ_API_KEY,
   groqModel: process.env.GROQ_MODEL || "openai/gpt-oss-20b",
+  // Default Nepal trip assumptions, Python AI service URL/timeout, and startup catalog sync toggle.
   defaultTripOrigin: process.env.DEFAULT_TRIP_ORIGIN || "Kathmandu",
   defaultTripDays: Number(process.env.DEFAULT_TRIP_DAYS || 3),
   pythonAiBaseUrl: process.env.PYTHON_AI_BASE_URL || "http://127.0.0.1:8001",

@@ -1,6 +1,10 @@
+// Top banner card widget for the Traveler Profile screen in Smart Trip AI.
+// Displays the user's circular avatar (uploaded photo, network URL, Nepal preset, or initials),
+// full name, email, AI travel personality badge, member join date, bio, interests, and Edit button.
 import 'dart:convert';
 import 'package:flutter/material.dart';
 
+// Stateless header card widget showing the traveler's identity and personalization highlights.
 class ProfileHeader extends StatelessWidget {
   final Map<String, dynamic> user;
   final Map<String, dynamic>? latestTrip;
@@ -19,6 +23,7 @@ class ProfileHeader extends StatelessWidget {
     this.onAvatarTap,
   });
 
+  // Built-in Nepal-themed preset avatars with gradient colors and icons that users can select.
   static const Map<String, Map<String, dynamic>> presetAvatars = {
     'preset:everest': {
       'icon': Icons.landscape_rounded,
@@ -47,7 +52,7 @@ class ProfileHeader extends StatelessWidget {
     },
   };
 
-  /// Reusable avatar builder for Profile Header, Chat AppBar, and Chat Messages.
+  // Static helper that builds a circular user avatar from base64 image data, URL, preset, or initials.
   static Widget buildUserAvatar({
     Map<String, dynamic>? user,
     double size = 40,
@@ -57,6 +62,7 @@ class ProfileHeader extends StatelessWidget {
         ? user!["name"].toString().trim()
         : "Traveler";
 
+    // Decode and display a base64-encoded photo if the user uploaded a picture from their device.
     if (profilePic.startsWith('data:image')) {
       try {
         final commaIndex = profilePic.indexOf(',');
@@ -73,6 +79,7 @@ class ProfileHeader extends StatelessWidget {
           );
         }
       } catch (_) {}
+    // Load a remote profile image if a standard HTTP or HTTPS image link is stored.
     } else if (profilePic.startsWith('http://') ||
         profilePic.startsWith('https://')) {
       return ClipOval(
@@ -84,6 +91,7 @@ class ProfileHeader extends StatelessWidget {
           errorBuilder: (_, _, _) => _initialsAvatarStatic(name, size),
         ),
       );
+    // Render a gradient circle with a themed icon if the user chose one of the Nepal preset avatars.
     } else if (presetAvatars.containsKey(profilePic)) {
       final preset = presetAvatars[profilePic]!;
       final colors = preset['colors'] as List<Color>;
@@ -105,9 +113,11 @@ class ProfileHeader extends StatelessWidget {
         ),
       );
     }
+    // Fall back to a circular avatar showing the user's initials if no custom picture is set.
     return _initialsAvatarStatic(name, size);
   }
 
+  // Builds a fallback circular gradient avatar containing up to two uppercase initials from the user's name.
   static Widget _initialsAvatarStatic(String name, double size) {
     final trimmed = name.trim();
     final initials = trimmed.isNotEmpty
@@ -140,8 +150,10 @@ class ProfileHeader extends StatelessWidget {
     );
   }
 
+  // Builds the gradient profile header card with avatar camera badge, user info, interest tags, and Edit button.
   @override
   Widget build(BuildContext context) {
+    // Parse the account creation date so we can format a friendly "Member since" label.
     final DateTime joinedDate =
         DateTime.tryParse(user["createdAt"]?.toString() ?? "") ??
         DateTime.now();
@@ -161,12 +173,14 @@ class ProfileHeader extends StatelessWidget {
       "Dec",
     ];
 
+    // Extract clean strings for name, email, and travel bio from the user map.
     final name = user["name"]?.toString().trim().isNotEmpty == true
         ? user["name"].toString().trim()
         : "Traveler";
     final email = user["email"]?.toString().trim() ?? "";
     final bio = user["bio"]?.toString().trim() ?? "";
 
+    // Main deep-teal gradient card container at the top of the Profile screen.
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(22),
@@ -190,6 +204,7 @@ class ProfileHeader extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // Tappable profile avatar with a small green camera icon overlay in the bottom-right corner.
               GestureDetector(
                 onTap: onAvatarTap,
                 child: Stack(
@@ -226,6 +241,7 @@ class ProfileHeader extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 16),
+              // Right-hand column displaying the traveler's name, email, AI persona pill, and join date.
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -248,6 +264,7 @@ class ProfileHeader extends StatelessWidget {
                         ),
                       ),
                     const SizedBox(height: 10),
+                    // Golden pill badge highlighting the user's AI-derived travel personality.
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 11,
@@ -283,6 +300,7 @@ class ProfileHeader extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 8),
+                    // Verified member row showing the month and year the traveler joined.
                     Row(
                       children: [
                         Icon(
@@ -306,6 +324,7 @@ class ProfileHeader extends StatelessWidget {
               ),
             ],
           ),
+          // Show the user's personal travel motto or bio in italics when available.
           if (bio.isNotEmpty) ...[
             const SizedBox(height: 14),
             Align(
@@ -320,6 +339,7 @@ class ProfileHeader extends StatelessWidget {
               ),
             ),
           ],
+          // Show up to four top travel interest hashtag chips calculated from trips and chats.
           if (topInterests.isNotEmpty) ...[
             const SizedBox(height: 14),
             Align(
@@ -354,6 +374,7 @@ class ProfileHeader extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 18),
+          // Full-width white button that opens the Edit Profile bottom sheet.
           SizedBox(
             width: double.infinity,
             child: FilledButton.icon(

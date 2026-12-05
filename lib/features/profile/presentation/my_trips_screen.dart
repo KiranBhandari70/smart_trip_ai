@@ -1,3 +1,6 @@
+// My Trips management screen for the Smart Trip AI Flutter app.
+// Organizes the user's saved Nepal itineraries into four status tabs (Upcoming, Completed,
+// Drafts, and Archived) and lets travelers move trips between statuses or plan a new trip.
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../authentication/providers/auth_provider.dart';
@@ -5,6 +8,7 @@ import '../../itinerary/presentation/generate_trip_screen.dart';
 import '../../itinerary/providers/trip_provider.dart';
 import '../../itinerary/widgets/itinerary_card.dart';
 
+// Stateful screen widget that displays categorized user itineraries with an optional starting tab.
 class MyTripsScreen extends StatefulWidget {
   final int initialTabIndex;
 
@@ -14,10 +18,12 @@ class MyTripsScreen extends StatefulWidget {
   State<MyTripsScreen> createState() => _MyTripsScreenState();
 }
 
+// State class managing the 4-tab controller, trip status filtering, and backend status updates.
 class _MyTripsScreenState extends State<MyTripsScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
 
+  // Configuration metadata for each trip category tab, including icon and empty-state text.
   static const List<Map<String, dynamic>> _tabs = [
     {
       'key': 'upcoming',
@@ -51,6 +57,7 @@ class _MyTripsScreenState extends State<MyTripsScreen>
     },
   ];
 
+  // Initializes the TabController at the requested tab index and loads fresh trip data after mount.
   @override
   void initState() {
     super.initState();
@@ -64,12 +71,14 @@ class _MyTripsScreenState extends State<MyTripsScreen>
     });
   }
 
+  // Disposes the TabController cleanly when leaving the My Trips screen.
   @override
   void dispose() {
     _tabController.dispose();
     super.dispose();
   }
 
+  // Reloads all saved itineraries for the authenticated user from TripProvider.
   Future<void> _refreshTrips() async {
     final token = context.read<AuthProvider>().token;
     if (token != null) {
@@ -77,6 +86,7 @@ class _MyTripsScreenState extends State<MyTripsScreen>
     }
   }
 
+  // Maps raw backend status values (including legacy 'saved') into one of the four clean tab keys.
   String _normalizedStatus(Map<String, dynamic> trip) {
     final raw = trip['status']?.toString().trim().toLowerCase() ?? 'saved';
     if (raw == 'saved' || raw == 'upcoming') return 'upcoming';
@@ -84,6 +94,7 @@ class _MyTripsScreenState extends State<MyTripsScreen>
     return 'upcoming';
   }
 
+  // Updates a trip's status in the backend database and shows a confirmation SnackBar.
   Future<void> _changeTripStatus(
     Map<String, dynamic> trip,
     String newStatus,
@@ -107,6 +118,7 @@ class _MyTripsScreenState extends State<MyTripsScreen>
     }
   }
 
+  // Builds the tabbed My Trips interface with a quick-add button and filtered itinerary lists.
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -120,6 +132,7 @@ class _MyTripsScreenState extends State<MyTripsScreen>
         backgroundColor: Colors.white,
         elevation: 0,
         foregroundColor: const Color(0xFF1A2B48),
+        // Top-right "+" button to jump straight to the Plan New Trip form screen.
         actions: [
           IconButton(
             tooltip: "Plan New Trip",
@@ -132,6 +145,7 @@ class _MyTripsScreenState extends State<MyTripsScreen>
             icon: const Icon(Icons.add_circle_outline_rounded),
           ),
         ],
+        // Scrollable TabBar across the bottom of the AppBar for switching trip categories.
         bottom: TabBar(
           controller: _tabController,
           isScrollable: true,
@@ -155,23 +169,28 @@ class _MyTripsScreenState extends State<MyTripsScreen>
       ),
       body: Consumer<TripProvider>(
         builder: (context, provider, _) {
+          // Show a loading indicator when trips are still being fetched for the first time.
           if (provider.isLoading && provider.userTrips.isEmpty) {
             return const Center(child: CircularProgressIndicator());
           }
 
+          // Convert raw dynamic trip entries into strongly typed maps for safe filtering.
           final allTrips = provider.userTrips
               .whereType<Map>()
               .map((t) => Map<String, dynamic>.from(t))
               .toList();
 
+          // Build one tab page per status category (Upcoming, Completed, Drafts, Archived).
           return TabBarView(
             controller: _tabController,
             children: _tabs.map((tab) {
               final tabKey = tab['key'] as String;
+              // Filter the user's trips to only those matching the active tab's status key.
               final filtered = allTrips
                   .where((t) => _normalizedStatus(t) == tabKey)
                   .toList();
 
+              // Display a tailored empty-state view when this category has no matching trips.
               if (filtered.isEmpty) {
                 return _buildEmptyState(
                   icon: tab['icon'] as IconData,
@@ -180,6 +199,7 @@ class _MyTripsScreenState extends State<MyTripsScreen>
                 );
               }
 
+              // Render a pull-to-refresh list of itinerary cards with a status switcher header.
               return RefreshIndicator(
                 onRefresh: _refreshTrips,
                 child: ListView.builder(
@@ -193,6 +213,7 @@ class _MyTripsScreenState extends State<MyTripsScreen>
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          // Header bar above each card showing its current status badge and status menu.
                           Padding(
                             padding: const EdgeInsets.only(
                               left: 4,
@@ -203,6 +224,7 @@ class _MyTripsScreenState extends State<MyTripsScreen>
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 _statusChip(currentStatus),
+                                // Popup dropdown menu allowing the traveler to move the trip to another tab.
                                 PopupMenuButton<String>(
                                   tooltip: "Change Trip Status",
                                   onSelected: (status) =>
@@ -261,6 +283,7 @@ class _MyTripsScreenState extends State<MyTripsScreen>
                               ],
                             ),
                           ),
+                          // Full itinerary summary card with view, edit, and PDF export actions.
                           ItineraryCard(data: trip),
                         ],
                       ),
@@ -275,6 +298,7 @@ class _MyTripsScreenState extends State<MyTripsScreen>
     );
   }
 
+  // Builds a small colored pill badge showing whether a trip is Upcoming, Completed, Draft, or Archived.
   Widget _statusChip(String status) {
     final (label, color) = switch (status) {
       'completed' => ('COMPLETED', const Color(0xFF0D9488)),
@@ -300,6 +324,7 @@ class _MyTripsScreenState extends State<MyTripsScreen>
     );
   }
 
+  // Builds a centered empty-state message with an icon and a "Plan a New Trip" shortcut button.
   Widget _buildEmptyState({
     required IconData icon,
     required String title,

@@ -1,24 +1,7 @@
-"""
-SmartTrip AI - Itinerary Genetic Algorithm
-
-Optimizes attraction ordering while preserving every attraction
-selected by the recommendation / scheduling pipeline.
-
-IMPORTANT:
-The GA changes attraction order.
-
-Therefore timestamps from the original itinerary MUST NOT be
-reused after GA optimization.
-
-This module:
-
-1. Preserves the original day sizes.
-2. Optimizes attraction ordering.
-3. Rebuilds timestamps after optimization.
-4. Prevents overlapping activities.
-5. Tries different permutations when a day's order does not fit.
-6. Never silently drops an attraction.
-"""
+# Itinerary Genetic Algorithm for Smart Trip AI.
+# This module takes the initial day-by-day plan from GreedyScheduler and evolves better attraction orderings across trip days.
+# It uses tournament selection, order crossover, swap mutation, and elitism to cut travel distance while keeping high interest coverage and variety.
+# After evolution, it reschedules each day's exact visit times around the 1:00 PM to 2:00 PM lunch break and validates every time window.
 
 import copy
 import math
@@ -31,10 +14,7 @@ from itertools import permutations
 from typing import Any, Dict, List, Optional, Tuple
 
 
-# ============================================================================
-# PROJECT PATH
-# ============================================================================
-
+# Locate the root ai_agent directory and insert it into sys.path so internal package imports work anywhere.
 CURRENT_DIR = os.path.dirname(
     os.path.abspath(__file__)
 )
@@ -54,10 +34,7 @@ if AI_AGENT_DIR not in sys.path:
     )
 
 
-# ============================================================================
-# CONFIGURATION
-# ============================================================================
-
+# Default Genetic Algorithm hyperparameters and daily time-window constraints for itinerary evolution.
 DEFAULT_POPULATION_SIZE = 40
 DEFAULT_GENERATIONS = 80
 DEFAULT_MUTATION_RATE = 0.15
@@ -81,10 +58,8 @@ DEFAULT_MIN_VISIT_DURATION_HOURS = 0.5
 DEFAULT_MAX_VISIT_DURATION_HOURS = 4.0
 
 
-# ============================================================================
-# HELPERS
-# ============================================================================
-
+# Safely parses a number or comma-formatted string into a float, returning default if conversion fails.
+# Takes value and default float, and returns the parsed float value.
 def safe_float(
     value: Any,
     default: float = 0.0,
@@ -107,6 +82,8 @@ def safe_float(
         return default
 
 
+# Safely converts any value into a stripped string, returning an empty string when value is None.
+# Takes value of any type and returns a trimmed string.
 def safe_text(
     value: Any,
 ) -> str:
@@ -117,6 +94,8 @@ def safe_text(
     return str(value).strip()
 
 
+# Converts a decimal clock hour (like 14.25) into a readable 12-hour AM/PM label (like "2:15 PM").
+# Takes decimal_hour as a float and returns the formatted clock string.
 def format_time(
     decimal_hour: float,
 ) -> str:
@@ -138,6 +117,7 @@ def format_time(
         )
     )
 
+    # Roll 60 rounded minutes cleanly into the next hour.
     if minute >= 60:
         hour += 1
         minute -= 60
@@ -160,6 +140,8 @@ def format_time(
     )
 
 
+# Calculates the great-circle distance in kilometers between two GPS latitude/longitude points using the Haversine formula.
+# Takes two coordinate pairs (latitude_1, longitude_1, latitude_2, longitude_2) and returns distance in km (or 0.0 on invalid input).
 def haversine_distance_km(
     latitude_1: float,
     longitude_1: float,
@@ -192,6 +174,7 @@ def haversine_distance_km(
 
         return 0.0
 
+    # Convert degree coordinates to radians and apply the spherical Haversine equation on Earth's 6,371 km radius.
     lat1 = math.radians(
         latitude_1
     )
@@ -244,12 +227,11 @@ def haversine_distance_km(
     )
 
 
-# ============================================================================
-# ITINERARY GA
-# ============================================================================
-
+# Genetic Algorithm optimizer that reorders scheduled attractions across days to minimize travel distance and maximize trip quality.
 class ItineraryGA:
 
+    # Initializes the ItineraryGA optimizer with validated population size, generation count, rates, elite count, and random seed.
+    # Stores bounded evolutionary parameters and creates a seeded random number generator.
     def __init__(
         self,
         population_size: int = DEFAULT_POPULATION_SIZE,
@@ -298,10 +280,9 @@ class ItineraryGA:
             random_seed
         )
 
-    # ========================================================================
-    # DATA ACCESS
-    # ========================================================================
 
+    # Extracts the list of day dictionaries from an itinerary dictionary or list.
+    # Takes the itinerary object and returns the list of days (or an empty list if missing).
     def _get_days(
         self,
         itinerary: Any,
@@ -343,6 +324,8 @@ class ItineraryGA:
 
         return []
 
+    # Extracts the scheduled attraction items list from a single day dictionary.
+    # Checks standard keys like "items", "activities", and "attractions", returning the matching list.
     def _get_day_items(
         self,
         day: Dict[str, Any],
@@ -375,6 +358,8 @@ class ItineraryGA:
 
         return []
 
+    # Returns a unique string identifier for an attraction item so crossover can prevent duplicates.
+    # Checks "attraction_id", "id", and "place_id", falling back to the attraction's name.
     def _get_id(
         self,
         item: Dict[str, Any],
@@ -397,6 +382,8 @@ class ItineraryGA:
             item
         )
 
+    # Reads the human-readable name of an attraction dictionary.
+    # Checks common name fields and returns the attraction title (or "Unknown Attraction").
     def _get_name(
         self,
         item: Dict[str, Any],
@@ -418,6 +405,8 @@ class ItineraryGA:
 
         return "Unknown Attraction"
 
+    # Reads the numeric recommendation score of an attraction item.
+    # Takes an item dictionary and returns its score as a float (or 0.0 if absent).
     def _get_score(
         self,
         item: Dict[str, Any],
@@ -439,6 +428,8 @@ class ItineraryGA:
 
         return 0.0
 
+    # Reads the expected visit duration in hours for an attraction, clamped between 0.5 and 4.0 hours.
+    # Handles numeric hours or text strings (including minutes) and returns bounded hours.
     def _get_visit_duration(
         self,
         item: Dict[str, Any],
@@ -508,6 +499,8 @@ class ItineraryGA:
 
         return DEFAULT_MIN_VISIT_DURATION_HOURS
 
+    # Extracts normalized lowercase interest tags from an attraction's matched_interests field.
+    # Supports lists, tuples, sets, or comma-separated strings and returns a list of lowercase strings.
     def _get_interests(
         self,
         item: Dict[str, Any],
@@ -557,6 +550,8 @@ class ItineraryGA:
 
         return []
 
+    # Extracts GPS latitude and longitude floats from an attraction dictionary.
+    # Checks common coordinate key names and returns a (latitude, longitude) tuple (with None for missing values).
     def _get_coordinates(
         self,
         item: Dict[str, Any],
@@ -616,10 +611,9 @@ class ItineraryGA:
             longitude,
         )
 
-    # ========================================================================
-    # ROUTING
-    # ========================================================================
 
+    # Computes the Haversine distance in kilometers between two consecutive attraction items.
+    # Takes first and second attraction dictionaries and returns distance in km (or 0.0 if coordinates are missing).
     def _travel_distance(
         self,
         first: Dict[str, Any],
@@ -656,6 +650,8 @@ class ItineraryGA:
             lon2,
         )
 
+    # Estimates travel time in hours between two attractions using 25 km/h average road speed and a 0.10-hour minimum.
+    # Takes first and second attraction dictionaries and returns travel duration in hours.
     def _travel_time(
         self,
         first: Dict[str, Any],
@@ -678,10 +674,9 @@ class ItineraryGA:
             DEFAULT_MIN_TRAVEL_TIME_HOURS,
         )
 
-    # ========================================================================
-    # DAILY METRICS
-    # ========================================================================
 
+    # Sums total sightseeing visit hours across all attractions scheduled on a single day.
+    # Takes a day list of attraction dicts and returns total visit hours.
     def _daily_visit_hours(
         self,
         day: List[Dict[str, Any]],
@@ -694,6 +689,8 @@ class ItineraryGA:
             for item in day
         )
 
+    # Sums travel hours between consecutive attractions within a single day.
+    # Takes a day list of attraction dicts and returns total intra-day travel hours.
     def _daily_travel_hours(
         self,
         day: List[Dict[str, Any]],
@@ -712,6 +709,8 @@ class ItineraryGA:
             )
         )
 
+    # Sums total road distance in kilometers between consecutive attractions within a single day.
+    # Takes a day list of attraction dicts and returns total intra-day distance in km.
     def _daily_distance(
         self,
         day: List[Dict[str, Any]],
@@ -730,10 +729,9 @@ class ItineraryGA:
             )
         )
 
-    # ========================================================================
-    # FLATTEN / REBUILD
-    # ========================================================================
 
+    # Flattens a multi-day itinerary into one ordered chromosome list of attractions plus the attraction count per day.
+    # Takes the itinerary object and returns (attractions_list, day_sizes_list).
     def _flatten_itinerary(
         self,
         itinerary: Any,
@@ -778,6 +776,8 @@ class ItineraryGA:
             day_sizes,
         )
 
+    # Slices a flat attraction chromosome back into daily attraction lists according to day_sizes.
+    # Takes chromosome and day_sizes and returns a list of daily attraction lists.
     def _build_days_from_chromosome(
         self,
         chromosome: List[Dict[str, Any]],
@@ -813,10 +813,9 @@ class ItineraryGA:
 
         return days
 
-    # ========================================================================
-    # GA POPULATION
-    # ========================================================================
 
+    # Creates the starting GA population: keeps the GreedyScheduler ordering as chromosome 0 and shuffles copies for the rest.
+    # Takes the initial attractions list and returns a list of permutation chromosomes of length population_size.
     def _create_initial_population(
         self,
         attractions: List[Dict[str, Any]],
@@ -826,6 +825,7 @@ class ItineraryGA:
 
         population = []
 
+        # Preserve the original greedy sequence as the first chromosome so GA never starts worse than the baseline.
         base = copy.deepcopy(
             attractions
         )
@@ -836,6 +836,7 @@ class ItineraryGA:
             )
         )
 
+        # Generate diverse random permutations of the same attractions for the remaining population slots.
         while len(
             population
         ) < self.population_size:
@@ -854,10 +855,9 @@ class ItineraryGA:
 
         return population
 
-    # ========================================================================
-    # SELECTION
-    # ========================================================================
 
+    # Selects a parent chromosome by sampling a small random group (default 3) and picking the one with the highest fitness.
+    # Takes population, fitnesses list, and tournament_size, and returns a deep copy of the winning chromosome.
     def _tournament_selection(
         self,
         population,
@@ -887,10 +887,9 @@ class ItineraryGA:
             population[best]
         )
 
-    # ========================================================================
-    # CROSSOVER
-    # ========================================================================
 
+    # Performs Order Crossover (OX) on two parent permutations so the child inherits a contiguous slice from parent_a and fills remaining unique attractions in parent_b's order.
+    # Takes parent_a and parent_b chromosomes and returns a valid duplicate-free child permutation.
     def _crossover(
         self,
         parent_a,
@@ -902,6 +901,7 @@ class ItineraryGA:
                 parent_a
             )
 
+        # Skip crossover and copy parent_a unchanged if the random roll exceeds crossover_rate.
         if (
             self.random.random()
             > self.crossover_rate
@@ -914,6 +914,7 @@ class ItineraryGA:
             parent_a
         )
 
+        # Copy a random contiguous slice [start:end] from parent_a into the child at the exact same positions.
         start, end = sorted(
             self.random.sample(
                 range(size),
@@ -940,6 +941,7 @@ class ItineraryGA:
 
         cursor = 0
 
+        # Fill all empty slots in order using attractions from parent_b that are not yet in the child.
         for item in parent_b:
 
             item_id = (
@@ -973,10 +975,9 @@ class ItineraryGA:
 
         return child
 
-    # ========================================================================
-    # MUTATION
-    # ========================================================================
 
+    # Performs swap mutation by randomly exchanging two attraction positions in the chromosome with probability mutation_rate.
+    # Takes a chromosome list and returns the mutated (or unchanged) permutation copy.
     def _mutate(
         self,
         chromosome,
@@ -995,6 +996,7 @@ class ItineraryGA:
         ):
             return chromosome
 
+        # Pick two distinct positions and swap them to explore new intra-day or cross-day groupings.
         a, b = self.random.sample(
             range(
                 len(chromosome)
@@ -1009,10 +1011,9 @@ class ItineraryGA:
 
         return chromosome
 
-    # ========================================================================
-    # FITNESS
-    # ========================================================================
 
+    # Evaluates how good a candidate itinerary ordering is by rewarding recommendation quality, interest coverage, and category variety while penalizing travel distance and daily time overruns.
+    # Takes chromosome, day_sizes, and optional requested_interests; returns the scalar fitness score.
     def _fitness(
         self,
         chromosome,
@@ -1040,10 +1041,8 @@ class ItineraryGA:
 
         total_score = 0.0
 
-        # ----------------------------------------------------
-        # Recommendation quality
-        # ----------------------------------------------------
 
+        # Reward high average attraction recommendation scores.
         scores = [
             self._get_score(item)
             for item in chromosome
@@ -1056,10 +1055,8 @@ class ItineraryGA:
                 / len(scores)
             ) * 40.0
 
-        # ----------------------------------------------------
-        # Interest coverage
-        # ----------------------------------------------------
 
+        # Reward covering as many of the traveler's requested interests as possible.
         if requested:
 
             matched = set()
@@ -1085,10 +1082,8 @@ class ItineraryGA:
                 coverage * 30.0
             )
 
-        # ----------------------------------------------------
-        # Daily feasibility
-        # ----------------------------------------------------
 
+        # Check each day's visit hours, travel hours, and total window hours, subtracting penalties for overloaded days.
         total_distance = 0.0
         total_travel = 0.0
 
@@ -1155,10 +1150,8 @@ class ItineraryGA:
                     - available_hours
                 ) * 25.0
 
-        # ----------------------------------------------------
-        # Travel penalty
-        # ----------------------------------------------------
 
+        # Penalize total road distance and total travel time so compact routes score higher.
         total_score -= (
             total_distance * 0.35
         )
@@ -1167,10 +1160,8 @@ class ItineraryGA:
             total_travel * 4.0
         )
 
-        # ----------------------------------------------------
-        # Category diversity
-        # ----------------------------------------------------
 
+        # Add a small diversity bonus for covering up to 5 distinct attraction categories.
         categories = set()
 
         for item in chromosome:
@@ -1198,10 +1189,9 @@ class ItineraryGA:
             total_score
         )
 
-    # ========================================================================
-    # SCHEDULING
-    # ========================================================================
 
+    # Assigns exact arrival and departure clock times to a candidate ordering for one day while enforcing lunch and closing-hour rules.
+    # Takes an ordered items list and day dictionary; returns (scheduled_items, total_distance, total_travel, total_visit) or None if past 6:00 PM.
     def _schedule_order(
         self,
         items: List[Dict[str, Any]],
@@ -1214,14 +1204,6 @@ class ItineraryGA:
             float,
         ]
     ]:
-        """
-        Schedule one exact ordering.
-
-        Returns None if the complete ordering cannot fit.
-
-        IMPORTANT:
-        This function NEVER silently drops an item.
-        """
 
         start_location = day.get(
             "start_location",
@@ -1254,6 +1236,7 @@ class ItineraryGA:
 
         interests = set()
 
+        # Step through each attraction in order, calculating leg travel time, pushing past the lunch window when needed, and checking 6:00 PM cutoff.
         for original_item in items:
 
             item = copy.deepcopy(
@@ -1266,10 +1249,8 @@ class ItineraryGA:
                 )
             )
 
-            # ------------------------------------------------
-            # Distance
-            # ------------------------------------------------
 
+            # Travel-time check: compute Haversine leg distance and divide by road speed (minimum 6 minutes).
             if (
                 current_lat is not None
                 and current_lon is not None
@@ -1301,19 +1282,14 @@ class ItineraryGA:
                 DEFAULT_MIN_TRAVEL_TIME_HOURS,
             )
 
-            # ------------------------------------------------
-            # Travel
-            # ------------------------------------------------
 
             arrival_time = (
                 current_time
                 + travel_time
             )
 
-            # ------------------------------------------------
-            # Lunch
-            # ------------------------------------------------
 
+            # Lunch-window check: postpone visit start to 2:00 PM if arrival or sightseeing crosses the 1:00 PM - 2:00 PM lunch hour.
             if (
                 arrival_time
                 >= DEFAULT_LUNCH_START
@@ -1332,7 +1308,6 @@ class ItineraryGA:
                 )
             )
 
-            # Activity crossing lunch.
             if (
                 arrival_time
                 < DEFAULT_LUNCH_START
@@ -1355,10 +1330,8 @@ class ItineraryGA:
                 + visit_duration
             )
 
-            # ------------------------------------------------
-            # Day boundary
-            # ------------------------------------------------
 
+            # Daily window check: reject this permutation (return None) if sightseeing runs past 6:00 PM.
             if (
                 visit_end
                 > DEFAULT_END_HOUR
@@ -1366,10 +1339,8 @@ class ItineraryGA:
 
                 return None
 
-            # ------------------------------------------------
-            # Save
-            # ------------------------------------------------
 
+            # Record updated order number, distances, formatted start/end times, and advance the day clock.
             item["order"] = (
                 len(scheduled)
                 + 1
@@ -1389,7 +1360,6 @@ class ItineraryGA:
                 2,
             )
 
-            # Preserve exact source visit duration while rebuilding times.
             item["visit_duration_hours"] = visit_duration
 
             item["start_time"] = (
@@ -1440,6 +1410,8 @@ class ItineraryGA:
             total_visit,
         )
 
+    # Searches all intra-day permutations (up to 6! = 720) to find the valid ordering with the lowest travel distance and time cost.
+    # Takes a day's items list and day metadata dict; returns (scheduled_items, total_distance, total_travel, total_visit).
     def _find_best_feasible_order(
         self,
         items: List[Dict[str, Any]],
@@ -1450,14 +1422,6 @@ class ItineraryGA:
         float,
         float,
     ]:
-        """
-        Find a feasible ordering that preserves EVERY item.
-
-        Since SmartTrip currently limits a day to a small number
-        of attractions, exhaustive permutation search is practical.
-
-        6 attractions = 720 permutations.
-        """
 
         if len(items) <= 1:
 
@@ -1469,7 +1433,6 @@ class ItineraryGA:
             if result is not None:
                 return result
 
-            # Extremely defensive fallback.
             return (
                 copy.deepcopy(items),
                 0.0,
@@ -1485,10 +1448,8 @@ class ItineraryGA:
         best_result = None
         best_cost = float("inf")
 
-        # ----------------------------------------------------
-        # Try every possible order.
-        # ----------------------------------------------------
 
+        # Test every permutation of this day's stops and pick the feasible order with minimum route cost.
         for candidate_order in permutations(
             items
         ):
@@ -1510,13 +1471,11 @@ class ItineraryGA:
                 visit,
             ) = result
 
-            # Prefer shorter routes.
             cost = (
                 distance
                 + travel * 10.0
             )
 
-            # Prefer higher recommendation scores.
             score_penalty = sum(
                 self._get_score(item)
                 for item in scheduled
@@ -1532,16 +1491,10 @@ class ItineraryGA:
 
                 best_result = result
 
-        # ----------------------------------------------------
-        # If no permutation fits, preserve everything anyway.
-        #
-        # This is a safety fallback. It does NOT silently
-        # delete activities.
-        # ----------------------------------------------------
 
+        # Fallback: if no permutation fits before 6:00 PM, sort by score and assign sequential times so no attraction is lost.
         if best_result is None:
 
-            # Start with score-based ordering.
             fallback = sorted(
                 items,
                 key=lambda item:
@@ -1656,10 +1609,6 @@ class ItineraryGA:
                     + duration
                 )
 
-                # Do NOT discard.
-                # If the day is genuinely impossible,
-                # continue sequentially. This preserves
-                # every attraction.
                 item["order"] = (
                     len(scheduled)
                     + 1
@@ -1679,8 +1628,6 @@ class ItineraryGA:
                     2,
                 )
 
-                # Keep the source duration exact; rounding here can silently
-                # change the duration supplied by the recommendation catalog.
                 item["visit_duration_hours"] = duration
 
                 item["start_time"] = (
@@ -1725,22 +1672,14 @@ class ItineraryGA:
 
         return best_result
 
-    # ========================================================================
-    # FINAL DAY REBUILD
-    # ========================================================================
 
+    # Rebuilds a single day dictionary using the best intra-day attraction ordering and updated daily summary metrics.
+    # Takes items list and original day dict, and returns the updated day dictionary.
     def _reschedule_day(
         self,
         items: List[Dict[str, Any]],
         day: Dict[str, Any],
     ) -> Dict[str, Any]:
-        """
-        Rebuild one day.
-
-        Unlike the previous version, this method NEVER removes
-        an attraction just because the original GA ordering did
-        not fit.
-        """
 
         (
             scheduled,
@@ -1791,6 +1730,8 @@ class ItineraryGA:
             ),
         }
 
+    # Reschedules every day in the GA-evolved itinerary and recomputes trip-wide distance, travel, and visit totals.
+    # Takes optimized_itinerary dict and optimized_days list, and returns the refreshed itinerary dictionary.
     def _reschedule_optimized_itinerary(
         self,
         optimized_itinerary: Dict[str, Any],
@@ -1835,9 +1776,6 @@ class ItineraryGA:
             "days"
         ] = rebuilt_days
 
-        # ----------------------------------------------------
-        # Overall totals
-        # ----------------------------------------------------
 
         optimized_itinerary[
             "total_attractions"
@@ -1890,10 +1828,9 @@ class ItineraryGA:
 
         return optimized_itinerary
 
-    # ========================================================================
-    # MAIN OPTIMIZATION
-    # ========================================================================
 
+    # Strictly verifies that the final GA itinerary preserved all attractions, has no duplicates, obeys 9 AM - 6 PM hours, and never overlaps lunch.
+    # Takes itinerary, requested_days, expected_count, and expected_ids; raises RuntimeError if any scheduling invariant fails.
     def _validate_final_schedule(
         self,
         itinerary: Dict[str, Any],
@@ -1901,7 +1838,7 @@ class ItineraryGA:
         expected_count: int,
         expected_ids: Optional[set] = None,
     ) -> None:
-        """Reject GA output that changes days, attractions, or hard time rules."""
+        # Check day count, duplicate IDs, and exact preservation of the input attraction set.
         days = self._get_days(itinerary)
         if len(days) != requested_days:
             raise RuntimeError("ItineraryGA changed the requested duration.")
@@ -1920,6 +1857,7 @@ class ItineraryGA:
         if expected_ids is not None and seen != {str(value) for value in expected_ids}:
             raise RuntimeError("ItineraryGA changed the selected attraction set.")
 
+        # Check every scheduled stop's clock times against the 9:00 AM - 6:00 PM window, 1:00 PM - 2:00 PM lunch break, and non-overlap rule.
         for day in days:
             previous_end = None
             items = self._get_day_items(day)
@@ -1941,6 +1879,8 @@ class ItineraryGA:
                     raise RuntimeError("ItineraryGA produced overlapping activities.")
                 previous_end = end_hour
 
+    # Runs the complete Itinerary Genetic Algorithm to evolve better attraction orderings, reschedule daily times, and validate constraints.
+    # Takes an initial itinerary and optional requested_interests list; returns optimization status, fitness scores, and the improved itinerary.
     def optimize(
         self,
         itinerary: Any,
@@ -1949,6 +1889,7 @@ class ItineraryGA:
         ] = None,
     ) -> Dict[str, Any]:
 
+        # Flatten the input itinerary and verify there are days and at least 2 attractions to reorder.
         original = copy.deepcopy(
             itinerary
         )
@@ -1984,18 +1925,13 @@ class ItineraryGA:
                 "itinerary": original,
             }
 
-        # ----------------------------------------------------
-        # Preserve original count.
-        # ----------------------------------------------------
 
         original_attraction_count = (
             len(attractions)
         )
 
-        # ----------------------------------------------------
-        # Initial population.
-        # ----------------------------------------------------
 
+        # Build the initial population starting with the GreedyScheduler baseline and evaluate initial fitness.
         population = (
             self._create_initial_population(
                 attractions
@@ -2016,14 +1952,13 @@ class ItineraryGA:
 
         history = []
 
-        # ----------------------------------------------------
-        # GA evolution.
-        # ----------------------------------------------------
 
+        # Main GA loop: evaluate fitness, keep elite chromosomes, and breed new permutations via tournament selection, OX crossover, and swap mutation.
         for generation in range(
             self.generations
         ):
 
+            # Score every permutation chromosome in the current generation.
             fitnesses = [
                 self._fitness(
                     chromosome,
@@ -2047,6 +1982,7 @@ class ItineraryGA:
                 ]
             )
 
+            # Update the global best chromosome whenever a higher fitness is achieved.
             if (
                 generation_best
                 > best_fitness
@@ -2068,10 +2004,8 @@ class ItineraryGA:
                 generation_best
             )
 
-            # ------------------------------------------------
-            # Elitism.
-            # ------------------------------------------------
 
+            # Elitism: preserve the top elite_size permutations directly in the next generation.
             ranked = sorted(
                 range(
                     len(population)
@@ -2090,10 +2024,8 @@ class ItineraryGA:
                 ]
             ]
 
-            # ------------------------------------------------
-            # Children.
-            # ------------------------------------------------
 
+            # Fill remaining population slots using tournament selection, Order Crossover, and swap mutation.
             while len(
                 next_population
             ) < self.population_size:
@@ -2133,10 +2065,8 @@ class ItineraryGA:
                 next_population
             )
 
-        # ----------------------------------------------------
-        # Convert chromosome to days.
-        # ----------------------------------------------------
 
+        # Slice the winning chromosome back into daily lists, reschedule exact AM/PM visit times, and validate every constraint.
         optimized_days = (
             self._build_days_from_chromosome(
                 best_chromosome,
@@ -2144,10 +2074,6 @@ class ItineraryGA:
             )
         )
 
-        # ----------------------------------------------------
-        # SAFETY CHECK:
-        # GA must preserve every attraction.
-        # ----------------------------------------------------
 
         optimized_count = sum(
             len(day)
@@ -2159,8 +2085,6 @@ class ItineraryGA:
             != original_attraction_count
         ):
 
-            # Fall back to original attraction
-            # allocation rather than losing data.
             optimized_days = (
                 self._build_days_from_chromosome(
                     attractions,
@@ -2174,9 +2098,6 @@ class ItineraryGA:
             )
         )
 
-        # ----------------------------------------------------
-        # FINAL SCHEDULE REBUILD
-        # ----------------------------------------------------
 
         optimized_itinerary = (
             self._reschedule_optimized_itinerary(
@@ -2193,9 +2114,6 @@ class ItineraryGA:
             expected_ids=expected_ids,
         )
 
-        # ----------------------------------------------------
-        # Final count safety check.
-        # ----------------------------------------------------
 
         final_count = (
             optimized_itinerary.get(
@@ -2217,10 +2135,8 @@ class ItineraryGA:
                 f"got {final_count}."
             )
 
-        # ----------------------------------------------------
-        # GA metadata.
-        # ----------------------------------------------------
 
+        # Compute before-and-after fitness scores and attach GA optimization metadata to the returned itinerary.
         original_fitness = (
             self._fitness(
                 attractions,
@@ -2310,10 +2226,9 @@ class ItineraryGA:
                 optimized_fitness,
         }
 
-    # ========================================================================
-    # COMPARISON
-    # ========================================================================
 
+    # Prints a readable day-by-day summary of the optimized itinerary and its scheduled time slots to stdout.
+    # Takes original and optimized itinerary dicts (plus optional requested_interests) and prints formatted output.
     def print_comparison(
         self,
         original,
@@ -2393,10 +2308,7 @@ class ItineraryGA:
         )
 
 
-# ============================================================================
-# DIRECT MODULE TEST
-# ============================================================================
-
+# Quick smoke-check banner printed when itinerary_ga.py is run directly from the terminal.
 if __name__ == "__main__":
 
     print(

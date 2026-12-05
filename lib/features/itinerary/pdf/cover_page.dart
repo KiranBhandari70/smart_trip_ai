@@ -1,3 +1,6 @@
+// PDF layout builder for the front cover page of exported trip itineraries.
+// Displays the Smart Trip AI branding, trip title, duration, travel style, and budget highlight.
+
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -6,7 +9,9 @@ import '../../../core/constants/pdf_theme.dart';
 import '../models/trip_model.dart';
 import 'footer.dart';
 
+// Builds the branded A4 cover page for the exported PDF document.
 pw.Page buildCoverPage(Map<String, dynamic> itinerary) {
+  // Format today's date and read key summary values from the itinerary.
   final now = DateFormat("MMMM d, yyyy").format(DateTime.now());
 
   final destination = formatTripDisplayTitle(
@@ -21,6 +26,7 @@ pw.Page buildCoverPage(Map<String, dynamic> itinerary) {
       itinerary["duration"] ??
       0;
 
+  // Capitalize the travel type label for clean presentation on the cover card.
   final rawType =
       (itinerary["travelType"] ??
               itinerary["preferences"]?["travel_type"] ??
@@ -46,6 +52,7 @@ pw.Page buildCoverPage(Map<String, dynamic> itinerary) {
         child: pw.Column(
           mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
           children: [
+            // App logo and Smart Trip AI title header.
             pw.SizedBox(),
             pw.Image(
               PdfAssets.logo,
@@ -62,6 +69,7 @@ pw.Page buildCoverPage(Map<String, dynamic> itinerary) {
               style: PdfTheme.caption(),
             ),
             pw.SizedBox(height: 40),
+            // Center highlight card showing destination, days, travel type, and NPR budget.
             pw.Container(
               width: double.infinity,
               padding: const pw.EdgeInsets.all(20),
@@ -93,6 +101,7 @@ pw.Page buildCoverPage(Map<String, dynamic> itinerary) {
                 ],
               ),
             ),
+            // Generation date stamp and bottom page footer.
             pw.Spacer(),
             pw.Text(
               "Personalized AI Travel Itinerary",

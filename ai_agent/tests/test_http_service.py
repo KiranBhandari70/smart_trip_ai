@@ -1,3 +1,5 @@
+# This test file checks the Python HTTP microservice that connects the AI agent to the Node.js backend.
+# It tests health checks, travel catalog endpoints, destination validation across the 7 trained districts, and itinerary generation.
 import unittest
 from http.server import ThreadingHTTPServer
 from threading import Thread
@@ -10,6 +12,7 @@ from http_service import ItineraryHandler, dispatch, generate_itinerary, get_cat
 from services.destination_scope import UnsupportedDestinationError
 
 
+# Sample valid trip request payload used across multiple HTTP endpoint tests.
 VALID = {
     "origin": "Kathmandu",
     "destination": "Pokhara",
@@ -23,6 +26,7 @@ VALID = {
 }
 
 
+# Mock itinerary service that records input arguments and returns a minimal result including a NumPy number for JSON serialization testing.
 class FakeItineraryService:
     def generate_full_itinerary(self, **kwargs):
         self.kwargs = kwargs
@@ -42,6 +46,7 @@ class FakeItineraryService:
         }
 
 
+# Mock recommendation ranker used to simulate supported or unsupported destination lookups.
 class FakeRanker:
     def __init__(self, resolves=True):
         self.districts = pd.DataFrame([
@@ -55,7 +60,9 @@ class FakeRanker:
         return {"district_id": "D007", "name": destination}
 
 
+# Test suite covering every endpoint and error condition of the Python AI HTTP server.
 class HttpServiceTests(unittest.TestCase):
+    # Checks that GET /catalog returns all 10 travel dataset collections with valid non-null ID fields.
     def test_catalog_includes_every_data_family_needed_by_backend_sync(self):
         catalog = get_catalog()
         expected = {
@@ -74,15 +81,18 @@ class HttpServiceTests(unittest.TestCase):
             self.assertTrue(catalog[collection], collection)
             self.assertTrue(all(item.get(id_field) is not None for item in catalog[collection]), collection)
 
+    # Checks that the /health route returns HTTP 200 and status "ok" when dependencies are installed.
     def test_health(self):
         status, response = dispatch("GET", "/health")
         self.assertEqual(status, 200)
         self.assertEqual(response["status"], "ok")
 
+    # Checks that the number of recommended candidate attractions (top_k) automatically increases for longer trips.
     def test_default_candidate_count_scales_to_trip_length(self):
         self.assertEqual(validate_payload(VALID)["top_k"], 12)
         self.assertEqual(validate_payload({**VALID, "number_of_days": 7})["top_k"], 21)
 
+    # Checks that /health returns HTTP 503 with setup instructions if a Python library like pandas is missing.
     def test_health_reports_missing_runtime_packages(self):
         with patch("http_service.missing_runtime_dependencies", return_value=["pandas"]):
             status, response = dispatch("GET", "/health")
@@ -90,12 +100,14 @@ class HttpServiceTests(unittest.TestCase):
         self.assertEqual(response["missing_dependencies"], ["pandas"])
         self.assertIn(".venv", response["install_command"])
 
+    # Checks that starting the server exits immediately with a helpful .venv install command when packages are missing.
     def test_server_startup_fails_fast_with_virtualenv_instructions(self):
         with patch("http_service.missing_runtime_dependencies", return_value=["pandas"]):
             with self.assertRaisesRegex(SystemExit, "\\.venv.*requirements.txt"):
                 import http_service
                 http_service.main()
 
+    # Starts a real local HTTP server on a random port and verifies a live GET /health network request succeeds.
     def test_health_http_endpoint(self):
         server = ThreadingHTTPServer(("127.0.0.1", 0), ItineraryHandler)
         thread = Thread(target=server.serve_forever, daemon=True)
@@ -109,6 +121,7 @@ class HttpServiceTests(unittest.TestCase):
             server.server_close()
             thread.join(timeout=2)
 
+    # Checks that POST /validate-destination accepts a known place inside a trained Nepal district.
     def test_destination_validator_accepts_a_place_in_trained_district_data(self):
         status, response = dispatch(
             "POST", "/validate-destination", {"destination": "Sandakpur"},
@@ -118,6 +131,7 @@ class HttpServiceTests(unittest.TestCase):
         self.assertEqual(response["district_id"], "D007")
         self.assertTrue(response["supported"])
 
+    # Checks that POST /validate-destination rejects places outside SmartTrip's 7 trained districts with HTTP 422.
     def test_destination_validator_returns_a_specific_out_of_scope_error(self):
         status, response = dispatch(
             "POST", "/validate-destination", {"destination": "Paris"},
@@ -126,7 +140,7 @@ class HttpServiceTests(unittest.TestCase):
         self.assertEqual(status, 422)
         self.assertIn("outside SmartTrip's seven trained districts", response["error"])
 
-
+    # Checks that generate_itinerary forwards validated fields cleanly to ItineraryService and converts NumPy types to plain JSON values.
     def test_request_maps_to_existing_itinerary_service(self):
         fake = FakeItineraryService()
         result = generate_itinerary(
@@ -139,6 +153,7 @@ class HttpServiceTests(unittest.TestCase):
         self.assertEqual(result["scalar"], 2)
         self.assertEqual(result["budget_optimization"]["price_sources"]["attraction_fee_status"], "unknown")
 
+    # Checks that invalid inputs like 0 travelers or an empty interests list are rejected with HTTP 422.
     def test_invalid_request_is_rejected(self):
         with self.assertRaises(ValueError):
             validate_payload({**VALID, "travelers": 0})
@@ -146,6 +161,7 @@ class HttpServiceTests(unittest.TestCase):
         self.assertEqual(status, 422)
         self.assertIn("interests", response["error"])
 
+    # Checks that domain errors (such as missing DoTM bus routes) return a clean, user-safe 422 error message.
     def test_pipeline_feasibility_errors_are_controlled(self):
         class InfeasibleService:
             def generate_full_itinerary(self, **kwargs):
@@ -158,6 +174,7 @@ class HttpServiceTests(unittest.TestCase):
         self.assertEqual(status, 422)
         self.assertIn("transportation route is unavailable", response["error"])
 
+    # Checks that UnsupportedDestinationError during itinerary generation returns a clear 422 out-of-scope message.
     def test_out_of_scope_generation_error_stays_specific(self):
         class UnsupportedService:
             def generate_full_itinerary(self, **kwargs):
@@ -169,6 +186,7 @@ class HttpServiceTests(unittest.TestCase):
         self.assertEqual(status, 422)
         self.assertIn("outside SmartTrip's seven trained districts", response["error"])
 
+    # Checks that budget metadata and unpriced attraction IDs pass through HTTP serialization intact.
     def test_budget_semantics_and_unknown_prices_are_preserved(self):
         result = generate_itinerary(VALID, service_factory=FakeItineraryService)
         budget = result["budget_optimization"]
@@ -176,6 +194,7 @@ class HttpServiceTests(unittest.TestCase):
         self.assertEqual(budget["price_sources"]["attraction_fee_status"], "unknown")
         self.assertEqual(budget["price_sources"]["unpriced_attraction_ids"], ["a1"])
 
+    # Checks that sub-district landmarks, misspelled towns (like "baldhunga"), and GPS points inside district polygons resolve to the right district.
     def test_real_ranker_resolves_annapurna_base_camp_and_boundary_places(self):
         for place, expected_district in (
             ("Annapurna Base Camp", "d001"),
@@ -200,8 +219,7 @@ class HttpServiceTests(unittest.TestCase):
             self.assertIn("latitude", response)
             self.assertIn("longitude", response)
 
-        # Even if stale/bogus Kathmandu coordinates are passed with 'baldhunga',
-        # it must snap to Ilam (d007) and never plan a Kathmandu itinerary.
+        # Ensure a trip to "baldhunga" schedules Ilam attractions rather than wrongly falling back to Kathmandu temples.
         baldhunga_result = generate_itinerary({
             "origin": "Kathmandu",
             "destination": "baldhunga",
@@ -225,7 +243,7 @@ class HttpServiceTests(unittest.TestCase):
             self.assertNotIn("Pashupatinath", name)
             self.assertNotIn("Boudhanath", name)
 
-        # Arbitrary geolocation inside Kaski district boundary polygon
+        # Verify GPS boundary matching resolves coordinates inside Kaski (d001) even for an unlisted camp name.
         status, boundary_resp = dispatch(
             "POST",
             "/validate-destination",
@@ -238,6 +256,7 @@ class HttpServiceTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(boundary_resp["district_id"].lower(), "d001")
 
+    # Checks that generating a 3-day trek itinerary for Annapurna Base Camp succeeds with attractions, a hotel, and transport fare.
     def test_annapurna_base_camp_generates_complete_itinerary_without_crashing(self):
         result = generate_itinerary({
             "origin": "Kathmandu",

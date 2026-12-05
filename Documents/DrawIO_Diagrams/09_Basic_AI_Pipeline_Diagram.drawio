@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<mxfile host="app.diagrams.net" modified="2026-12-03T08:00:00.000Z" agent="draw.io" version="24.7.17" type="device">
+  <diagram id="ai" name="9. Basic AI Pipeline">
+    <mxGraphModel dx="1320" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1320" pageHeight="900" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="ai_v2" value="&lt;b style='font-size:18px'&gt;Basic AI Pipeline — How Smart Trip AI Works&lt;/b&gt;&lt;br&gt;&lt;font style='font-size:12px;color:#555555'&gt;Simplified Step-by-Step View of Conversational NLU, KNN Matching, Beam Search Routing, and Genetic Optimization&lt;/font&gt;" style="text;html=1;align=center;verticalAlign=middle;whiteSpace=wrap;strokeColor=none;fillColor=none;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="40" y="16" width="1240" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="ai_v3" value="&lt;b&gt;1. Traveler Trip Input&lt;/b&gt;&lt;br&gt;&lt;font style='font-size:11px'&gt;Chat Prompt or Trip Form (Origin, Destination, Days, Group Size, NPR Budget &amp;amp; Interests)&lt;/font&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fontFamily=Helvetica;fontSize=13;strokeWidth=2;fillColor=#d5e8d4;strokeColor=#82b366;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="340" y="80" width="520" height="62" as="geometry"/>
+        </mxCell>
+        <mxCell id="ai_v4" value="&lt;b&gt;2. NLU Preference Extraction &amp;amp; Guardrails&lt;/b&gt;&lt;br&gt;&lt;font style='font-size:11px'&gt;Regex + Cloud LLM (Gemini / Qwen / Groq) extracts 4 core slots &amp;amp; checks max 30 days / min NPR budget&lt;/font&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fontFamily=Helvetica;fontSize=13;strokeWidth=1.2;fillColor=#dae8fc;strokeColor=#6c8ebf;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="340" y="178" width="520" height="66" as="geometry"/>
+        </mxCell>
+        <mxCell id="ai_v5" value="&lt;b&gt;Ask Follow-Up Question&lt;/b&gt;&lt;br&gt;&lt;font style='font-size:11px'&gt;Requests only missing trip info&lt;/font&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fontFamily=Helvetica;fontSize=12;strokeWidth=1.2;fillColor=#fff2cc;strokeColor=#d6b656;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="955" y="182" width="235" height="58" as="geometry"/>
+        </mxCell>
+        <mxCell id="ai_v6" value="&lt;b&gt;3. Nepal District Check &amp;amp; Geocoding&lt;/b&gt;&lt;br&gt;&lt;font style='font-size:11px'&gt;Verifies place is inside the 7 trained Nepal districts (or auto-suggests best match) &amp;amp; resolves GPS coordinates&lt;/font&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fontFamily=Helvetica;fontSize=13;strokeWidth=1.2;fillColor=#b0e3e6;strokeColor=#0e8088;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="340" y="282" width="520" height="66" as="geometry"/>
+        </mxCell>
+        <mxCell id="ai_v7" value="&lt;b&gt;Validated Nepal&lt;br&gt;Dataset&lt;/b&gt;&lt;br&gt;&lt;font style='font-size:11px'&gt;Attractions, Hotels,&lt;br&gt;DoTM Bus Fares &amp;amp; Food&lt;/font&gt;" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=12;fontFamily=Helvetica;fontSize=12;strokeWidth=1.4;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="45" y="420" width="180" height="130" as="geometry"/>
+        </mxCell>
+        <mxCell id="ai_v8" value="4. Smart Candidate Matching &amp; Route Search (Python ML)" style="swimlane;whiteSpace=wrap;html=1;fontFamily=Helvetica;fontSize=13;fontStyle=1;startSize=30;rounded=1;arcSize=6;strokeWidth=1.5;dashed=1;dashPattern=6 4;fillColor=#e1d5e7;strokeColor=#9673a6;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="275" y="386" width="925" height="142" as="geometry"/>
+        </mxCell>
+        <mxCell id="ai_v9" value="&lt;b&gt;Attraction Matching&lt;/b&gt;&lt;br&gt;&lt;font style='font-size:11px'&gt;Attraction KNN + Multi-Criteria Ranker&lt;br&gt;(Interests, Season &amp;amp; Distance)&lt;/font&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fontFamily=Helvetica;fontSize=12;strokeWidth=1.2;fillColor=#ffffff;strokeColor=#666666;fontColor=#000000;" vertex="1" parent="ai_v8">
+          <mxGeometry x="25" y="44" width="270" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="ai_v10" value="&lt;b&gt;Hotel &amp;amp; Room Matching&lt;/b&gt;&lt;br&gt;&lt;font style='font-size:11px'&gt;Accommodation KNN&lt;br&gt;(Nearby Hotel &amp;amp; Group Room Count)&lt;/font&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fontFamily=Helvetica;fontSize=12;strokeWidth=1.2;fillColor=#ffffff;strokeColor=#666666;fontColor=#000000;" vertex="1" parent="ai_v8">
+          <mxGeometry x="327" y="44" width="270" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="ai_v11" value="&lt;b&gt;Bus Route Finder&lt;/b&gt;&lt;br&gt;&lt;font style='font-size:11px'&gt;Bounded Beam Search&lt;br&gt;(Official DoTM Highway Fares)&lt;/font&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fontFamily=Helvetica;fontSize=12;strokeWidth=1.2;fillColor=#ffffff;strokeColor=#666666;fontColor=#000000;" vertex="1" parent="ai_v8">
+          <mxGeometry x="630" y="44" width="270" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="ai_v12" value="5. Schedule &amp; Budget Optimization (Genetic Algorithms)" style="swimlane;whiteSpace=wrap;html=1;fontFamily=Helvetica;fontSize=13;fontStyle=1;startSize=30;rounded=1;arcSize=6;strokeWidth=1.5;dashed=1;dashPattern=6 4;fillColor=#ffe6cc;strokeColor=#d79b00;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="275" y="566" width="925" height="136" as="geometry"/>
+        </mxCell>
+        <mxCell id="ai_v13" value="&lt;b&gt;Daily Schedule Optimizer&lt;/b&gt;&lt;br&gt;&lt;font style='font-size:11px'&gt;Greedy Scheduler + Itinerary GA&lt;br&gt;Orders daily stops (9 AM–6 PM) with shortest travel &amp;amp; no overlaps&lt;/font&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fontFamily=Helvetica;fontSize=12;strokeWidth=1.2;fillColor=#ffffff;strokeColor=#666666;fontColor=#000000;" vertex="1" parent="ai_v12">
+          <mxGeometry x="45" y="42" width="390" height="78" as="geometry"/>
+        </mxCell>
+        <mxCell id="ai_v14" value="&lt;b&gt;NPR Budget Optimizer&lt;/b&gt;&lt;br&gt;&lt;font style='font-size:11px'&gt;Budget GA + Local Food Picker&lt;br&gt;Locks hotel &amp;amp; bus costs, balances NPR spend + Upgrade/Saver tips&lt;/font&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fontFamily=Helvetica;fontSize=12;strokeWidth=1.2;fillColor=#ffffff;strokeColor=#666666;fontColor=#000000;" vertex="1" parent="ai_v12">
+          <mxGeometry x="490" y="42" width="390" height="78" as="geometry"/>
+        </mxCell>
+        <mxCell id="ai_v15" value="&lt;b&gt;6. Grounded Descriptions &amp;amp; Budget Guardrail&lt;/b&gt;&lt;br&gt;&lt;font style='font-size:11px'&gt;Adds short factual place descriptions, enforces 125% max budget cap &amp;amp; saves trip to MongoDB&lt;/font&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fontFamily=Helvetica;fontSize=13;strokeWidth=1.2;fillColor=#dae8fc;strokeColor=#6c8ebf;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="340" y="738" width="520" height="62" as="geometry"/>
+        </mxCell>
+        <mxCell id="ai_v16" value="&lt;b&gt;7. Personalized Nepal Itinerary Output&lt;/b&gt;&lt;br&gt;&lt;font style='font-size:11px'&gt;Day-by-Day Timeline  •  NPR Budget Breakdown  •  Interactive OpenStreetMap  •  6-Page PDF&lt;/font&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fontFamily=Helvetica;fontSize=13;strokeWidth=2;fillColor=#d5e8d4;strokeColor=#82b366;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="310" y="830" width="580" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="ai_e17" value="" style="html=1;fontFamily=Helvetica;fontSize=11;fontColor=#222222;labelBackgroundColor=#ffffff;strokeColor=#444444;strokeWidth=1.3;endArrow=classic;endFill=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="ai_v3" target="ai_v4">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="ai_e18" value="Missing Slots" style="html=1;fontFamily=Helvetica;fontSize=11;fontColor=#222222;labelBackgroundColor=#ffffff;strokeColor=#444444;strokeWidth=1.3;endArrow=classic;endFill=1;dashed=1;dashPattern=6 4;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="ai_v4" target="ai_v5">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="ai_e19" value="User Replies" style="html=1;fontFamily=Helvetica;fontSize=11;fontColor=#222222;labelBackgroundColor=#ffffff;strokeColor=#444444;strokeWidth=1.3;endArrow=classic;endFill=1;edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;dashed=1;dashPattern=6 4;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="ai_v5" target="ai_v3">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1072" y="111"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ai_e20" value="Preferences Ready" style="html=1;fontFamily=Helvetica;fontSize=11;fontColor=#222222;labelBackgroundColor=#ffffff;strokeColor=#444444;strokeWidth=1.3;endArrow=classic;endFill=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="ai_v4" target="ai_v6">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="ai_e21" value="" style="html=1;fontFamily=Helvetica;fontSize=11;fontColor=#222222;labelBackgroundColor=#ffffff;strokeColor=#444444;strokeWidth=1.3;endArrow=classic;endFill=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.35;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="ai_v6" target="ai_v8">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="ai_e22" value="Verified Data" style="html=1;fontFamily=Helvetica;fontSize=11;fontColor=#222222;labelBackgroundColor=#ffffff;strokeColor=#444444;strokeWidth=1.3;endArrow=classic;endFill=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.65;entryDx=0;entryDy=0;" edge="1" parent="1" source="ai_v7" target="ai_v8">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="ai_e23" value="Candidates, Hotel &amp;amp; Bus Fare" style="html=1;fontFamily=Helvetica;fontSize=11;fontColor=#222222;labelBackgroundColor=#ffffff;strokeColor=#444444;strokeWidth=1.3;endArrow=classic;endFill=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="ai_v8" target="ai_v12">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="ai_e24" value="Optimized Plan &amp;amp; Budget" style="html=1;fontFamily=Helvetica;fontSize=11;fontColor=#222222;labelBackgroundColor=#ffffff;strokeColor=#444444;strokeWidth=1.3;endArrow=classic;endFill=1;exitX=0.35;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="ai_v12" target="ai_v15">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="ai_e25" value="" style="html=1;fontFamily=Helvetica;fontSize=11;fontColor=#222222;labelBackgroundColor=#ffffff;strokeColor=#444444;strokeWidth=1.3;endArrow=classic;endFill=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="ai_v15" target="ai_v16">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

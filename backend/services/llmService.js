@@ -1,22 +1,30 @@
+// This service is the central Large Language Model (LLM) gateway for Smart Trip AI.
+// It calls Google Gemini first and automatically falls back to Qwen and Groq cloud models if a provider
+// is rate-limited, offline, or returns invalid JSON, while cleaning reasoning tags and checking for refusals.
+
 import { GoogleGenAI } from "@google/genai";
 import axios from "axios";
 import { config } from "../config/env.js";
 
+// Default system instruction telling the LLM to follow facts strictly and never invent trip details.
 const DEFAULT_SYSTEM_PROMPT =
   "Follow the user instructions exactly. Do not invent trip facts. Never refuse to describe an already-generated schedule from supplied facts.";
 
+// Deduplicates an array of model names while removing empty or non-string entries.
 const uniqueModels = (models) =>
   models.filter((model, index) => typeof model === "string" && model.trim() && models.indexOf(model) === index);
 
+// Checks whether an LLM output contains generic refusal language such as "I cannot help" or "As an AI".
 export const looksLikeRefusal = (text = "") =>
   /\b(i\s+(can(?:no|'?)t|am unable to|won(?:'?t))\s+(help|provide|create|generate|plan|write)|unable to (provide|create|generate|plan)|as an ai\b)/i
     .test(String(text));
 
-/** Strip <think>...</think> blocks (and any leading unclosed <think> before JSON) from model outputs. */
+// Strips internal `<think>...</think>` chain-of-thought blocks emitted by reasoning models like Qwen3.
 export const stripThinkingTags = (text = "") => {
   let cleaned = String(text ?? "")
     .replace(/<think>[\s\S]*?<\/think>/gi, "")
     .trim();
+  // Handle unclosed `<think>` tags by jumping straight to the first JSON brace or code fence if present.
   if (/^\s*<think>/i.test(cleaned)) {
     const jsonStart = cleaned.indexOf("{");
     const fenceStart = cleaned.indexOf("```");
@@ -30,6 +38,7 @@ export const stripThinkingTags = (text = "") => {
   return cleaned.trim();
 };
 
+// Attempts to parse a candidate string as a JSON object or array, returning the original string when valid or null otherwise.
 const tryParseJsonObjectOrArray = (candidate) => {
   if (!candidate) return null;
   try {
@@ -43,11 +52,12 @@ const tryParseJsonObjectOrArray = (candidate) => {
   }
 };
 
-/** Extract and validate JSON from raw LLM text (handling think tags, code fences, and surrounding prose). */
+// Extracts a clean, parseable JSON string from raw LLM output even if wrapped in markdown fences or extra prose.
 export const extractValidJsonString = (text = "") => {
   const stripped = stripThinkingTags(text);
   if (!stripped) return null;
 
+  // First try stripping outer markdown triple-backtick fences and parsing directly.
   const unfenced = stripped
     .replace(/^```(?:json)?\s*/i, "")
     .replace(/\s*```$/i, "")
@@ -56,12 +66,14 @@ export const extractValidJsonString = (text = "") => {
   const direct = tryParseJsonObjectOrArray(unfenced);
   if (direct) return direct;
 
+  // Next look for an embedded ```json ... ``` fenced block inside surrounding explanation text.
   const fencedMatch = stripped.match(/```(?:json)?\s*([\s\S]*?)```/i);
   if (fencedMatch) {
     const fencedValid = tryParseJsonObjectOrArray(fencedMatch[1].trim());
     if (fencedValid) return fencedValid;
   }
 
+  // Finally scan from the first `{` to find a brace-balanced JSON object while ignoring braces inside quoted strings.
   const firstBrace = unfenced.indexOf("{");
   const lastBrace = unfenced.lastIndexOf("}");
   if (firstBrace !== -1 && lastBrace > firstBrace) {
@@ -69,7 +81,6 @@ export const extractValidJsonString = (text = "") => {
     const slicedValid = tryParseJsonObjectOrArray(sliced);
     if (slicedValid) return slicedValid;
 
-    // Handle rare cases where trailing text after the JSON object contains a stray '}'.
     let depth = 0;
     let inString = false;
     let escaped = false;
@@ -104,6 +115,7 @@ export const extractValidJsonString = (text = "") => {
   return null;
 };
 
+// Normalizes flexible caller arguments (string prompt or options object) and injectable HTTP/Gemini clients for testing.
 const normalizeCallArgs = (promptOrOptions, options = {}, deps = {}) => {
   let opts;
   let prompt;
@@ -130,6 +142,7 @@ const normalizeCallArgs = (promptOrOptions, options = {}, deps = {}) => {
   };
 };
 
+// Validates raw LLM output by stripping `<think>` tags, rejecting empty/refused replies, and verifying JSON format when requested.
 const validateModelText = (rawText, json) => {
   const cleaned = stripThinkingTags(rawText);
   if (!cleaned || looksLikeRefusal(cleaned)) {
@@ -145,6 +158,7 @@ const validateModelText = (rawText, json) => {
   return { ok: true, text: cleaned };
 };
 
+// Calls an OpenAI-compatible chat completions API (used for both Qwen DashScope and Groq) across a list of fallback models.
 const callOpenAiCompatibleProvider = async ({
   provider,
   endpoint,
@@ -160,6 +174,7 @@ const callOpenAiCompatibleProvider = async ({
   failures,
 }) => {
   const effectiveSystemPrompt = systemPrompt || DEFAULT_SYSTEM_PROMPT;
+  // Try each candidate model in order until one returns a valid, non-refused response.
   for (const model of models) {
     const baseBody = {
       model,
@@ -179,6 +194,7 @@ const callOpenAiCompatibleProvider = async ({
       },
     };
 
+    // Helper to send the HTTP request with or without strict `json_object` response formatting.
     const attemptRequest = async (includeResponseFormat) => {
       const payload = {
         ...baseBody,
@@ -198,9 +214,9 @@ const callOpenAiCompatibleProvider = async ({
       const result = await attemptRequest(json);
       if (result) return result;
     } catch (error) {
+      // Some Qwen models reject `response_format: json_object` with HTTP 400, so retry once without that flag.
       const status = error?.response?.status;
       if (json && status === 400 && /^qwen/i.test(model)) {
-        // Some Qwen thinking endpoints reject response_format when <think> precedes JSON.
         try {
           const retryResult = await attemptRequest(false);
           if (retryResult) return retryResult;
@@ -216,10 +232,7 @@ const callOpenAiCompatibleProvider = async ({
   return null;
 };
 
-/**
- * Calls configured Gemini, direct Qwen, and Groq (including Qwen3-32B) models
- * without leaking provider errors or API keys, returning text + provider metadata.
- */
+// Runs a prompt through Gemini -> Qwen -> Groq fallback chains and returns `{ text, provider, model }` from the first working model.
 export const generateAssistantResult = async (promptOrOptions, options = {}, deps = {}) => {
   const {
     prompt,
@@ -234,6 +247,7 @@ export const generateAssistantResult = async (promptOrOptions, options = {}, dep
 
   const failures = [];
 
+  // Tier 1: Try configured Google Gemini models first when GEMINI_API_KEY is available.
   if (config.geminiApiKey) {
     const geminiModels = uniqueModels([
       config.geminiModel,
@@ -266,6 +280,7 @@ export const generateAssistantResult = async (promptOrOptions, options = {}, dep
     }
   }
 
+  // Tier 2: Fall back to Qwen models via Alibaba DashScope's OpenAI-compatible endpoint if configured.
   if (config.qwenApiKey) {
     const qwenModels = uniqueModels([
       config.qwenModel,
@@ -291,6 +306,7 @@ export const generateAssistantResult = async (promptOrOptions, options = {}, dep
     if (qwenResult) return qwenResult;
   }
 
+  // Tier 3: Fall back to fast Groq-hosted open-weights models (Qwen3, GPT-OSS, Llama 3) if configured.
   if (config.groqApiKey) {
     const groqModels = uniqueModels([
       config.groqModel,
@@ -316,10 +332,11 @@ export const generateAssistantResult = async (promptOrOptions, options = {}, dep
     if (groqResult) return groqResult;
   }
 
+  // Throw a combined diagnostic error if every configured LLM provider failed or none was configured.
   throw new Error(failures.join(" ") || "No assistant model is configured.");
 };
 
-/** Backward-compatible text-only helper wrapping generateAssistantResult. */
+// Convenience wrapper around generateAssistantResult that returns only the generated text string.
 export const generateAssistantText = async (promptOrOptions, options = {}, deps = {}) => {
   const result = await generateAssistantResult(promptOrOptions, options, deps);
   return result.text;

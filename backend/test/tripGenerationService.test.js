@@ -1,3 +1,6 @@
+// Backend unit and HTTP integration tests for the trip generation pipeline.
+// Verifies request validation, AI payload mapping, MongoDB Trip persistence, Express controller envelopes,
+// Python AI service HTTP adapters, JWT route protection, and optional end-to-end Python execution.
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -19,6 +22,7 @@ import Trip from "../models/tripModel.js";
 import User from "../models/userModel.js";
 import jwt from "jsonwebtoken";
 
+// Sample Express trip generation request body representing a 3-day Pokhara trip for 2 travelers.
 const request = {
   origin: "Kathmandu",
   destination: "Pokhara",
@@ -29,6 +33,7 @@ const request = {
   interests: ["nature", "culture"],
 };
 
+// Mock Python AI response with one unpriced day-1 attraction and baseline/optimized budget blocks.
 const aiResult = {
   input: { destination: "Pokhara", number_of_days: 3 },
   final_itinerary: {
@@ -49,6 +54,7 @@ const aiResult = {
   },
 };
 
+// Tests that missing required fields throw a validation error and valid inputs include geocoded coordinates and default fare type.
 test("rejects incomplete preferences and maps a valid request to Python names", async () => {
   assert.throws(() => validateTripRequest({}), /origin is required/);
   const payload = await buildAiRequest(request, async () => ({ latitude: 28.2, longitude: 83.9 }));
@@ -60,6 +66,7 @@ test("rejects incomplete preferences and maps a valid request to Python names", 
   });
 });
 
+// Tests that Python AI output maps cleanly to the MongoDB Trip schema while preserving unknown fee metadata and clean meal schedules.
 test("maps estimate and allocation separately and preserves unknown price attribution", () => {
   const payload = { ...request, user_latitude: 28.2, user_longitude: 83.9 };
   const trip = mapAiResultToTrip(aiResult, payload, "user-1");
@@ -75,6 +82,7 @@ test("maps estimate and allocation separately and preserves unknown price attrib
   assert.deepEqual(trip.aiResult.budget_optimization.price_sources.unpriced_attraction_ids, ["a1"]);
 });
 
+// Tests that generateAndSave calls the AI service and persists exactly one Trip document tied to the user ID.
 test("generation persists exactly one existing Trip document after AI succeeds", async () => {
   const created = [];
   const service = createTripGenerationService({
@@ -89,7 +97,9 @@ test("generation persists exactly one existing Trip document after AI succeeds",
   assert.equal(trip.title, "Trip to Pokhara");
 });
 
+// Tests the Express trip generation controller over a local HTTP server to confirm 201 status and response wrapping.
 test("generation controller delegates once and uses the established response envelope", async (t) => {
+  // Mount the controller on an ephemeral Express app with a mocked authenticated user.
   let calls = 0;
   const app = express();
   app.use(express.json());
@@ -105,6 +115,7 @@ test("generation controller delegates once and uses the established response env
   const server = http.createServer(app);
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => server.close());
+  // Send a POST request and verify HTTP 201 and the returned trip ID inside data.
   const response = await fetch(`http://127.0.0.1:${server.address().port}/generate`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -115,6 +126,7 @@ test("generation controller delegates once and uses the established response env
   assert.equal(calls, 1);
 });
 
+// Tests that requestItinerary sends a POST request to /generate-itinerary on the configured Python AI base URL.
 test("AI HTTP adapter posts to configured URL and returns JSON result", async (t) => {
   const server = http.createServer((req, res) => {
     assert.equal(req.url, "/generate-itinerary");
@@ -135,6 +147,7 @@ test("AI HTTP adapter posts to configured URL and returns JSON result", async (t
   assert.equal(result.final_itinerary.days.length, 3);
 });
 
+// Tests that validateDestination calls the Python /validate-destination endpoint and returns the matched district ID.
 test("destination scope adapter calls Python's trained-data validator", async (t) => {
   const server = http.createServer((req, res) => {
     assert.equal(req.url, "/validate-destination");
@@ -155,6 +168,7 @@ test("destination scope adapter calls Python's trained-data validator", async (t
   assert.equal(result.district_id, "d007");
 });
 
+// Tests that when the Python validator returns HTTP 422 for an unsupported city like Paris, the Node client preserves statusCode 422.
 test("destination scope adapter preserves Python's controlled out-of-scope error", async (t) => {
   const server = http.createServer((req, res) => {
     res.writeHead(422, { "Content-Type": "application/json" });
@@ -172,6 +186,7 @@ test("destination scope adapter preserves Python's controlled out-of-scope error
   });
 });
 
+// Tests that unauthenticated requests to POST /api/trips/generate are blocked with HTTP 401 Unauthorized.
 test("existing trip routes still require authentication", async (t) => {
   const app = express();
   app.use(express.json());
@@ -187,7 +202,9 @@ test("existing trip routes still require authentication", async (t) => {
   assert.equal(response.status, 401);
 });
 
+// Tests that null JSON payloads from Python become HTTP 502 Bad Gateway errors and hanging responses become HTTP 504 Gateway Timeout errors.
 test("Python service malformed data and timeout become controlled errors", async (t) => {
+  // Start a mock HTTP server that returns "null" normally or hangs indefinitely on /slow.
   const server = http.createServer((req, res) => {
     if (req.url.startsWith("/slow")) return;
     res.writeHead(200, { "Content-Type": "application/json" });
@@ -204,14 +221,17 @@ test("Python service malformed data and timeout become controlled errors", async
     config.pythonAiBaseUrl = originalUrl;
     config.pythonAiTimeoutMs = originalTimeout;
   });
+  // Verify null body maps to 502 and exceeding the 25ms timeout maps to 504.
   await assert.rejects(requestItinerary({}), (error) => error.statusCode === 502);
   config.pythonAiBaseUrl += "/slow";
   await assert.rejects(requestItinerary({}), (error) => error.statusCode === 504);
 });
 
+// Optional full end-to-end integration test (enabled via RUN_AI_E2E=1) spawning the real Python AI microservice and calling /api/trips/generate.
 test("real Node to Python itinerary pipeline and trip mapping", {
   skip: process.env.RUN_AI_E2E !== "1",
 }, async (t) => {
+  // Spawn the Python HTTP service on local port 8019 and wait for its /health endpoint to report ready.
   const port = 8019;
   const python = spawn(process.env.PYTHON_EXECUTABLE || "python", ["-m", "http_service"], {
     cwd: resolve(process.cwd(), "../ai_agent"),
@@ -235,6 +255,7 @@ test("real Node to Python itinerary pipeline and trip mapping", {
   }
   assert.equal(healthy, true, "Python AI health endpoint did not become ready");
 
+  // Stub Mongoose User and Trip methods so the Express route runs with a signed JWT without requiring live MongoDB.
   const created = [];
   const originalFindById = User.findById;
   const originalCreate = Trip.create;
@@ -253,6 +274,7 @@ test("real Node to Python itinerary pipeline and trip mapping", {
   const backend = http.createServer(app);
   await new Promise((resolve) => backend.listen(0, "127.0.0.1", resolve));
   t.after(() => backend.close());
+  // Request a 3-day Pokhara itinerary with a valid Bearer token and verify scheduled activities and budget metadata.
   const token = jwt.sign({ id: "e2e-user" }, config.jwtSecret, { expiresIn: "1m" });
   const response = await fetch(`http://127.0.0.1:${backend.address().port}/api/trips/generate`, {
     method: "POST",

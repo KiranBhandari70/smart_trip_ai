@@ -1,3 +1,6 @@
+// This is the Sign Up screen where new users register for a Smart Trip AI account.
+// It validates user details, sends an email verification OTP, or lets users sign up via Google.
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -13,6 +16,7 @@ import 'register_otp_screen.dart';
 import '../providers/auth_provider.dart';
 import '../../home/home_dashboard.dart';
 
+// Stateful widget that renders the account creation form.
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
 
@@ -20,7 +24,9 @@ class RegisterScreen extends StatefulWidget {
   State<RegisterScreen> createState() => _RegisterScreenState();
 }
 
+// State class managing registration form controllers, OTP request logic, and Google Sign-In.
 class _RegisterScreenState extends State<RegisterScreen> {
+  // Form key, text controllers for name/email/passwords, and Google authentication service.
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
   final _emailController = TextEditingController();
@@ -28,6 +34,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _confirmPasswordController = TextEditingController();
   final GoogleAuthService _googleAuthService = GoogleAuthService();
 
+  // Frees up memory used by the four text editing controllers when leaving the screen.
   @override
   void dispose() {
     _nameController.dispose();
@@ -37,17 +44,20 @@ class _RegisterScreenState extends State<RegisterScreen> {
     super.dispose();
   }
 
+  // Validates the sign-up form, sends a 6-digit OTP to the user's email, and opens RegisterOtpScreen.
   Future<void> _handleRegister() async {
     if (!_formKey.currentState!.validate()) return;
 
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
 
     try {
+      // Request the backend to send a verification OTP to the entered email address.
       final response = await authProvider.sendOTP(
         _nameController.text.trim(),
         _emailController.text.trim(),
       );
 
+      // Navigate to RegisterOtpScreen passing name, email, and password once OTP is sent.
       if (response["success"] == true) {
         if (!mounted) return;
         Navigator.push(
@@ -78,22 +88,26 @@ class _RegisterScreenState extends State<RegisterScreen> {
     }
   }
 
+  // Allows new users to register and log in immediately using their Google account.
   Future<void> _handleGoogleSignIn() async {
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
 
     try {
+      // Open the Google account chooser dialog.
       final user = await _googleAuthService.signIn();
 
       if (user == null) {
         return;
       }
 
+      // Send the selected Google profile to our backend to create or sign into the account.
       final response = await authProvider.googleLogin(
         name: user.displayName ?? "Google User",
         email: user.email,
         googleId: user.id,
       );
 
+      // Replace the registration screen with HomeDashboard on successful Google login.
       if (response["success"] == true) {
         if (!mounted) return;
         Navigator.pushReplacement(
@@ -120,6 +134,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     }
   }
 
+  // Opens the TermsAndConditions screen when the user taps the Terms & Privacy Policy link.
   void termsAndConditions() {
     Navigator.push(
       context,
@@ -129,6 +144,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     );
   }
 
+  // Builds the registration screen UI with logo, form fields, terms link, and Google button.
   @override
   Widget build(BuildContext context) {
     final authProvider = Provider.of<AuthProvider>(context);
@@ -139,12 +155,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
             padding: const EdgeInsets.all(25),
             child: Column(
               children: [
+                // Top branding logo.
                 const AppLogo(width: 150),
                 Cards(
                   child: Form(
                     key: _formKey,
                     child: Column(
                       children: [
+                        // Header title and tagline inside the registration card.
                         const Text(
                           "START YOUR JOURNEY",
                           style: TextStyle(
@@ -160,6 +178,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           ),
                         ),
                         const SizedBox(height: 20),
+                        // Full Name text field required for creating the user profile.
                         CustomTextField(
                           controller: _nameController,
                           hintText: "Full Name",
@@ -168,6 +187,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                               Validators.validateRequired(value, 'Full Name'),
                         ),
                         const SizedBox(height: 16),
+                        // Email input field with email regex validation.
                         CustomTextField(
                           controller: _emailController,
                           hintText: "Email",
@@ -176,6 +196,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           validator: Validators.validateEmail,
                         ),
                         const SizedBox(height: 16),
+                        // Password input field enforcing strong password rules.
                         CustomTextField(
                           controller: _passwordController,
                           hintText: "Password",
@@ -184,6 +205,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           validator: Validators.validatePassword,
                         ),
                         const SizedBox(height: 16),
+                        // Confirm Password input field checking that both passwords match.
                         CustomTextField(
                           controller: _confirmPasswordController,
                           hintText: "Confirm Password",
@@ -200,6 +222,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           },
                         ),
                         const SizedBox(height: 16),
+                        // Clickable RichText link that opens the Terms & Privacy Policy page.
                         RichText(
                           text: TextSpan(
                             style: const TextStyle(
@@ -225,6 +248,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           ),
                         ),
                         const SizedBox(height: 16),
+                        // Submit button to send the registration OTP.
                         PrimaryButton(
                           title: "Create Account",
                           onPressed: _handleRegister,
@@ -233,6 +257,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         const SizedBox(height: 10),
                         const Text("OR"),
                         const SizedBox(height: 10),
+                        // Google Sign-In button as an alternative one-tap registration option.
                         OutlinedButton.icon(
                           onPressed: _handleGoogleSignIn,
                           icon: const Icon(Icons.g_mobiledata),
@@ -244,6 +269,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                             ),
                           ),
                         ),
+                        // Link at the bottom to return to the Sign In screen if already registered.
                         Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [

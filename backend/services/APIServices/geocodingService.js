@@ -1,3 +1,7 @@
+// Geocoding service that converts Nepal place names into GPS latitude and longitude coordinates.
+// First checks a fast offline dictionary of trained Nepal destinations (with phonetic and fuzzy matching),
+// and falls back to the external Photon OpenStreetMap API restricted to Nepal's geographic bounding box.
+
 import axios from "axios";
 import {
   extractSupportedDestination,
@@ -6,13 +10,15 @@ import {
   TRAINED_DISTRICTS,
 } from "../../data/trainedDistricts.js";
 
+// Geographic latitude and longitude bounding box covering the territory of Nepal.
 const NEPAL_MIN_LAT = 26.3;
 const NEPAL_MAX_LAT = 30.5;
 const NEPAL_MIN_LON = 80.0;
 const NEPAL_MAX_LON = 88.3;
 
+// Offline lookup dictionary mapping lowercase Nepal destination names and trekking hubs to verified GPS coordinates.
 const LOCAL_NEPAL_COORDINATES = {
-  // D001 - Kaski
+  // Verified GPS coordinates for Kaski district, Pokhara, Annapurna treks, and surrounding hill villages.
   kaski: { latitude: 28.2096, longitude: 83.9856, name: "Kaski" },
   pokhara: { latitude: 28.2096, longitude: 83.9856, name: "Pokhara" },
   "annapurna base camp": { latitude: 28.53, longitude: 83.878, name: "Annapurna Base Camp" },
@@ -54,7 +60,7 @@ const LOCAL_NEPAL_COORDINATES = {
   sirubari: { latitude: 28.1315, longitude: 83.7595, name: "Sirubari" },
   panchase: { latitude: 28.2339, longitude: 83.8522, name: "Panchase" },
 
-  // D002 - Kathmandu
+  // Verified GPS coordinates for Kathmandu district landmarks, heritage stupas, temples, and valley rim hikes.
   kathmandu: { latitude: 27.7172, longitude: 85.324, name: "Kathmandu" },
   "kathmandu durbar square": { latitude: 27.704, longitude: 85.307, name: "Kathmandu Durbar Square" },
   thamel: { latitude: 27.7154, longitude: 85.3123, name: "Thamel" },
@@ -83,7 +89,7 @@ const LOCAL_NEPAL_COORDINATES = {
   "dahachok & white gumba": { latitude: 27.712, longitude: 85.235, name: "Dahachok & White Gumba" },
   dahachok: { latitude: 27.712, longitude: 85.235, name: "Dahachok & White Gumba" },
 
-  // D003 - Chitwan
+  // Verified GPS coordinates for Chitwan district safari zones, river towns, lakes, and hill trails.
   chitwan: { latitude: 27.5833, longitude: 84.5167, name: "Chitwan" },
   sauraha: { latitude: 27.5833, longitude: 84.5167, name: "Sauraha" },
   "kasara (chitwan national park headquarters)": { latitude: 27.5822, longitude: 84.3667, name: "Kasara" },
@@ -101,7 +107,7 @@ const LOCAL_NEPAL_COORDINATES = {
   "jalbire waterfall & kurintar": { latitude: 27.801, longitude: 84.469, name: "Jalbire Waterfall & Kurintar" },
   "patihani & jagatpur": { latitude: 27.558, longitude: 84.335, name: "Patihani & Jagatpur" },
 
-  // D004 - Lalitpur
+  // Verified GPS coordinates for Lalitpur (Patan) heritage towns, botanical gardens, and southern hill trails.
   lalitpur: { latitude: 27.6588, longitude: 85.3247, name: "Lalitpur" },
   patan: { latitude: 27.673, longitude: 85.325, name: "Patan" },
   yala: { latitude: 27.673, longitude: 85.325, name: "Yala" },
@@ -120,7 +126,7 @@ const LOCAL_NEPAL_COORDINATES = {
   "lele, tika bhairab & bhattedanda": { latitude: 27.567, longitude: 85.335, name: "Lele, Tika Bhairab & Bhattedanda" },
   "gotikhel & simba falls": { latitude: 27.495, longitude: 85.375, name: "Gotikhel & Simba Falls" },
 
-  // D005 - Bhaktapur
+  // Verified GPS coordinates for Bhaktapur squares, Changu Narayan, Nagarkot, Thimi, and nearby ridges.
   bhaktapur: { latitude: 27.672, longitude: 85.4281, name: "Bhaktapur" },
   "bhaktapur durbar square": { latitude: 27.672, longitude: 85.4281, name: "Bhaktapur Durbar Square" },
   "taumadhi square": { latitude: 27.6714, longitude: 85.4286, name: "Taumadhi Square" },
@@ -136,7 +142,7 @@ const LOCAL_NEPAL_COORDINATES = {
   sanga: { latitude: 27.6439, longitude: 85.4744, name: "Sanga (Kailashnath Mahadev)" },
   "doleshwor mahadev (sipadole)": { latitude: 27.638, longitude: 85.446, name: "Doleshwor Mahadev (Sipadole)" },
 
-  // D006 - Mustang
+  // Verified GPS coordinates for Lower and Upper Mustang towns, Muktinath, Lo Manthang, and sky caves.
   mustang: { latitude: 28.7806, longitude: 83.7225, name: "Mustang" },
   jomsom: { latitude: 28.7806, longitude: 83.7225, name: "Jomsom" },
   marpha: { latitude: 28.7537, longitude: 83.6861, name: "Marpha" },
@@ -160,7 +166,7 @@ const LOCAL_NEPAL_COORDINATES = {
   chhoser: { latitude: 29.228, longitude: 83.972, name: "Chhoser Sky Caves & Kora La Border" },
   "kora la": { latitude: 29.32, longitude: 83.988, name: "Chhoser Sky Caves & Kora La Border" },
 
-  // D007 - Ilam
+  // Verified GPS coordinates for Ilam tea gardens, Mai Pokhari, Shree Antu, Sandakpur, and eastern viewpoints.
   ilam: { latitude: 26.9094, longitude: 87.9282, name: "Ilam" },
   illam: { latitude: 26.9094, longitude: 87.9282, name: "Ilam" },
   "ilam bazaar": { latitude: 26.9083, longitude: 87.9264, name: "Ilam Bazaar" },
@@ -196,6 +202,7 @@ const LOCAL_NEPAL_COORDINATES = {
   mangalbare: { latitude: 26.93, longitude: 87.81, name: "Panitar Tea Garden & Todke Waterfall" },
 };
 
+// Checks whether a pair of latitude and longitude coordinates lies inside Nepal's geographic boundaries.
 const isWithinNepalBounds = (lat, lon) =>
   Number.isFinite(lat) &&
   Number.isFinite(lon) &&
@@ -204,10 +211,13 @@ const isWithinNepalBounds = (lat, lon) =>
   lon >= NEPAL_MIN_LON &&
   lon <= NEPAL_MAX_LON;
 
+// Resolves a normalized place query against `LOCAL_NEPAL_COORDINATES` using exact, alias, phonetic, and fuzzy matching.
 const matchLocalCoordinates = (normalized) => {
+  // Step 1: Check for an immediate exact key match in the local coordinate dictionary.
   if (LOCAL_NEPAL_COORDINATES[normalized]) {
     return LOCAL_NEPAL_COORDINATES[normalized];
   }
+  // Step 2: Map known district aliases to their canonical display name and check the dictionary again.
   const canonical = extractSupportedDestination(normalized);
   if (canonical) {
     const canonicalKey = canonical.toLowerCase();
@@ -215,17 +225,17 @@ const matchLocalCoordinates = (normalized) => {
       return LOCAL_NEPAL_COORDINATES[canonicalKey];
     }
   }
+  // Step 3: Compute the Nepali phonetic key so Romanized spelling variations (like "Boudha" vs "Bouddha") still match.
   const queryPk = nepaliPhoneticKey(normalized);
   if (!queryPk) return null;
 
-  // 1. Exact phonetic key match against coordinate dictionary
   for (const [key, entry] of Object.entries(LOCAL_NEPAL_COORDINATES)) {
     if (nepaliPhoneticKey(key) === queryPk) {
       return entry;
     }
   }
 
-  // 2. Exact phonetic key match against all 350+ trained district aliases
+  // Step 4: Check phonetic keys across every trained district alias and resolve to its parent coordinate entry.
   for (const district of TRAINED_DISTRICTS) {
     for (const alias of district.aliases) {
       if (nepaliPhoneticKey(alias) === queryPk) {
@@ -240,7 +250,7 @@ const matchLocalCoordinates = (normalized) => {
     }
   }
 
-  // 3. Fuzzy phonetic match (>= 0.82 similarity, same starting letter)
+  // Step 5: For longer place names, use Levenshtein similarity (>= 0.82) to tolerate minor user typos.
   if (queryPk.length >= 5) {
     let bestEntry = null;
     let bestScore = 0;
@@ -278,7 +288,9 @@ const matchLocalCoordinates = (normalized) => {
   return null;
 };
 
+// Filters external Photon OpenStreetMap search results so broad country/region hits or non-Nepal places are rejected.
 const photonFeatureMatchesQuery = (normalizedQuery, properties = {}) => {
+  // Reject broad administrative areas (whole country or region) and results outside Nepal (`countrycode !== "NP"`).
   const osmValue = String(properties.osm_value || properties.type || "").toLowerCase();
   if (["country", "state", "region", "continent"].includes(osmValue)) {
     return false;
@@ -293,9 +305,11 @@ const photonFeatureMatchesQuery = (normalizedQuery, properties = {}) => {
   if (!featName || featName === "nepal") {
     return false;
   }
+  // Avoid accidentally returning generic "Kathmandu" when the traveler searched for a completely different town.
   if (featName === "kathmandu" && !normalizedQuery.includes("kathmandu") && !normalizedQuery.includes("ktm")) {
     return false;
   }
+  // Accept direct substring matches or strong Nepali phonetic similarity (>= 0.74).
   if (featName.includes(normalizedQuery) || normalizedQuery.includes(featName)) {
     return true;
   }
@@ -308,11 +322,9 @@ const photonFeatureMatchesQuery = (normalizedQuery, properties = {}) => {
   return false;
 };
 
-/**
- * Find coordinates for a Nepal destination/city name using local verified catalog first,
- * falling back to OSM Photon bounded strictly to Nepal (without ', Nepal' fallback to Kathmandu).
- */
+// Main exported geocoder: normalizes a place name, checks offline Nepal coordinates first, and queries Photon API as fallback.
 export const getCoordinates = async (query) => {
+  // Clean whitespace, lowercase the text, and strip any trailing ", Nepal" suffix.
   const normalized = String(query || "")
     .trim()
     .toLowerCase()
@@ -321,6 +333,7 @@ export const getCoordinates = async (query) => {
     .trim();
   if (!normalized) return null;
 
+  // Return immediately if our offline Nepal coordinate lookup finds a match.
   const localHit = matchLocalCoordinates(normalized);
   if (localHit) {
     return {
@@ -329,6 +342,7 @@ export const getCoordinates = async (query) => {
     };
   }
 
+  // Generate aspirated Nepali consonant spelling variants (e.g., "baktapur" -> "bhaktapur") to improve Photon search recall.
   const searchVariants = [normalized];
   for (const [prefix, aspirated] of [
     ["b", "bh"],
@@ -343,6 +357,7 @@ export const getCoordinates = async (query) => {
     }
   }
 
+  // Query the Photon OpenStreetMap geocoding API bounded to Nepal and return the first verified coordinate match.
   for (const searchQ of searchVariants.slice(0, 3)) {
     try {
       const response = await axios.get("https://photon.komoot.io/api/", {
@@ -358,6 +373,7 @@ export const getCoordinates = async (query) => {
       for (const feature of features) {
         const coords = feature?.geometry?.coordinates || [];
         const [longitude, latitude] = coords;
+        // Confirm the returned point is inside Nepal's bounding box and matches the user's place name.
         if (isWithinNepalBounds(latitude, longitude) && photonFeatureMatchesQuery(normalized, feature.properties)) {
           return {
             latitude,
@@ -368,6 +384,7 @@ export const getCoordinates = async (query) => {
         }
       }
     } catch (error) {
+      // Log network or timeout failures and continue trying remaining spelling variants before returning null.
       console.error("Geocoding Error:", error.message);
     }
   }

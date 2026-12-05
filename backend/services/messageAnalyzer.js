@@ -1,18 +1,26 @@
+// This service performs Natural Language Understanding (NLU) on user chat messages in Smart Trip AI.
+// It combines fast deterministic regex parsing with LLM extraction to pull out destination, origin,
+// NPR budget, trip duration, traveler count, season, interests, and whether the user is asking a question or planning a trip.
+
 import { generateAssistantText } from "./llmService.js";
 import { extractSupportedDestination, TRAINED_DISTRICTS, TRAINED_DISTRICT_NAMES } from "../data/trainedDistricts.js";
 
+// Converts a Mongoose subdocument or arbitrary value into a plain JavaScript object.
 const plainObject = (value) => {
   if (value && typeof value.toObject === "function") return value.toObject();
   return value && typeof value === "object" && !Array.isArray(value) ? value : {};
 };
 
+// Returns the newly extracted value when present, or preserves the previously saved value so memory is never wiped by null.
 const keepExistingWhenMissing = (next, previous) =>
   next === undefined || next === null || next === "" ? previous : next;
 
+// Detects phrases like "budget for 3 people" so the number 3 is not mistakenly parsed as an NPR 3 budget.
 const isBudgetTravelerCountPhrase = (message) =>
   /\b(?:budget|spend|cost|price)\b(?:\s+(?:of|is|around|about|approximately|approx\.?|for)\s*)[\d,]+(?:\.\d+)?\s*(?:people|persons|travelers|travellers|adults)\b/i
     .test(String(message));
 
+// Merges newly extracted trip details on top of existing conversation preferences without overwriting known values with empty ones.
 const mergePreferences = (extracted, current) => {
   const old = plainObject(current);
   const next = plainObject(extracted);
@@ -49,10 +57,8 @@ const mergePreferences = (extracted, current) => {
   };
 };
 
+// Extracts a numeric NPR budget from phrases like "budget is 25,000", "NPR 30k", or "Rs. 15000".
 const parseBudget = (message) => {
-  // A plain number is a budget when the user labels it as one (e.g. "budget
-  // of 50000"). Keep the contextual match first so duration/group numbers
-  // elsewhere in the same message cannot be mistaken for the budget.
   const contextual = message.match(
     /\b(?:budget|spend|cost|price)\b(?:\s+(?:of|is|around|about|approximately|approx\.?))?\s*(?:[:=]\s*)?(?:npr|rs\.?|rupees?)?\s*([\d,]+(?:\.\d+)?)\s*(k)?\b/i,
   );
@@ -67,12 +73,14 @@ const parseBudget = (message) => {
   return Number.isFinite(amount) ? amount * ((match[2] ?? match[4]) ? 1000 : 1) : null;
 };
 
+// Lookup table mapping English number words ("one" through "thirty") to integer counts.
 const WORD_NUMBERS = {
   one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7,
   eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13,
   fourteen: 14, fifteen: 15, twenty: 20, thirty: 30,
 };
 
+// Converts either a numeric digit string or a word number like "five" into a positive number.
 const parseCountToken = (token) => {
   if (!token) return null;
   const lower = String(token).trim().toLowerCase();
@@ -81,6 +89,7 @@ const parseCountToken = (token) => {
   return Number.isFinite(num) && num > 0 ? num : null;
 };
 
+// Parses trip length expressions in months, weeks, or days and converts them into `{ value, unit: "days" }`.
 const parseDuration = (message) => {
   const text = message.toLowerCase();
   const month = text.match(/\b(?:(\d+|one|two|three)\s*-?\s*months?|a\s+month)\b/i);
@@ -97,19 +106,23 @@ const parseDuration = (message) => {
   return null;
 };
 
+// Checks whether the user's message explicitly asks the assistant to build, plan, or generate a trip itinerary.
 const isExplicitItineraryRequest = (text) =>
   /^(?:please\s+)?(?:plan|create|generate|build|make|design)\b[\s\S]{0,100}\b(?:itinerary|trip|travel plan|schedule|\d+\s+days?)\b/i.test(text.trim()) ||
   /\b(?:create|generate|build|make|plan)\b[\s\S]{0,80}\b(?:itinerary|trip|travel plan|schedule|\d+\s+days?)\b/i.test(text) ||
   /\b(?:can you|could you|would you|help me|please|i want you to|i want to)\b[\s\S]{0,80}\b(?:plan|create|generate|build|make)\b/i.test(text);
 
+// Checks whether the user is asking the AI to retry or regenerate the itinerary.
 const isItineraryRetry = (text = "") =>
   /\b(?:can|could|would) you (?:please )?(?:try|retry|generate it|make it|do it)\b|\b(?:try again|retry|regenerate it|make the itinerary)\b/i
     .test(String(text).trim());
 
+// Returns true when all four core trip fields (destination, positive budget, travelers, and at least one interest) are present.
 export const hasCompleteTripPreferences = (preferences = {}) =>
   Boolean(preferences.destination && Number(preferences.budget?.amount) > 0 &&
     Number(preferences.travelers) > 0 && Array.isArray(preferences.interests) && preferences.interests.length);
 
+// Identifies pure catalog lookup questions (such as "what places are in Pokhara?") that do not mention trip-planning parameters.
 const isCatalogOnlyQuestion = (text = "") => {
   const trimmed = String(text).trim();
   if (!/^(?:what|which|where|list|show|tell me|recommend|suggest|describe|explain)\b/i.test(trimmed)) {
@@ -118,6 +131,7 @@ const isCatalogOnlyQuestion = (text = "") => {
   return !/\b(?:itinerary|schedule|plan a|create|generate|budget|npr|rs\.?|people|travelers|travellers|\d+\s+days?)\b/i.test(trimmed);
 };
 
+// Determines whether a user message should trigger itinerary generation rather than a conversational Q&A answer.
 export const isTripGenerationRequest = (message = "", preferences = {}) => {
   const text = String(message);
   if (isItineraryRetry(text) && hasCompleteTripPreferences(preferences)) return true;
@@ -126,6 +140,7 @@ export const isTripGenerationRequest = (message = "", preferences = {}) => {
   return !isCatalogOnlyQuestion(text);
 };
 
+// Detects informational questions about destinations, districts, or attractions when the user is not explicitly requesting a trip plan.
 export const isInformationalTravelQuestion = (message = "") => {
   const text = String(message).trim();
   if (isItineraryRetry(text)) return false;
@@ -139,6 +154,7 @@ export const isInformationalTravelQuestion = (message = "") => {
   return asksForInformation && !isExplicitItineraryRequest(text);
 };
 
+// Runs fast rule-based regex extraction for destination, origin, duration, travelers, budget, season, and interests as a reliable baseline.
 const deterministicExtraction = (message, currentPreferences) => {
   const text = message.toLowerCase();
   const preferences = plainObject(currentPreferences);
@@ -151,6 +167,7 @@ const deterministicExtraction = (message, currentPreferences) => {
 
   const duration = parseDuration(text);
   if (duration) changes.duration = duration;
+  // Parse traveler counts including "2 people", "3 of us", or "with 2 friends" (+1 for the speaker).
   const travelers = text.match(/\b(\d{1,2})\s+(?:people|persons|travelers|travellers|adults)\b|\b(\d{1,2})\s+of\s+(?:us|them)\b/i);
   const friends = text.match(/\b(?:with\s+(?:my\s+)?|me\s+and\s+)(\d{1,2})\s+friends?\b/i);
   if (travelers) changes.travelers = Number(travelers[1] ?? travelers[2]);
@@ -179,7 +196,9 @@ const deterministicExtraction = (message, currentPreferences) => {
   };
 };
 
+// Analyzes a user chat message using deterministic rules plus LLM JSON extraction, returning merged preferences and user intent.
 export const analyzeMessage = async (userInput, currentPreferences = {}, { generateText = generateAssistantText } = {}) => {
+  // Run rule-based extraction first so general questions can skip the LLM call and deterministic values act as a safety net.
   const fallback = deterministicExtraction(userInput, currentPreferences);
   const retryReady = isItineraryRetry(userInput) && hasCompleteTripPreferences(fallback.preferences);
   const explicitCompletePlan = hasCompleteTripPreferences(fallback.preferences) &&
@@ -189,6 +208,7 @@ export const analyzeMessage = async (userInput, currentPreferences = {}, { gener
   const shouldGenerate = retryReady || explicitCompletePlan ||
     isTripGenerationRequest(userInput, fallback.preferences);
   if (fallback.isGeneralQuestion && !shouldGenerate) return fallback;
+  // Build the structured NLU prompt listing all 7 trained districts and example places so the LLM preserves exact town/trek names.
   const prompt = `You extract trip-planning details for SmartTrip AI, whose trained destination data covers these districts and all real-life destinations, treks, base camps, villages, lakes, hills, and landmarks within their boundaries: ${TRAINED_DISTRICTS.map(({ name }) => name).join(", ")} (for example: Pokhara, Annapurna Base Camp / ABC, Machhapuchhre Base Camp, Mardi Himal, Ghandruk, Chhomrong, Jhinu Danda, Dhampus, Australian Camp, Sikles, Kapuche Lake, Khumai Danda, Pumdikot, Sarangkot, Begnas Lake, Rupa Lake in Kaski; Patan/Yala, Godawari, Phulchoki, Lakuri Bhanjyang, Bungamati, Khokana, Simba Falls in Lalitpur; Sauraha, Bharatpur, Meghauli, Madi, Upardangadhi, Jalbire Waterfall in Chitwan; Jomsom, Marpha, Kagbeni, Muktinath, Dhumba Lake, Kalopani, Lupra, Chhoser, Lo Manthang in Mustang; Ilam Bazaar, Kanyam, Shree Antu, Sandakpur, Mai Pokhari, Pashupatinagar, Panitar in Ilam; Bhaktapur, Nagarkot, Changu Narayan, Thimi, Ranikot, Sanga, Doleshwor in Bhaktapur; Thamel, Boudhanath, Swayambhunath, Pashupatinath, Kirtipur, Chandragiri, Shivapuri, Sundarijal, Sankhu, Pharping, Chobhar, Dahachok in Kathmandu).
 
 When the user names any specific place, trek, base camp, village, or town (such as Annapurna Base Camp, Mardi Himal, Ghandruk, Pokhara, Patan, Sauraha, Jomsom, or Lo Manthang), preserve that exact place as preferences.destination. Do not replace it with its containing district: the route and transport services need the user's place name.
@@ -200,16 +220,13 @@ USER MESSAGE: ${JSON.stringify(userInput)}
 EXISTING MEMORY: ${JSON.stringify(plainObject(currentPreferences))}`;
 
   try {
+    // Parse LLM JSON output and reconcile it with deterministic regex extractions so numbers and explicit place names stay accurate.
     const parsed = JSON.parse(await generateText(prompt, { json: true }));
     const preferences = mergePreferences(parsed.preferences, fallback.preferences);
     const budgetCountsPeople = isBudgetTravelerCountPhrase(userInput);
-    // Models sometimes mistake the group size in "budget for 2 people" for
-    // the budget amount. Preserve the previous amount and ask if it is absent.
     if (budgetCountsPeople && !Object.hasOwn(fallback.explicitChanges, "budget")) {
       preferences.budget = plainObject(fallback.preferences.budget);
     }
-    // Exact values parsed from the user's words win over an LLM normalization.
-    // This prevents e.g. "50K" becoming NPR 50 or "a week" becoming a default.
     for (const [field, value] of Object.entries(fallback.explicitChanges ?? {})) {
       if (field === "destination") continue;
       if (field === "budget" || field === "duration") {
@@ -218,8 +235,7 @@ EXISTING MEMORY: ${JSON.stringify(plainObject(currentPreferences))}`;
         preferences[field] = value;
       }
     }
-    // Keep an explicitly named supported city/alias for route and transport lookup,
-    // even when the LLM normalizes it to the containing trained district.
+    // Preserve specific sub-destinations (like "Ghandruk, Kaski") when both the LLM and dictionary spot a place.
     const explicitDestination = extractSupportedDestination(userInput);
     const llmDestination = typeof parsed?.preferences?.destination === "string"
       ? parsed.preferences.destination.trim()
@@ -228,7 +244,6 @@ EXISTING MEMORY: ${JSON.stringify(plainObject(currentPreferences))}`;
       TRAINED_DISTRICT_NAMES.some((d) => d.toLowerCase() === String(name).trim().toLowerCase());
     if (explicitDestination) {
       if (llmDestination && !isDistrictName(llmDestination) && isDistrictName(explicitDestination)) {
-        // LLM extracted a specific unlisted village while regex only saw the containing district
         preferences.destination = llmDestination.toLowerCase().includes(explicitDestination.toLowerCase())
           ? llmDestination
           : `${llmDestination}, ${explicitDestination}`;
@@ -244,6 +259,7 @@ EXISTING MEMORY: ${JSON.stringify(plainObject(currentPreferences))}`;
       userIntent: shouldGenerate ? "planning" : informationalQuestion ? "questioning" : typeof parsed.userIntent === "string" ? parsed.userIntent : "planning",
     };
   } catch {
+    // Fall back cleanly to deterministic extraction if the LLM request fails or times out.
     return shouldGenerate
       ? { ...fallback, isGeneralQuestion: false, userIntent: "planning" }
       : fallback;

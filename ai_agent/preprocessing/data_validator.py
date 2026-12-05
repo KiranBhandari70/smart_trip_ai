@@ -1,11 +1,16 @@
+# Validation and cleaning module for Smart Trip AI's scraped hotel and hotel room datasets.
+# It checks schemas, coordinates, ratings, prices, list fields, and timestamps, then saves validated CSVs and issue reports.
+
 import os
 import ast
 import re
 import pandas as pd
 
 
+# Validator class that inspects hotels.csv and hotel_rooms.csv, logs data quality issues, and writes clean validated files.
 class AccommodationDataValidator:
 
+    # Required column names that must exist in the raw hotels.csv table.
     REQUIRED_HOTEL_COLUMNS = [
         "hotel_url",
         "hotel_id",
@@ -31,6 +36,7 @@ class AccommodationDataValidator:
         "scraped_at",
     ]
 
+    # Required column names that must exist in the raw hotel_rooms.csv table.
     REQUIRED_ROOM_COLUMNS = [
         "hotel_url",
         "hotel_id",
@@ -49,8 +55,10 @@ class AccommodationDataValidator:
         "scraped_at",
     ]
 
+    # Sets up accommodation input file paths and creates the validated output directory if needed.
     def __init__(self, data_dir=None):
 
+        # Default to ai_agent/data/accommodation when no custom data directory is passed.
         current_dir = os.path.dirname(os.path.abspath(__file__))
         ai_agent_dir = os.path.abspath(
             os.path.join(current_dir, "..")
@@ -82,10 +90,8 @@ class AccommodationDataValidator:
 
         os.makedirs(self.output_dir, exist_ok=True)
 
-    # ---------------------------------------------------------
-    # Utility
-    # ---------------------------------------------------------
 
+    # Returns True when a cell value is None, pandas NaN, or an empty/whitespace-only string.
     @staticmethod
     def is_missing(value):
 
@@ -100,6 +106,7 @@ class AccommodationDataValidator:
 
         return False
 
+    # Safely parses a stringified Python list (such as amenities) and returns a clean list of non-empty strings.
     @staticmethod
     def parse_list(value):
 
@@ -109,6 +116,7 @@ class AccommodationDataValidator:
         if isinstance(value, list):
             return value
 
+        # Use ast.literal_eval to safely convert string representations like "['WiFi', 'Parking']" into Python lists.
         try:
             parsed = ast.literal_eval(str(value))
 
@@ -124,6 +132,7 @@ class AccommodationDataValidator:
 
         return []
 
+    # Strips HTML tags, decodes common HTML entities, collapses whitespace, and returns plain cleaned text.
     @staticmethod
     def clean_text(value):
 
@@ -132,14 +141,13 @@ class AccommodationDataValidator:
 
         value = str(value)
 
-        # Remove HTML
+        # Remove embedded HTML markup tags and decode escaped HTML character entities.
         value = re.sub(
             r"<[^>]+>",
             " ",
             value
         )
 
-        # Decode common escaped HTML
         value = (
             value
             .replace("&amp;", "&")
@@ -148,7 +156,6 @@ class AccommodationDataValidator:
             .replace("&gt;", ">")
         )
 
-        # Normalize whitespace
         value = re.sub(
             r"\s+",
             " ",
@@ -157,10 +164,8 @@ class AccommodationDataValidator:
 
         return value.strip()
 
-    # ---------------------------------------------------------
-    # Load
-    # ---------------------------------------------------------
 
+    # Checks that hotels.csv and hotel_rooms.csv exist, loads both CSVs into DataFrames, and returns them as a tuple.
     def load_data(self):
 
         print("\n" + "=" * 70)
@@ -192,10 +197,8 @@ class AccommodationDataValidator:
 
         return hotels, rooms
 
-    # ---------------------------------------------------------
-    # Column validation
-    # ---------------------------------------------------------
 
+    # Compares a DataFrame's columns against required_columns, prints any missing headers, and returns the missing list.
     def validate_columns(
         self,
         df,
@@ -223,24 +226,21 @@ class AccommodationDataValidator:
 
         return missing
 
-    # ---------------------------------------------------------
-    # Hotel validation
-    # ---------------------------------------------------------
 
+    # Audits hotel IDs, coordinates, star/review ratings, descriptions, and vehicle-listing keywords, returning (hotels, issue_df).
     def validate_hotels(self, hotels):
 
         issues = []
 
         print("\n[HOTELS] VALIDATION")
 
-        # Missing hotel IDs
+        # Count missing or duplicate hotel IDs and duplicate hotel listing URLs.
         missing_ids = hotels["hotel_id"].isna().sum()
 
         print(
             f"Missing hotel IDs : {missing_ids}"
         )
 
-        # Duplicate IDs
         duplicate_ids = (
             hotels["hotel_id"]
             .duplicated(keep=False)
@@ -251,7 +251,6 @@ class AccommodationDataValidator:
             f"Duplicate hotel IDs : {duplicate_ids}"
         )
 
-        # Duplicate URLs
         duplicate_urls = (
             hotels["hotel_url"]
             .duplicated(keep=False)
@@ -262,7 +261,7 @@ class AccommodationDataValidator:
             f"Duplicate hotel URLs : {duplicate_urls}"
         )
 
-        # Coordinates
+        # Convert latitude and longitude to numbers and flag coordinates outside valid Earth bounds.
         hotels["latitude"] = pd.to_numeric(
             hotels["latitude"],
             errors="coerce"
@@ -284,7 +283,7 @@ class AccommodationDataValidator:
             f"Invalid coordinates : {invalid_coordinates.sum()}"
         )
 
-        # Star rating
+        # Check that hotel star ratings fall between 0 and 5 stars and review ratings fall between 0 and 10.
         hotels["star_rating"] = pd.to_numeric(
             hotels["star_rating"],
             errors="coerce"
@@ -302,7 +301,6 @@ class AccommodationDataValidator:
             f"Invalid star ratings : {invalid_stars.sum()}"
         )
 
-        # Reviews
         hotels["review_count"] = pd.to_numeric(
             hotels["review_count"],
             errors="coerce"
@@ -326,7 +324,7 @@ class AccommodationDataValidator:
             f"{invalid_review_rating.sum()}"
         )
 
-        # Suspicious descriptions
+        # Detect numeric-only descriptions, blank names, non-Nepal records, and zero room counts.
         suspicious_description = hotels[
             "description"
         ].fillna("").astype(str).str.strip().str.match(
@@ -338,7 +336,6 @@ class AccommodationDataValidator:
             f"{suspicious_description.sum()}"
         )
 
-        # Missing names
         missing_names = (
             hotels["hotel_name"]
             .fillna("")
@@ -352,7 +349,6 @@ class AccommodationDataValidator:
             f"{missing_names.sum()}"
         )
 
-        # Country
         non_nepal = (
             hotels["country"]
             .fillna("")
@@ -367,7 +363,6 @@ class AccommodationDataValidator:
             f"{non_nepal.sum()}"
         )
 
-        # Total rooms
         hotels["total_rooms"] = pd.to_numeric(
             hotels["total_rooms"],
             errors="coerce"
@@ -384,7 +379,7 @@ class AccommodationDataValidator:
             f"{zero_total_rooms.sum()}"
         )
 
-        # Suspicious non-hotel names
+        # Flag scraped listings whose names look like vehicle rentals rather than real hotels or lodges.
         suspicious_keywords = [
             "micro van",
             "bus",
@@ -413,7 +408,7 @@ class AccommodationDataValidator:
             f"{suspicious_names.sum()}"
         )
 
-        # Build issue table
+        # Walk through each hotel row and record per-hotel validation issue tags for the audit CSV.
         for index, row in hotels.iterrows():
 
             row_issues = []
@@ -473,10 +468,8 @@ class AccommodationDataValidator:
 
         return hotels, issue_df
 
-    # ---------------------------------------------------------
-    # Room validation
-    # ---------------------------------------------------------
 
+    # Validates room IDs, parent hotel foreign keys, nightly NPR prices, capacities, and availability, returning (rooms, issue_df).
     def validate_rooms(
         self,
         rooms,
@@ -487,7 +480,7 @@ class AccommodationDataValidator:
 
         print("\n[ROOMS] VALIDATION")
 
-        # Numeric fields
+        # Convert guest capacity, NPR price, and room quantity columns to numeric types.
         rooms["capacity"] = pd.to_numeric(
             rooms["capacity"],
             errors="coerce"
@@ -503,7 +496,7 @@ class AccommodationDataValidator:
             errors="coerce"
         )
 
-        # Missing room IDs
+        # Check for missing or duplicate room IDs and orphan rooms whose hotel_id is missing from hotels.csv.
         missing_room_ids = (
             rooms["room_id"].isna().sum()
         )
@@ -513,7 +506,6 @@ class AccommodationDataValidator:
             f"{missing_room_ids}"
         )
 
-        # Duplicate room IDs
         duplicate_room_ids = (
             rooms["room_id"]
             .duplicated(keep=False)
@@ -525,7 +517,6 @@ class AccommodationDataValidator:
             f"{duplicate_room_ids}"
         )
 
-        # Missing hotel IDs
         missing_hotel_ids = (
             rooms["hotel_id"].isna().sum()
         )
@@ -535,7 +526,6 @@ class AccommodationDataValidator:
             f"{missing_hotel_ids}"
         )
 
-        # Room IDs not belonging to hotels
         known_hotel_ids = set(
             hotels["hotel_id"]
             .dropna()
@@ -553,7 +543,7 @@ class AccommodationDataValidator:
             f"{orphan_rooms.sum()}"
         )
 
-        # Prices
+        # Check for zero/negative room prices, capacities, quantities, non-NPR currencies, and non-nightly rates.
         invalid_price = (
             rooms["price_npr"].isna()
             | (rooms["price_npr"] <= 0)
@@ -564,7 +554,6 @@ class AccommodationDataValidator:
             f"{invalid_price.sum()}"
         )
 
-        # Capacity
         invalid_capacity = (
             rooms["capacity"].isna()
             | (rooms["capacity"] <= 0)
@@ -575,7 +564,6 @@ class AccommodationDataValidator:
             f"{invalid_capacity.sum()}"
         )
 
-        # Quantity
         invalid_quantity = (
             rooms["quantity"].isna()
             | (rooms["quantity"] < 0)
@@ -586,7 +574,6 @@ class AccommodationDataValidator:
             f"{invalid_quantity.sum()}"
         )
 
-        # Currency
         non_npr = (
             rooms["currency"]
             .fillna("")
@@ -600,7 +587,6 @@ class AccommodationDataValidator:
             f"{non_npr.sum()}"
         )
 
-        # Price period
         price_period = (
             rooms["price_period"]
             .fillna("")
@@ -620,7 +606,7 @@ class AccommodationDataValidator:
             f"{non_nightly.sum()}"
         )
 
-        # Availability
+        # Count rooms marked sold out or inactive as well as rooms with blank names.
         availability = (
             rooms["availability"]
             .fillna("")
@@ -643,7 +629,6 @@ class AccommodationDataValidator:
             f"{inactive.sum()}"
         )
 
-        # Empty room names
         missing_room_names = (
             rooms["room_name"]
             .fillna("")
@@ -657,7 +642,7 @@ class AccommodationDataValidator:
             f"{missing_room_names.sum()}"
         )
 
-        # Row-level issues
+        # Scan each room row individually and collect any validation issues into a report DataFrame.
         for index, row in rooms.iterrows():
 
             row_issues = []
@@ -731,10 +716,8 @@ class AccommodationDataValidator:
 
         return rooms, issue_df
 
-    # ---------------------------------------------------------
-    # Clean list columns
-    # ---------------------------------------------------------
 
+    # Parses stringified list columns (amenities and nearby_places) into clean Python lists for both DataFrames.
     def normalize_list_columns(
         self,
         hotels,
@@ -764,10 +747,8 @@ class AccommodationDataValidator:
 
         return hotels, rooms
 
-    # ---------------------------------------------------------
-    # Date validation
-    # ---------------------------------------------------------
 
+    # Converts scraped_at timestamp strings to pandas datetime objects and prints counts of any unparseable dates.
     def validate_dates(
         self,
         hotels,
@@ -806,10 +787,8 @@ class AccommodationDataValidator:
 
         return hotels, rooms
 
-    # ---------------------------------------------------------
-    # Save
-    # ---------------------------------------------------------
 
+    # Writes validated hotel/room DataFrames and their corresponding validation issue CSVs to the validated folder.
     def save_results(
         self,
         hotels,
@@ -818,6 +797,7 @@ class AccommodationDataValidator:
         room_issues
     ):
 
+        # Build output file paths inside data/accommodation/validated.
         hotels_output = os.path.join(
             self.output_dir,
             "hotels_validated.csv"
@@ -838,6 +818,7 @@ class AccommodationDataValidator:
             "room_validation_issues.csv"
         )
 
+        # Export all four CSV files without row indices and print their saved locations.
         hotels.to_csv(
             hotels_output,
             index=False
@@ -872,12 +853,11 @@ class AccommodationDataValidator:
             f"Room issues  : {room_issues_output}"
         )
 
-    # ---------------------------------------------------------
-    # Run
-    # ---------------------------------------------------------
 
+    # Executes the complete accommodation validation pipeline from loading CSVs through saving validated outputs.
     def run(self):
 
+        # Load raw hotel and room CSV datasets and verify required schema columns.
         hotels, rooms = self.load_data()
 
         self.validate_columns(
@@ -892,6 +872,7 @@ class AccommodationDataValidator:
             "ROOMS"
         )
 
+        # Validate hotel records, room records, amenity lists, and scrape timestamps.
         hotels, hotel_issues = (
             self.validate_hotels(hotels)
         )
@@ -917,6 +898,7 @@ class AccommodationDataValidator:
             )
         )
 
+        # Save validated datasets and print final issue counts.
         self.save_results(
             hotels,
             rooms,
@@ -939,6 +921,7 @@ class AccommodationDataValidator:
         )
 
 
+# Run the accommodation validator when this file is executed directly from the command line.
 if __name__ == "__main__":
 
     validator = AccommodationDataValidator()

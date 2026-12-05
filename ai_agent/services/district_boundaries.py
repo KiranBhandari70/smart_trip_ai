@@ -1,4 +1,5 @@
-"""Geographic boundary polygons and comprehensive place gazetteer for SmartTrip's 7 trained districts."""
+# Geographic boundary, gazetteer, and phonetic place-matching service for Smart Trip AI.
+# Maps user-entered towns, treks, spellings, and GPS coordinates to the seven trained districts of Nepal.
 
 from __future__ import annotations
 
@@ -10,14 +11,16 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 
-# Nepal geographic bounding box
+# Geographic bounding box covering Nepal's latitude and longitude range
 NEPAL_MIN_LAT = 26.30
 NEPAL_MAX_LAT = 30.50
 NEPAL_MIN_LON = 80.00
 NEPAL_MAX_LON = 88.30
 
 
+# Reference metadata for each of the seven trained districts, including hub cities and hotel city names
 TRAINED_DISTRICT_META: dict[str, dict[str, Any]] = {
+    # Kaski District metadata centered on Pokhara hub
     "d001": {
         "district_id": "d001",
         "district_name": "Kaski",
@@ -36,6 +39,7 @@ TRAINED_DISTRICT_META: dict[str, dict[str, Any]] = {
             "kaski",
         ],
     },
+    # Kathmandu District metadata centered on capital city Kathmandu
     "d002": {
         "district_id": "d002",
         "district_name": "Kathmandu",
@@ -46,6 +50,7 @@ TRAINED_DISTRICT_META: dict[str, dict[str, Any]] = {
         "longitude": 85.3240,
         "hotel_cities": ["kathmandu"],
     },
+    # Chitwan District metadata centered on Sauraha wildlife hub
     "d003": {
         "district_id": "d003",
         "district_name": "Chitwan",
@@ -62,6 +67,7 @@ TRAINED_DISTRICT_META: dict[str, dict[str, Any]] = {
             "darechok",
         ],
     },
+    # Lalitpur District metadata centered on historic Patan hub
     "d004": {
         "district_id": "d004",
         "district_name": "Lalitpur",
@@ -72,6 +78,7 @@ TRAINED_DISTRICT_META: dict[str, dict[str, Any]] = {
         "longitude": 85.3250,
         "hotel_cities": ["patan", "lalitpur"],
     },
+    # Bhaktapur District metadata covering Bhaktapur Durbar Square and Nagarkot
     "d005": {
         "district_id": "d005",
         "district_name": "Bhaktapur",
@@ -82,6 +89,7 @@ TRAINED_DISTRICT_META: dict[str, dict[str, Any]] = {
         "longitude": 85.4281,
         "hotel_cities": ["bhaktapur", "nagarkot"],
     },
+    # Mustang District metadata centered on Jomsom and Muktinath corridor
     "d006": {
         "district_id": "d006",
         "district_name": "Mustang",
@@ -92,6 +100,7 @@ TRAINED_DISTRICT_META: dict[str, dict[str, Any]] = {
         "longitude": 83.7225,
         "hotel_cities": ["jomsom", "muktinath", "mustang"],
     },
+    # Ilam District metadata centered on eastern tea hills around Ilam Bazaar
     "d007": {
         "district_id": "d007",
         "district_name": "Ilam",
@@ -105,9 +114,9 @@ TRAINED_DISTRICT_META: dict[str, dict[str, Any]] = {
 }
 
 
-# Multi-vertex district boundary polygons: list of (latitude, longitude) vertices
+# Simplified GPS boundary polygons (latitude, longitude) for point-in-polygon checks per trained district
 DISTRICT_POLYGONS: dict[str, list[tuple[float, float]]] = {
-    # D001: Kaski District (Pokhara Valley up to Annapurna Sanctuary / ABC / MBC / Mardi / Sikles / Kapuche)
+    # Boundary polygon for d001 (Kaski District)
     "d001": [
         (28.060, 83.720),
         (28.250, 83.700),
@@ -119,7 +128,7 @@ DISTRICT_POLYGONS: dict[str, list[tuple[float, float]]] = {
         (28.120, 84.200),
         (28.060, 84.000),
     ],
-    # D002: Kathmandu District
+    # Boundary polygon for d002 (Kathmandu District)
     "d002": [
         (27.565, 85.245),
         (27.635, 85.185),
@@ -132,7 +141,7 @@ DISTRICT_POLYGONS: dict[str, list[tuple[float, float]]] = {
         (27.688, 85.298),
         (27.640, 85.278),
     ],
-    # D003: Chitwan District (Madi, Sauraha, Bharatpur, Meghauli, Devghat, Kurintar, Lothar)
+    # Boundary polygon for d003 (Chitwan District)
     "d003": [
         (27.330, 84.100),
         (27.520, 84.080),
@@ -143,7 +152,7 @@ DISTRICT_POLYGONS: dict[str, list[tuple[float, float]]] = {
         (27.380, 84.600),
         (27.330, 84.300),
     ],
-    # D004: Lalitpur District (Patan, Jhamsikhel, Bungamati, Khokana, Godawari, Phulchoki, South Lalitpur)
+    # Boundary polygon for d004 (Lalitpur District)
     "d004": [
         (27.410, 85.240),
         (27.580, 85.275),
@@ -154,7 +163,7 @@ DISTRICT_POLYGONS: dict[str, list[tuple[float, float]]] = {
         (27.550, 85.445),
         (27.410, 85.420),
     ],
-    # D005: Bhaktapur District (Bhaktapur, Thimi, Bode, Suryabinayak, Ranikot, Sanga, Changu Narayan, Nagarkot)
+    # Boundary polygon for d005 (Bhaktapur District)
     "d005": [
         (27.615, 85.375),
         (27.682, 85.368),
@@ -165,7 +174,7 @@ DISTRICT_POLYGONS: dict[str, list[tuple[float, float]]] = {
         (27.625, 85.485),
         (27.610, 85.420),
     ],
-    # D006: Mustang District (Ghasa, Lete, Kalopani, Marpha, Jomsom, Kagbeni, Muktinath, Upper Mustang, Lo Manthang, Kora La)
+    # Boundary polygon for d006 (Mustang District)
     "d006": [
         (28.560, 83.520),
         (28.750, 83.480),
@@ -176,7 +185,7 @@ DISTRICT_POLYGONS: dict[str, list[tuple[float, float]]] = {
         (28.750, 84.000),
         (28.560, 83.760),
     ],
-    # D007: Ilam District (Ilam Bazaar, Mai Pokhari, Kanyam, Fikkal, Shree Antu, Pashupatinagar, Sandakpur, Deumai, Chulachuli)
+    # Boundary polygon for d007 (Ilam District)
     "d007": [
         (26.640, 87.650),
         (26.900, 87.620),
@@ -189,13 +198,8 @@ DISTRICT_POLYGONS: dict[str, list[tuple[float, float]]] = {
 }
 
 
-# Comprehensive Gazetteer of real-world destinations, municipalities, rural municipalities,
-# trekking camps, base camps, villages, viewpoints, lakes, temples, and neighborhoods
-# within SmartTrip's 7 trained districts.
+# Curated gazetteer of villages, treks, lakes, and viewpoints inside the seven trained districts with spelling aliases
 DISTRICT_PLACES_GAZETTEER: list[dict[str, Any]] = [
-    # =========================================================================
-    # D001: KASKI DISTRICT
-    # =========================================================================
     {
         "name": "Annapurna Base Camp",
         "district_id": "d001",
@@ -604,9 +608,6 @@ DISTRICT_PLACES_GAZETTEER: list[dict[str, Any]] = [
         ],
     },
 
-    # =========================================================================
-    # D002: KATHMANDU DISTRICT
-    # =========================================================================
     {
         "name": "Sundarijal & Chisapani",
         "district_id": "d002",
@@ -902,9 +903,6 @@ DISTRICT_PLACES_GAZETTEER: list[dict[str, Any]] = [
         "aliases": ["dakshinkali", "dakshinkali temple"],
     },
 
-    # =========================================================================
-    # D003: CHITWAN DISTRICT
-    # =========================================================================
     {
         "name": "Madi Valley & Someshwor",
         "district_id": "d003",
@@ -1098,9 +1096,6 @@ DISTRICT_PLACES_GAZETTEER: list[dict[str, Any]] = [
         "aliases": ["siraichuli", "shaktikhor", "siraichuli hill"],
     },
 
-    # =========================================================================
-    # D004: LALITPUR DISTRICT
-    # =========================================================================
     {
         "name": "Phulchoki Hill",
         "district_id": "d004",
@@ -1290,9 +1285,6 @@ DISTRICT_PLACES_GAZETTEER: list[dict[str, Any]] = [
         "aliases": ["chapagaun", "bajra barahi", "bajrabarahi", "vajravarahi"],
     },
 
-    # =========================================================================
-    # D005: BHAKTAPUR DISTRICT
-    # =========================================================================
     {
         "name": "Ranikot, Ghyampedanda & Pilot Baba",
         "district_id": "d005",
@@ -1429,9 +1421,6 @@ DISTRICT_PLACES_GAZETTEER: list[dict[str, Any]] = [
         ],
     },
 
-    # =========================================================================
-    # D006: MUSTANG DISTRICT
-    # =========================================================================
     {
         "name": "Dhumba Lake & Kuchab Terenga",
         "district_id": "d006",
@@ -1602,9 +1591,6 @@ DISTRICT_PLACES_GAZETTEER: list[dict[str, Any]] = [
         ],
     },
 
-    # =========================================================================
-    # D007: ILAM DISTRICT
-    # =========================================================================
     {
         "name": "Pashupatinagar & Karfok",
         "district_id": "d007",
@@ -1761,12 +1747,11 @@ DISTRICT_PLACES_GAZETTEER: list[dict[str, Any]] = [
 ]
 
 
-# Known places outside SmartTrip's 7 trained districts so we never waste network calls on them
+# Known foreign cities and untrained Nepal districts that must be rejected immediately as out of scope
 OUT_OF_SCOPE_PLACES: set[str] = {
     "paris", "london", "tokyo", "new york", "dubai", "bangkok", "singapore",
     "delhi", "mumbai", "goa", "varanasi", "darjeeling", "sikkim", "lhasa",
     "beijing", "sydney", "rome", "berlin", "madrid", "toronto", "cairo",
-    # Non-trained Nepal districts/places
     "lumbini", "bhairahawa", "butwal", "rupandehi", "janakpur", "dhanusha",
     "biratnagar", "morang", "dharan", "itahari", "sunsari", "birgunj", "parsa",
     "hetauda", "makwanpur", "chitlang", "kulekhani", "daman", "palpa", "tansen",
@@ -1791,6 +1776,7 @@ OUT_OF_SCOPE_PLACES: set[str] = {
 }
 
 
+# Lowercase, strip punctuation, and remove common administrative suffixes like "district" or "nepal"
 def normalize_place_text(value: Any) -> str:
     if value is None:
         return ""
@@ -1803,15 +1789,8 @@ def normalize_place_text(value: Any) -> str:
     return text
 
 
+# Build a phonetic key for Nepali Romanization variants (such as bh->b, dh->d, aa->a) to handle user typos
 def nepali_phonetic_key(value: Any) -> str:
-    """
-    Canonical phonetic key for Nepali-to-English romanized place names.
-    Handles common transliteration differences such as:
-    - Aspirated vs unaspirated consonants: bh/b, dh/d, th/t, ph/f/p, gh/g, kh/k, chh/ch, sh/s
-    - Double consonants: illam -> ilam, fikkal -> fikal, chhomrong -> chomrong
-    - Vowel variants: aa/a, ee/i, oo/u, ow/o, ou/o, au/o, ai/e, w/v
-    - Compound word spacing: 'bhalu dhunga' == 'bhaludhunga' == 'baldhunga'
-    """
     norm = normalize_place_text(value)
     if not norm:
         return ""
@@ -1838,16 +1817,17 @@ def nepali_phonetic_key(value: Any) -> str:
         ("ei", "e"),
     ):
         s = s.replace(src, dst)
-    # Collapse repeated characters (e.g. 'illam' -> 'ilam', 'fikkal' -> 'fikal')
     s = re.sub(r"(.)\1+", r"\1", s)
     return s
 
 
+# Precomputed phonetic keys for all out-of-scope places so misspelled unsupported cities are still blocked
 _OUT_OF_SCOPE_PHONETIC: set[str] = {
     nepali_phonetic_key(p) for p in OUT_OF_SCOPE_PLACES if nepali_phonetic_key(p)
 }
 
 
+# Compute the great-circle Haversine distance in kilometers between two GPS coordinate pairs
 def haversine_km(lat1: Any, lon1: Any, lat2: Any, lon2: Any) -> Optional[float]:
     try:
         la1, lo1, la2, lo2 = float(lat1), float(lon1), float(lat2), float(lon2)
@@ -1862,6 +1842,7 @@ def haversine_km(lat1: Any, lon1: Any, lat2: Any, lon2: Any) -> Optional[float]:
     return r * 2 * math.atan2(math.sqrt(max(0.0, min(1.0, a))), math.sqrt(max(0.0, 1.0 - min(1.0, a))))
 
 
+# Check whether a latitude and longitude pair lies inside Nepal's bounding box
 def is_within_nepal_bounds(latitude: Any, longitude: Any) -> bool:
     try:
         lat, lon = float(latitude), float(longitude)
@@ -1872,8 +1853,8 @@ def is_within_nepal_bounds(latitude: Any, longitude: Any) -> bool:
         return False
 
 
+# Ray-casting algorithm to test whether a GPS point (lat, lon) lies inside a district boundary polygon
 def point_in_polygon(lat: float, lon: float, polygon: list[tuple[float, float]]) -> bool:
-    """Ray-casting point-in-polygon check for (latitude, longitude)."""
     inside = False
     n = len(polygon)
     if n < 3:
@@ -1893,6 +1874,7 @@ def point_in_polygon(lat: float, lon: float, polygon: list[tuple[float, float]])
     return inside
 
 
+# Calculate shortest distance in km from a GPS point to a single polygon boundary edge segment
 def _point_to_segment_distance_km(
     lat: float,
     lon: float,
@@ -1912,8 +1894,8 @@ def _point_to_segment_distance_km(
     return haversine_km(lat, lon, proj_lat, proj_lon) or float("inf")
 
 
+# Return 0.0 if a point is inside the polygon, otherwise compute its closest edge distance in km
 def distance_to_polygon_km(lat: float, lon: float, polygon: list[tuple[float, float]]) -> float:
-    """Return 0.0 if inside polygon, otherwise minimum distance in km to any polygon edge."""
     if point_in_polygon(lat, lon, polygon):
         return 0.0
     min_dist = float("inf")
@@ -1927,21 +1909,18 @@ def distance_to_polygon_km(lat: float, lon: float, polygon: list[tuple[float, fl
     return min_dist
 
 
+# Map GPS coordinates to one of the seven trained districts and find the nearest destination anchor inside it
 def resolve_district_by_coordinates(
     latitude: Any,
     longitude: Any,
     destinations_df: Any = None,
     buffer_km: float = 5.0,
 ) -> Optional[dict[str, Any]]:
-    """
-    Determine which of the 7 trained districts contains (latitude, longitude).
-    Uses polygon containment + nearest cataloged destination/gazetteer anchor
-    to disambiguate adjacent district borders (e.g., Kathmandu Valley or Kaski/Mustang).
-    """
     if not is_within_nepal_bounds(latitude, longitude):
         return None
     lat, lon = float(latitude), float(longitude)
 
+    # Check exact polygon containment first, or allow a small border buffer distance
     containing_districts: list[str] = []
     near_districts: list[tuple[float, str]] = []
     for district_id, polygon in DISTRICT_POLYGONS.items():
@@ -1960,16 +1939,15 @@ def resolve_district_by_coordinates(
     if not candidate_districts:
         return None
 
-    # Find the nearest known destination or gazetteer point within the candidate districts
     best_district_id = candidate_districts[0]
     best_anchor_name = TRAINED_DISTRICT_META[best_district_id]["hub_name"]
     best_dest_id = TRAINED_DISTRICT_META[best_district_id]["default_destination_id"]
     best_dist = float("inf")
 
+    # Find the closest known gazetteer place or destination row to anchor the resolved district
     for entry in DISTRICT_PLACES_GAZETTEER:
         d_id = entry["district_id"]
         if d_id not in candidate_districts and len(candidate_districts) > 0:
-            # Allow gazetteer anchor within 6km across adjacent Kathmandu Valley borders
             if d_id not in {"d002", "d004", "d005"} or not any(
                 c in {"d002", "d004", "d005"} for c in candidate_districts
             ):
@@ -2007,8 +1985,8 @@ def resolve_district_by_coordinates(
     }
 
 
+# Match a user place query against the local gazetteer using exact text, phonetic keys, substrings, and fuzzy similarity
 def match_gazetteer_place(query: str) -> Optional[dict[str, Any]]:
-    """Match a user destination string against the 7-district place gazetteer (exact, phonetic, contained, and fuzzy)."""
     from difflib import SequenceMatcher
 
     cleaned = normalize_place_text(query)
@@ -2018,7 +1996,7 @@ def match_gazetteer_place(query: str) -> Optional[dict[str, Any]]:
     if query_phonetic in _OUT_OF_SCOPE_PHONETIC:
         return None
 
-    # 1. Exact alias match
+    # Step 1: Check exact normalized name or alias match
     for entry in DISTRICT_PLACES_GAZETTEER:
         if cleaned == normalize_place_text(entry["name"]):
             return entry
@@ -2026,7 +2004,7 @@ def match_gazetteer_place(query: str) -> Optional[dict[str, Any]]:
             if cleaned == normalize_place_text(alias):
                 return entry
 
-    # 2. Exact Nepali phonetic match (e.g. 'illam' -> 'ilam', 'fulchowki' -> 'phulchoki', 'bhalu dhunga' -> 'bhaludhunga')
+    # Step 2: Check Nepali phonetic key match for alternate Roman spellings
     if len(query_phonetic) >= 3:
         for entry in DISTRICT_PLACES_GAZETTEER:
             if query_phonetic == nepali_phonetic_key(entry["name"]):
@@ -2035,7 +2013,7 @@ def match_gazetteer_place(query: str) -> Optional[dict[str, Any]]:
                 if query_phonetic == nepali_phonetic_key(alias):
                     return entry
 
-    # 3. Contained alias match (longest alias match wins, min 3 chars)
+    # Step 3: Check multi-word phrase containment (for example, "baldhunga in illam")
     best_entry = None
     best_len = 0
     padded_query = f" {cleaned} "
@@ -2057,7 +2035,7 @@ def match_gazetteer_place(query: str) -> Optional[dict[str, Any]]:
     if best_entry is not None:
         return best_entry
 
-    # 4. Fuzzy Nepali phonetic match (handles vowel omissions like 'baldhunga' vs 'bhaludhunga')
+    # Step 4: Fall back to high-threshold phonetic fuzzy matching for minor typos
     stop_words = {"in", "at", "near", "around", "to", "from", "the", "of", "and", "trek", "trip", "tour", "visit"}
     query_tokens = [
         t for t in cleaned.split()
@@ -2096,11 +2074,8 @@ def match_gazetteer_place(query: str) -> Optional[dict[str, Any]]:
     return None
 
 
+# Verify that an OpenStreetMap Photon geocoder feature genuinely matches the user's Nepal place query
 def _photon_feature_matches_query(query_cleaned: str, props: dict[str, Any]) -> bool:
-    """
-    Verify that a Photon geocoding result genuinely matches the queried place name
-    and is NOT a generic 'Nepal' country centroid or unrelated Kathmandu fallback.
-    """
     from difflib import SequenceMatcher
 
     osm_value = str(props.get("osm_value") or props.get("type") or "").strip().lower()
@@ -2115,7 +2090,6 @@ def _photon_feature_matches_query(query_cleaned: str, props: dict[str, Any]) -> 
     if not feat_name or feat_name in {"nepal"}:
         return False
 
-    # Never allow a generic 'kathmandu' match unless the user actually asked for kathmandu/ktm
     if feat_name == "kathmandu" and "kathmandu" not in query_cleaned and "ktm" not in query_cleaned:
         return False
 
@@ -2144,13 +2118,8 @@ def _photon_feature_matches_query(query_cleaned: str, props: dict[str, Any]) -> 
     return False
 
 
+# Query the public Photon OSM geocoder inside Nepal's bounding box when local gazetteer lookup misses
 def _geocode_nepal_place(query: str) -> Optional[dict[str, Any]]:
-    """
-    Lightweight fallback geocoder using OSM Photon bounded strictly to Nepal.
-    Never appends ', Nepal' to the query string (which would cause Photon to fall
-    back to the 'Nepal' country point inside Kathmandu) and strictly verifies that
-    the returned feature name matches the user's query.
-    """
     cleaned = normalize_place_text(query)
     if not cleaned or cleaned in OUT_OF_SCOPE_PLACES:
         return None
@@ -2160,9 +2129,7 @@ def _geocode_nepal_place(query: str) -> Optional[dict[str, Any]]:
         if (token in OUT_OF_SCOPE_PLACES or nepali_phonetic_key(token) in _OUT_OF_SCOPE_PHONETIC) and len(cleaned.split()) <= 2:
             return None
 
-    # Build candidate search queries without ', Nepal' so Photon never falls back to Nepal centroid
     search_variants = [cleaned]
-    # Add common Nepali aspirated consonant restoration variant if initial consonant is unaspirated
     for prefix, aspirated in (("b", "bh"), ("d", "dh"), ("g", "gh"), ("k", "kh"), ("p", "ph"), ("c", "chh")):
         if cleaned.startswith(prefix) and not cleaned.startswith(aspirated):
             variant = aspirated + cleaned[len(prefix):]
@@ -2197,7 +2164,6 @@ def _geocode_nepal_place(query: str) -> Optional[dict[str, Any]]:
                     str(props.get(k) or "")
                     for k in ("name", "city", "county", "district", "state", "locality")
                 ).lower()
-                # Check if coordinates lie inside one of our 7 district polygons
                 boundary_match = resolve_district_by_coordinates(lat, lon)
                 if boundary_match:
                     return {
@@ -2206,7 +2172,6 @@ def _geocode_nepal_place(query: str) -> Optional[dict[str, Any]]:
                         "district_id": boundary_match["district_id"],
                         "name": str(props.get("name") or query).strip(),
                     }
-                # Or if Photon explicitly names one of the 7 trained districts as county/district
                 for d_id, meta in TRAINED_DISTRICT_META.items():
                     d_name = meta["district_name"].lower()
                     if re.search(rf"\b{re.escape(d_name)}\b", prop_text):
@@ -2221,8 +2186,8 @@ def _geocode_nepal_place(query: str) -> Optional[dict[str, Any]]:
     return None
 
 
+# Detect whether the query explicitly names one of the seven trained districts (such as "in illam")
 def _extract_mentioned_district_id(cleaned: str) -> Optional[str]:
-    """Check if query mentions one of the 7 district names (including phonetic variants like 'illam')."""
     if not cleaned:
         return None
     district_aliases = {
@@ -2241,6 +2206,7 @@ def _extract_mentioned_district_id(cleaned: str) -> Optional[str]:
     return None
 
 
+# Main resolver that maps any user place name or coordinate pair into a trained district destination record
 def resolve_place_in_trained_districts(
     query: Any,
     latitude: Any = None,
@@ -2249,37 +2215,25 @@ def resolve_place_in_trained_districts(
     districts_df: Any = None,
     attractions_df: Any = None,
 ) -> Optional[dict[str, Any]]:
-    """
-    Universal destination resolver for SmartTrip AI's 7 trained districts.
-
-    Resolves:
-    1. Any destination in destinations.csv
-    2. Any place, trek, base camp, village, municipality, or landmark in DISTRICT_PLACES_GAZETTEER (exact, phonetic, fuzzy)
-    3. Any attraction name in attractions.csv (exact, substring, phonetic)
-    4. Any of the 7 districts in districts.csv (including compound phrases like "Some place in Illam")
-    5. Any (latitude, longitude) falling inside the 7 district polygon boundaries
-    6. Live Nepal-bounded geocoding fallback checked against the 7 district boundaries
-    """
     import pandas as pd
 
     cleaned = normalize_place_text(query)
     if not cleaned and (latitude is None or longitude is None):
         return None
 
-    # Fast reject if query is an explicitly known out-of-scope city/district
+    # Reject out-of-scope cities and untrained districts right away
     if cleaned in OUT_OF_SCOPE_PLACES or nepali_phonetic_key(cleaned) in _OUT_OF_SCOPE_PHONETIC:
         return None
 
     mentioned_district_id = _extract_mentioned_district_id(cleaned)
 
-    # 1. Check Gazetteer for exact, alias, phonetic, or fuzzy match
+    # Step 1: Check the curated local gazetteer of treks, towns, and landmarks
     gazetteer_hit = match_gazetteer_place(str(query or ""))
     if gazetteer_hit is not None:
         dest_id = str(gazetteer_hit["destination_id"]).strip().lower()
         district_id = str(gazetteer_hit["district_id"]).strip().lower()
         lat = float(gazetteer_hit["latitude"])
         lon = float(gazetteer_hit["longitude"])
-        # If caller supplied valid coordinates inside the same district within 15km, keep exact coordinates
         if is_within_nepal_bounds(latitude, longitude):
             c_lat, c_lon = float(latitude), float(longitude)
             dist = haversine_km(lat, lon, c_lat, c_lon)
@@ -2303,7 +2257,7 @@ def resolve_place_in_trained_districts(
             "boundary_matched": True,
         }
 
-    # 2. Check attractions_df (if user typed an attraction name like "Phewa Lake" or "Bhaludhunga Pine Park")
+    # Step 2: Match against attraction names in the trained attractions catalog
     if attractions_df is not None and not getattr(attractions_df, "empty", True) and cleaned:
         query_pk = nepali_phonetic_key(cleaned)
         for _, row in attractions_df.iterrows():
@@ -2350,15 +2304,13 @@ def resolve_place_in_trained_districts(
                         "boundary_matched": True,
                     }
 
-    # 3. Check if caller provided coordinates inside one of the 7 district polygon boundaries
+    # Step 3: Check whether caller-provided GPS coordinates fall inside a trained district polygon
     if is_within_nepal_bounds(latitude, longitude):
         boundary_hit = resolve_district_by_coordinates(
             latitude,
             longitude,
             destinations_df=destinations_df,
         )
-        # If the query explicitly names a different trained district (e.g. "Some village in Illam")
-        # than the caller's coordinates (e.g. stale Kathmandu coords), prefer the named district!
         if boundary_hit is not None and (
             mentioned_district_id is None or boundary_hit["district_id"] == mentioned_district_id
         ):
@@ -2384,7 +2336,7 @@ def resolve_place_in_trained_districts(
                 "boundary_matched": True,
             }
 
-    # 4. Check if query mentions one of the 7 district names (e.g. "Some village in Kaski" or "Baldhunga in Illam")
+    # Step 4: Use an explicitly mentioned trained district name from the query text
     if mentioned_district_id is not None:
         meta = TRAINED_DISTRICT_META[mentioned_district_id]
         display_name = str(query).strip()
@@ -2405,7 +2357,7 @@ def resolve_place_in_trained_districts(
             "boundary_matched": True,
         }
 
-    # 5. Live Nepal-bounded geocoding fallback checked against our 7 district boundaries
+    # Step 5: Try live Nepal geocoding and accept the result only if it lands inside a trained district
     if cleaned:
         geocoded = _geocode_nepal_place(str(query))
         if geocoded is not None:
@@ -2442,12 +2394,12 @@ def resolve_place_in_trained_districts(
     return None
 
 
+# Quick lookup helper that returns the trained district ID (d001-d007) from a place name or GPS coordinates
 def district_id_for_destination_or_coords(
     destination: Any = None,
     latitude: Any = None,
     longitude: Any = None,
 ) -> Optional[str]:
-    """Quick helper for AccommodationKNN and TransportationService to determine district_id."""
     if destination:
         cleaned = normalize_place_text(destination)
         for d_id, meta in TRAINED_DISTRICT_META.items():

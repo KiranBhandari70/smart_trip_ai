@@ -1,7 +1,11 @@
+// This screen displays the legal Terms & Conditions and Privacy Policy for Smart Trip AI.
+// Users can open and read this scrollable document from the Sign Up screen before creating an account.
+
 import 'package:flutter/material.dart';
 import 'package:smart_trip_ai/shared/widgets/card.dart';
 import '../../../shared/widgets/app_background.dart';
 
+// Stateful widget representing the Terms & Conditions document screen.
 class TermsAndConditions extends StatefulWidget {
   const TermsAndConditions({super.key});
 
@@ -9,8 +13,10 @@ class TermsAndConditions extends StatefulWidget {
   State<TermsAndConditions> createState() => _TermsAndConditionsState();
 }
 
+// State class that renders the scrollable Terms & Conditions card over the app background.
 class _TermsAndConditionsState extends State<TermsAndConditions> {
 
+  // Builds the scrollable card containing the title, effective date, and full policy clauses.
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -19,10 +25,12 @@ class _TermsAndConditionsState extends State<TermsAndConditions> {
           padding: const EdgeInsets.all(20),
           child: Column(
               children: [
+          // Frosted card container holding the Terms & Conditions heading and body text.
           Cards(
             child: Form(
               child: Column(
                 children: [
+                  // Document title and effective date header.
                   const Text(
                     "Smart Trip AI — Terms & Conditions",
                     style: TextStyle(
@@ -40,6 +48,7 @@ class _TermsAndConditionsState extends State<TermsAndConditions> {
 
                   const SizedBox(height: 16),
 
+                  // Full scrollable legal agreement text covering AI disclaimers, privacy, and usage rules.
                   const Text(
                     '''
 Welcome to Smart Trip AI ("App", "Service", "we", "us", or "our"). Smart Trip AI is an AI-powered travel planning application designed to help users create personalized travel plans, manage trip budgets, discover destinations, and organize travel experiences.

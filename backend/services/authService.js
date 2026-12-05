@@ -1,3 +1,7 @@
+// This service handles all user authentication and account management logic in Smart Trip AI.
+// It covers sign-up with email OTP verification, login, Google sign-in, password resets,
+// profile updates, and a 15-day grace period before deactivated accounts are permanently deleted.
+
 import User from '../models/userModel.js';
 import OTP from '../models/otpModel.js';
 import Trip from '../models/tripModel.js';
@@ -5,14 +9,17 @@ import Conversation from '../models/conversationModel.js';
 import generateToken from '../utils/generateToken.js';
 import sendEmail from '../utils/sendEmail.js';
 
+// Number of milliseconds in 15 days, used for the account deactivation grace window.
 const FIFTEEN_DAYS_MS = 15 * 24 * 60 * 60 * 1000;
 
+// Helper that takes an error message and HTTP status code and returns an Error object for Express error middleware.
 const createHttpError = (message, statusCode = 400) => {
   const error = new Error(message);
   error.statusCode = statusCode;
   return error;
 };
 
+// Helper that takes a Mongoose user document and optional extra fields, and returns a safe JSON object without exposing the password hash.
 const formatUserResponse = (user, extra = {}) => ({
   id: user._id,
   _id: user._id,
@@ -21,6 +28,7 @@ const formatUserResponse = (user, extra = {}) => ({
   profilePicture: user.profilePicture || '',
   phone: user.phone || '',
   bio: user.bio || '',
+  // Fall back to sensible default Nepal travel preferences if the user has not saved any yet.
   travelPreferences: user.travelPreferences || {
     budget: 30000,
     interests: ['nature', 'culture'],
@@ -38,24 +46,28 @@ const formatUserResponse = (user, extra = {}) => ({
   ...extra,
 });
 
+// Finds any deactivated accounts whose 15-day grace period has expired and permanently deletes their trips, chats, and user record.
 export const purgeExpiredDeactivatedAccounts = async () => {
   try {
+    // Query users marked as deactivated whose scheduled deletion date has already passed.
     const expiredUsers = await User.find({
       accountStatus: 'deactivated',
       deletionScheduledFor: { $ne: null, $lte: new Date() },
     }).select('_id');
 
+    // Delete all trips, conversations, and the user document for each expired account.
     for (const expired of expiredUsers) {
       await Trip.deleteMany({ userId: expired._id });
       await Conversation.deleteMany({ userId: expired._id });
       await User.deleteOne({ _id: expired._id });
     }
   } catch {
-    // Non-fatal background cleanup
   }
 };
 
+// Checks a deactivated user during login: deletes the account if 15 days have passed, or reactivates it if within the grace period.
 const handleDeactivatedUserOnLogin = async (user) => {
+  // Active accounts do not need reactivation handling.
   if (user.accountStatus !== 'deactivated') return false;
 
   const now = new Date();
@@ -63,6 +75,7 @@ const handleDeactivatedUserOnLogin = async (user) => {
     ? new Date(user.deletionScheduledFor)
     : new Date(new Date(user.deactivatedAt || now).getTime() + FIFTEEN_DAYS_MS);
 
+  // If the 15-day window is over, wipe the user's data and reject the login with HTTP 410 Gone.
   if (now >= scheduled) {
     await Trip.deleteMany({ userId: user._id });
     await Conversation.deleteMany({ userId: user._id });
@@ -73,6 +86,7 @@ const handleDeactivatedUserOnLogin = async (user) => {
     );
   }
 
+  // Otherwise restore the account back to active status and clear the deletion timer.
   user.accountStatus = 'active';
   user.deactivatedAt = null;
   user.deletionScheduledFor = null;
@@ -80,13 +94,16 @@ const handleDeactivatedUserOnLogin = async (user) => {
   return true;
 };
 
+// Generates a 6-digit OTP for a new user registration, saves it in MongoDB, and emails it to the user.
 export const sendRegistrationOTP = async ({ name, email }) => {
+  // Clean up expired accounts first so an old deleted email can register again.
   await purgeExpiredDeactivatedAccounts();
   const existingUser = await User.findOne({ email });
   if (existingUser) {
     throw createHttpError('Email already exists', 400);
   }
 
+  // Create a random 6-digit verification code and upsert it for this email address.
   const otp = Math.floor(100000 + Math.random() * 900000).toString();
 
   await OTP.findOneAndUpdate(
@@ -95,6 +112,7 @@ export const sendRegistrationOTP = async ({ name, email }) => {
     { upsert: true, new: true }
   );
 
+  // Send the verification code by email and return HTTP 502 if the mail server fails.
   try {
     await sendEmail({
       email,
@@ -108,12 +126,14 @@ export const sendRegistrationOTP = async ({ name, email }) => {
   }
 };
 
+// Checks that an email belongs to a registered user, generates a 6-digit reset OTP, and emails it to them.
 export const sendPasswordResetOTP = async ({ email }) => {
   const user = await User.findOne({ email });
   if (!user) {
     throw createHttpError('No user found with this email', 404);
   }
 
+  // Generate a fresh 6-digit OTP and store it in the OTP collection with the current timestamp.
   const otp = Math.floor(100000 + Math.random() * 900000).toString();
 
   await OTP.findOneAndUpdate(
@@ -122,6 +142,7 @@ export const sendPasswordResetOTP = async ({ email }) => {
     { upsert: true, new: true }
   );
 
+  // Email the password reset OTP to the user.
   try {
     await sendEmail({
       email,
@@ -135,6 +156,7 @@ export const sendPasswordResetOTP = async ({ email }) => {
   }
 };
 
+// Verifies the user's OTP code and updates their account with the new password, which the User model hashes before saving.
 export const resetPasswordWithOTP = async ({ email, otp, password }) => {
   const otpRecord = await OTP.findOne({ email, otp });
 
@@ -147,12 +169,14 @@ export const resetPasswordWithOTP = async ({ email, otp, password }) => {
     throw createHttpError('User not found', 404);
   }
 
+  // Assign the new plain password (hashed automatically by userModel pre-save hook) and remove the used OTP.
   user.password = password;
   await user.save();
 
   await OTP.deleteOne({ _id: otpRecord._id });
 };
 
+// Checks the registration OTP, creates a verified user account with a hashed password, and returns a JWT login token.
 export const verifyOTPAndRegister = async ({ name, email, password, otp }) => {
   const otpRecord = await OTP.findOne({ email, otp });
 
@@ -160,6 +184,7 @@ export const verifyOTPAndRegister = async ({ name, email, password, otp }) => {
     throw createHttpError('Invalid or expired OTP', 400);
   }
 
+  // Create the verified user in MongoDB; password hashing runs inside the User schema hook.
   const user = await User.create({
     name,
     email,
@@ -167,6 +192,7 @@ export const verifyOTPAndRegister = async ({ name, email, password, otp }) => {
     isVerified: true,
   });
 
+  // Remove the used OTP record and issue a signed JWT token for immediate sign-in.
   await OTP.deleteOne({ _id: otpRecord._id });
 
   const token = generateToken(user._id);
@@ -177,6 +203,7 @@ export const verifyOTPAndRegister = async ({ name, email, password, otp }) => {
   };
 };
 
+// Registers a new user directly with name, email, and password, then returns a signed JWT token and formatted profile.
 export const register = async ({ name, email, password }) => {
   await purgeExpiredDeactivatedAccounts();
   const existingUser = await User.findOne({ email });
@@ -185,6 +212,7 @@ export const register = async ({ name, email, password }) => {
     throw createHttpError('Email already exists', 400);
   }
 
+  // Save the new user record (password is hashed automatically) and generate their auth token.
   const user = await User.create({
     name,
     email,
@@ -199,6 +227,7 @@ export const register = async ({ name, email, password }) => {
   };
 };
 
+// Signs in or auto-registers a user via Google OAuth email, reactivating their account if needed, and returns a JWT token.
 export const googleLogin = async ({ name, email }) => {
   if (!email) {
     throw createHttpError('Email is required for Google login', 400);
@@ -207,6 +236,7 @@ export const googleLogin = async ({ name, email }) => {
   let user = await User.findOne({ email });
   let reactivated = false;
 
+  // If this Google email has never signed in before, create a verified account with a random placeholder password.
   if (!user) {
     user = await User.create({
       name: name || email.split('@')[0],
@@ -215,6 +245,7 @@ export const googleLogin = async ({ name, email }) => {
       isVerified: true,
     });
   } else {
+    // If the user previously deactivated their account, check the 15-day grace period and reactivate if eligible.
     reactivated = await handleDeactivatedUserOnLogin(user);
   }
 
@@ -227,8 +258,10 @@ export const googleLogin = async ({ name, email }) => {
   };
 };
 
+// Authenticates a user with email and password, checks bcrypt password match, handles reactivation, and returns a JWT token.
 export const login = async ({ email, password }) => {
   await purgeExpiredDeactivatedAccounts();
+  // Explicitly include the hashed password field so comparePassword can verify the login attempt.
   const user = await User.findOne({ email }).select('+password');
 
   if (!user) {
@@ -241,6 +274,7 @@ export const login = async ({ email, password }) => {
     throw createHttpError('Invalid credentials', 401);
   }
 
+  // Reactivate the account if it was deactivated within the last 15 days, then issue a JWT token.
   const reactivated = await handleDeactivatedUserOnLogin(user);
   const token = generateToken(user._id);
 
@@ -251,12 +285,14 @@ export const login = async ({ email, password }) => {
   };
 };
 
+// Updates a user's profile details, saved places, wishlist, and default travel preferences, then returns the updated user object.
 export const updateUserProfile = async (userId, payload = {}) => {
   const user = await User.findById(userId);
   if (!user) {
     throw createHttpError('User not found', 404);
   }
 
+  // Sanitize and apply basic profile fields such as name, phone, short bio, and profile picture URL.
   if (typeof payload.name === 'string' && payload.name.trim().length >= 3) {
     user.name = payload.name.trim();
   }
@@ -269,6 +305,7 @@ export const updateUserProfile = async (userId, payload = {}) => {
   if (typeof payload.profilePicture === 'string') {
     user.profilePicture = payload.profilePicture;
   }
+  // Merge and validate default travel preferences while preserving existing values for omitted fields.
   if (payload.travelPreferences && typeof payload.travelPreferences === 'object') {
     const prefs = payload.travelPreferences;
     user.travelPreferences = {
@@ -303,6 +340,7 @@ export const updateUserProfile = async (userId, payload = {}) => {
   return formatUserResponse(user);
 };
 
+// Verifies the user's current password and updates their account with a new password of at least 8 characters.
 export const changeUserPassword = async (userId, { currentPassword, newPassword } = {}) => {
   if (!currentPassword || !newPassword) {
     throw createHttpError('Current password and new password are required', 400);
@@ -316,6 +354,7 @@ export const changeUserPassword = async (userId, { currentPassword, newPassword 
     throw createHttpError('User not found', 404);
   }
 
+  // Confirm the current password matches before saving the new password.
   const isMatch = await user.comparePassword(currentPassword);
   if (!isMatch) {
     throw createHttpError('Current password is incorrect', 401);
@@ -326,12 +365,14 @@ export const changeUserPassword = async (userId, { currentPassword, newPassword 
   return { updated: true };
 };
 
+// Marks a user account as deactivated and schedules permanent deletion 15 days in the future unless they log back in.
 export const deactivateUserAccount = async (userId) => {
   const user = await User.findById(userId);
   if (!user) {
     throw createHttpError('User not found', 404);
   }
 
+  // Record the deactivation timestamp and set the 15-day deletion deadline.
   const now = new Date();
   const deletionDate = new Date(now.getTime() + FIFTEEN_DAYS_MS);
   user.accountStatus = 'deactivated';

@@ -1,3 +1,6 @@
+# Inter-city transportation routing and fare service for Smart Trip AI.
+# Looks up official Nepal DoTM highway bus fares via BeamSearch and Dijkstra, with Google Transit and highway-distance fallbacks.
+
 import heapq
 import math
 import statistics
@@ -15,17 +18,10 @@ from config import settings
 from integrations.maps.google_routes import GoogleRoutesClient
 
 
+# Service class that resolves bus and transit routes, multi-leg highway paths, and NPR fares across Nepal
 class TransportationService:
-    """
-    High-level transportation recommendation service.
 
-    Data source:
-        Official DoTM passenger fare dataset.
-
-    Search engine:
-        Beam Search over the validated DoTM route graph.
-    """
-
+    # Supported DoTM bus fare tiers in the processed transportation dataset
     VALID_FARE_TYPES = {
         "old",
         "normal",
@@ -33,6 +29,7 @@ class TransportationService:
         "super_deluxe",
     }
 
+    # Reference GPS coordinates for major Nepal transit hubs and cities
     NEPAL_HUB_COORDINATES = {
         "kathmandu": (27.7172, 85.3240),
         "ktm": (27.7172, 85.3240),
@@ -76,6 +73,7 @@ class TransportationService:
         "dhulikhel": (27.6222, 85.5428),
     }
 
+    # Towns inside or bordering the Kathmandu Valley used to distinguish short local transit from highway buses
     KATHMANDU_VALLEY_PLACES = {
         "kathmandu",
         "ktm",
@@ -92,7 +90,7 @@ class TransportationService:
         "dhulikhel",
     }
 
-    # Map district/tourist places to their official DoTM bus hub.
+    # Map nearby tourist towns and district names to their main DoTM highway bus terminal hub
     DOTM_HUB_ALIASES = {
         "ktm": "Kathmandu",
         "kaski": "Pokhara",
@@ -118,7 +116,7 @@ class TransportationService:
         "fikkal": "Ilam",
     }
 
-    # Mustang places are reached via Pokhara + Beni-Jomsom mountain highway.
+    # Road distances in km from Pokhara along the Beni-Jomsom mountain corridor into Mustang
     MUSTANG_HIGHWAY_FROM_POKHARA_KM = {
         "mustang": 155.0,
         "jomsom": 155.0,
@@ -128,7 +126,7 @@ class TransportationService:
         "lo manthang": 235.0,
     }
 
-    # Verified Nepal highway road distances (km) for key corridors absent as direct rows in transport.csv.
+    # Verified Nepal highway distances in km for common city pairs when direct DoTM rows are absent
     KNOWN_HIGHWAY_DISTANCES_KM = {
         ("kathmandu", "narayangadh"): 155.0,
         ("kathmandu", "chitwan"): 155.0,
@@ -149,6 +147,7 @@ class TransportationService:
         ("lalitpur", "bhaktapur"): 13.0,
     }
 
+    # Map a town or valley suburb to its nearest official DoTM bus hub for long-distance lookups
     def _resolve_dotm_hub(self, place: str, other_place: str) -> str:
         key = self._normalize_location(place)
         other_key = self._normalize_location(other_place)
@@ -158,6 +157,7 @@ class TransportationService:
             return "Kathmandu"
         return place.strip()
 
+    # Compute the median, 25th-percentile, and 75th-percentile NPR-per-km bus fare from the DoTM dataset
     def _dotm_rate_stats(self) -> tuple[float, float, float]:
         fare_column = self.searcher.VALID_FARE_TYPES[self.fare_type]
         data = self.searcher.route_matrix.data
@@ -176,6 +176,7 @@ class TransportationService:
             sorted_rates[int((len(sorted_rates) - 1) * 0.75)],
         )
 
+    # Build a two-part route for Mustang trips combining official DoTM bus fare to Pokhara with a mountain jeep leg
     def _mustang_multi_leg_route(self, origin: str, destination: str) -> Optional[dict]:
         orig_key = self._normalize_location(origin)
         dest_key = self._normalize_location(destination)
@@ -190,7 +191,6 @@ class TransportationService:
         other_hub = self._resolve_dotm_hub(other_place, "Pokhara")
 
         median_rate, _, _ = self._dotm_rate_stats()
-        # Mountain off-road/hill highway (Beni-Jomsom) costs roughly 2.1x standard highway per-km rate.
         mountain_km = self.MUSTANG_HIGHWAY_FROM_POKHARA_KM[mustang_key]
         mountain_fare = round(mountain_km * median_rate * 2.1, 2)
 
@@ -252,6 +252,7 @@ class TransportationService:
             "message": "Combines official DoTM highway bus fare to Pokhara with Beni-Jomsom mountain road estimate.",
         }
 
+    # Initialize BeamSearch with fare tier weights and configure the optional Google Routes fallback client
     def __init__(
         self,
         beam_width: int = 5,
@@ -279,23 +280,16 @@ class TransportationService:
         self.fare_type = fare_type
         self.routes_client = routes_client or GoogleRoutesClient(api_key=settings.google_routes_api_key)
 
-    # ------------------------------------------------------------------
-    # Main recommendation
-    # ------------------------------------------------------------------
 
+    # Search up to top_k ranked DoTM bus paths between origin and destination using BeamSearch
     def recommend(
         self,
         origin: str,
         destination: str,
         top_k: int = 3,
     ) -> list[dict]:
-        """
-        Return the best transportation recommendations.
 
-        Only routes contained in the official DoTM dataset
-        can appear in the result.
-        """
-
+        # Validate origin, destination, and top_k count before searching
         if not origin or not origin.strip():
             raise ValueError(
                 "Origin cannot be empty."
@@ -324,10 +318,8 @@ class TransportationService:
             )
         ]
 
-    # ------------------------------------------------------------------
-    # Best recommendation
-    # ------------------------------------------------------------------
 
+    # Resolve the single best route using a layered fallback chain (direct DoTM -> hub alias -> Mustang -> BeamSearch -> Dijkstra -> Google Transit -> dataset estimate)
     def best(
         self,
         origin: str,
@@ -337,17 +329,8 @@ class TransportationService:
         destination_latitude: Optional[float] = None,
         destination_longitude: Optional[float] = None,
     ) -> Optional[dict]:
-        """
-        Return the best transportation option.
 
-        Priority:
-            1. Direct official DoTM route
-            2. Beam Search multi-leg route
-            3. Full dataset path search
-            4. Live Google Transit route
-            5. Trained dataset distance × DoTM median rate estimate
-        """
-
+        # Step 1: Check for an exact direct DoTM bus route first
         direct_route = self.direct(
             origin=origin,
             destination=destination,
@@ -356,6 +339,7 @@ class TransportationService:
         if direct_route is not None:
             return direct_route
 
+        # Step 2: Map nearby tourist towns (such as Kanyam -> Ilam or Chitwan -> Narayangadh) to their DoTM hub
         hub_origin = self._resolve_dotm_hub(origin, destination)
         hub_destination = self._resolve_dotm_hub(destination, origin)
         if (
@@ -376,16 +360,19 @@ class TransportationService:
                 hub_direct["hub_destination"] = hub_destination
                 return hub_direct
 
+        # Step 3: Use the dedicated Pokhara + mountain jeep route when traveling to or from Mustang
         mustang_route = self._mustang_multi_leg_route(origin, destination)
         if mustang_route is not None:
             return mustang_route
 
+        # Step 4: Try multi-leg BeamSearch across the DoTM route matrix
         recommendations = self.recommend(
             origin=origin,
             destination=destination,
             top_k=1,
         )
 
+        # Step 5: Fall back to shortest-fare Dijkstra search, live Google Transit API, or per-km dataset estimation
         if not recommendations:
             dataset_path = self._find_dataset_path(origin, destination)
             if dataset_path is not None:
@@ -412,6 +399,7 @@ class TransportationService:
                 return dataset_estimate
             if live_route is not None:
                 return live_route
+            # Final safe fallback when neither dataset routes, coordinates, nor live API fares exist
             return {
                 "rank": 1,
                 "transport_type": "public transit",
@@ -432,6 +420,7 @@ class TransportationService:
 
         return recommendations[0]
 
+    # Query the live Google Routes Transit API when configured and convert units/nanos fare into NPR
     def _google_transit_route(self, origin, destination, origin_latitude, origin_longitude,
                               destination_latitude, destination_longitude):
         if not getattr(self.routes_client, "configured", False):
@@ -485,6 +474,7 @@ class TransportationService:
         }
         return result_value
 
+    # Normalize a city or terminal name by lowercasing, collapsing spaces, and stripping ", nepal"
     @staticmethod
     def _normalize_location(value: str) -> str:
         normalized = " ".join(str(value or "").strip().lower().split())
@@ -493,8 +483,8 @@ class TransportationService:
                 normalized = normalized[:-len(suffix)].strip()
         return normalized
 
+    # Run Dijkstra's shortest-fare search across fuzzy-matched DoTM route nodes when BeamSearch misses
     def _find_dataset_path(self, origin: str, destination: str) -> Optional[dict]:
-        """Find a fare-minimizing path over all official data rows, without beam/leg limits."""
         matrix = self.searcher.route_matrix
         data = matrix.data
         start_key = self._normalize_location(origin)
@@ -512,6 +502,7 @@ class TransportationService:
                 names[next_key] = target_name
                 adjacency.setdefault(source_key, []).append(row)
 
+        # Match a query string to the closest terminal key in the DoTM route table
         def resolve_node(query_key: str) -> Optional[str]:
             if query_key in names:
                 return query_key
@@ -573,6 +564,7 @@ class TransportationService:
                 heapq.heappush(queue, (next_fare, distance_so_far + distance, next_key, legs_next))
         return None
 
+    # Estimate road distance and bus fare using known Nepal highway distances or Haversine coordinates times median DoTM rate
     def _estimate_from_dataset(
         self,
         origin: str,
@@ -661,9 +653,9 @@ class TransportationService:
             }],
         }
 
+    # Resolve GPS coordinates for a Nepal city from hub constants, districts.csv, destinations.csv, or gazetteer
     @staticmethod
     def _dataset_coordinates(place: str) -> Optional[tuple[float, float]]:
-        """Resolve coordinates from the local trained destination/district tables."""
         data_dir = Path(__file__).resolve().parents[1] / "data" / "processed"
         destinations_path = data_dir / "destinations.csv"
         districts_path = data_dir / "districts.csv"
@@ -673,6 +665,7 @@ class TransportationService:
         if query in TransportationService.NEPAL_HUB_COORDINATES:
             return TransportationService.NEPAL_HUB_COORDINATES[query]
 
+        # Extract finite (latitude, longitude) tuple from a CSV DataFrame row
         def coordinates(row):
             try:
                 latitude = float(row.get("latitude"))
@@ -715,18 +708,13 @@ class TransportationService:
             pass
         return None
 
-    # ------------------------------------------------------------------
-    # Direct route
-    # ------------------------------------------------------------------
 
+    # Look up a single-leg direct DoTM bus route between origin and destination
     def direct(
         self,
         origin: str,
         destination: str,
     ) -> Optional[dict]:
-        """
-        Return the direct official DoTM route if one exists.
-        """
 
         path = self.searcher.direct_route(
             origin=origin,
@@ -741,10 +729,8 @@ class TransportationService:
             rank=1,
         )
 
-    # ------------------------------------------------------------------
-    # Path conversion
-    # ------------------------------------------------------------------
 
+    # Convert a BeamSearch TransportPath dataclass into a JSON-ready route dictionary
     def _path_to_dict(
         self,
         path: TransportPath,
@@ -779,10 +765,8 @@ class TransportationService:
             ],
         }
 
-    # ------------------------------------------------------------------
-    # Leg conversion
-    # ------------------------------------------------------------------
 
+    # Convert a single TransportLeg object into a plain dictionary with rounded km and NPR values
     @staticmethod
     def _leg_to_dict(leg) -> dict:
 

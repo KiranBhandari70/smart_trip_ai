@@ -1,3 +1,7 @@
+// This service orchestrates the end-to-end trip generation pipeline in Smart Trip AI.
+// It validates user trip inputs and budget/day limits, resolves GPS coordinates, calls the Python AI
+// recommendation engine, plans daily schedules, enriches real dataset pricing, and saves the Trip in MongoDB.
+
 import Trip from "../models/tripModel.js";
 import { getCoordinates } from "./APIServices/geocodingService.js";
 import { requestItinerary } from "./pythonAiClient.js";
@@ -11,6 +15,7 @@ import {
   tripTooLongError,
 } from "../utils/tripLimits.js";
 
+// Supported Nepal bus/highway fare classes recognized by the Department of Transport Management (DoTM) dataset.
 const ALLOWED_FARE_TYPES = new Set([
   "old",
   "normal",
@@ -18,12 +23,14 @@ const ALLOWED_FARE_TYPES = new Set([
   "super_deluxe",
 ]);
 
+// Throws an Error carrying an HTTP statusCode so Express controllers can return a clean error response.
 const fail = (message, statusCode = 400) => {
   const error = new Error(message);
   error.statusCode = statusCode;
   throw error;
 };
 
+// Parses a number or comma-formatted string as a rounded integer within [minimum, maximum], or returns null.
 const asPositiveInt = (value, minimum, maximum) => {
   const parsed = typeof value === "number" ? value : Number(String(value ?? "").replaceAll(",", ""));
   if (!Number.isFinite(parsed)) return null;
@@ -31,13 +38,16 @@ const asPositiveInt = (value, minimum, maximum) => {
   return rounded >= minimum && rounded <= maximum ? rounded : null;
 };
 
+// Parses a positive NPR amount, supporting comma separators and "k" shorthand (e.g., "30k" -> 30000).
 const asPositiveNumber = (value) => {
   const parsed = typeof value === "number" ? value : Number(String(value ?? "").replaceAll(",", "").replace(/k$/i, ""));
   if (!Number.isFinite(parsed) || parsed <= 0) return null;
   return /k$/i.test(String(value).trim()) ? parsed * 1000 : parsed;
 };
 
+// Validates and normalizes an incoming trip generation request body, enforcing day caps, traveler bounds, and minimum NPR budget.
 export const validateTripRequest = (body = {}) => {
+  // Verify required string fields for origin, destination (defaulting blank destination to "suggest"), and season.
   if (typeof body.origin !== "string" || !body.origin.trim()) {
     fail("origin is required.");
   }
@@ -49,6 +59,7 @@ export const validateTripRequest = (body = {}) => {
   if (typeof body.season !== "string" || !body.season.trim()) {
     fail("season is required.");
   }
+  // Check trip length limits, group size (1-20 travelers), and realistic minimum NPR budget.
   const requestedDays = Number(String(body.number_of_days ?? "").replaceAll(",", ""));
   if (isTripTooLong(requestedDays)) {
     throw tripTooLongError(requestedDays);
@@ -71,6 +82,7 @@ export const validateTripRequest = (body = {}) => {
   body.number_of_days = numberOfDays;
   body.travelers = travelers;
   body.budget = budget;
+  // Validate interests array, optional transport fare class, travel type alias, and paired GPS coordinate fields.
   if (!Array.isArray(body.interests) || body.interests.length === 0 ||
       body.interests.some((interest) => typeof interest !== "string" || !interest.trim())) {
     fail("interests must be a non-empty array of strings.");
@@ -103,18 +115,21 @@ export const validateTripRequest = (body = {}) => {
   return body;
 };
 
+// Copies optional configuration fields from source onto target only when they are defined.
 const pickOptional = (source, target, fields) => {
   for (const field of fields) {
     if (source[field] !== undefined) target[field] = source[field];
   }
 };
 
+// Validates the request, geocodes the destination if coordinates were not supplied, and builds the clean Python AI payload.
 export const buildAiRequest = async (body, coordinateResolver = getCoordinates) => {
   validateTripRequest(body);
   let latitude = body.user_latitude;
   let longitude = body.user_longitude;
   const resolvedDestination = body.destination.trim();
   const isAutoDestination = ["suggest", "auto", "any", "recommended"].includes(resolvedDestination.toLowerCase());
+  // Geocode named destinations automatically so the Python engine has accurate latitude and longitude.
   if (latitude === undefined && !isAutoDestination) {
     const coordinates = await coordinateResolver(body.destination);
     if (coordinates && Number.isFinite(coordinates.latitude) && Number.isFinite(coordinates.longitude)) {
@@ -150,6 +165,7 @@ export const buildAiRequest = async (body, coordinateResolver = getCoordinates) 
   return payload;
 };
 
+// Ensures a section of the Python AI response is a non-null plain object, throwing HTTP 502 if malformed.
 const requireObject = (value, label) => {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     fail(`AI service returned an invalid ${label}.`, 502);
@@ -157,7 +173,9 @@ const requireObject = (value, label) => {
   return value;
 };
 
+// Transforms the raw Python AI itinerary and budget response into a validated Trip document ready for MongoDB storage.
 export const mapAiResultToTrip = (aiResult, payload, userId) => {
+  // Verify top-level itinerary and budget sections exist and have valid totals and day counts.
   requireObject(aiResult, "response");
   const itinerary = requireObject(aiResult.final_itinerary, "itinerary");
   const budget = requireObject(aiResult.budget_optimization, "budget result");
@@ -178,6 +196,7 @@ export const mapAiResultToTrip = (aiResult, payload, userId) => {
     fail("AI service returned an invalid number of itinerary days.", 502);
   }
 
+  // Map each day's scheduled items and merge any LLM-planned daily schedule events with attraction metadata and fees.
   const requestedInterests = (payload.interests || []).map((value) => String(value).trim().toLowerCase());
   const days = itinerary.days.map((day, dayIndex) => {
     if (!Array.isArray(day.items)) fail("AI service returned malformed itinerary activities.", 502);
@@ -284,9 +303,11 @@ export const mapAiResultToTrip = (aiResult, payload, userId) => {
     };
   });
 
+  // Guard against duplicate attraction IDs appearing across multiple days.
   const ids = days.flatMap((day) => day.activities.map((activity) => String(activity.attractionId)));
   if (new Set(ids).size !== ids.length) fail("AI service returned duplicate attractions.", 502);
 
+  // Build summary notes explaining budget differences, fallback schedules, or approximate transport fares.
   const destination = itinerary.destination || payload.destination;
   const attractionCount = days.reduce((sum, day) => sum + day.activities.length, 0);
   const fallbackUsed = aiResult.activities?.activity_fallback?.used === true;
@@ -318,6 +339,7 @@ export const mapAiResultToTrip = (aiResult, payload, userId) => {
     null;
   const travelType = payload.travel_type || itinerary.travel_type;
 
+  // Assemble the complete Trip document including days, budget breakdown, local foods, hotel, and transportation.
   const tripDoc = {
     userId,
     title: `Trip to ${destination}`,
@@ -343,6 +365,7 @@ export const mapAiResultToTrip = (aiResult, payload, userId) => {
   return tripDoc;
 };
 
+// Converts a 12-hour clock string (e.g., "9:30 AM") into minutes after midnight for chronological sorting.
 const timeToMinutes = (value) => {
   const match = String(value || "").match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
   if (!match) return null;
@@ -351,6 +374,7 @@ const timeToMinutes = (value) => {
   return hour * 60 + Number(match[2]);
 };
 
+// Builds a default daily timeline wrapping raw Python itinerary items between 7:30 AM breakfast and 7:00 PM dinner.
 const buildDaySchedule = (items, requestedInterests) => {
   const schedule = [{ startTime: "7:30 AM", endTime: "8:15 AM", title: "Breakfast", description: "Have breakfast at your hotel or nearby before heading out.", kind: "meal" }];
   for (const item of items) {
@@ -363,6 +387,7 @@ const buildDaySchedule = (items, requestedInterests) => {
   return schedule.sort((a, b) => (timeToMinutes(a.startTime) ?? 0) - (timeToMinutes(b.startTime) ?? 0));
 };
 
+// Factory that wires together request building, Python AI generation, daily scheduling, pricing enrichment, and MongoDB saving.
 export const createTripGenerationService = ({
   tripModel = Trip,
   aiRequest = requestItinerary,
@@ -370,6 +395,7 @@ export const createTripGenerationService = ({
   schedulePlanner = buildDailyActivityPlan,
   enrichmentService = enrichTripWithAiModels,
 } = {}) => ({
+  // Runs the full generation pipeline for a user and persists the resulting Trip document in MongoDB.
   async generateAndSave(userId, body) {
     const payload = await buildAiRequest(body, coordinateResolver);
     const aiResult = await aiRequest(payload);
@@ -383,7 +409,9 @@ export const createTripGenerationService = ({
   },
 });
 
+// Default singleton service instance used by Express route controllers.
 const defaultService = createTripGenerationService();
 
+// Public helper that generates, enriches, and saves a complete trip itinerary for the given user.
 export const generateAndSaveTrip = (userId, body) =>
   defaultService.generateAndSave(userId, body);

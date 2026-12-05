@@ -1,7 +1,11 @@
+# Cleaning and validation script for Smart Trip AI's official DoTM public bus fare dataset.
+# It filters out invalid routes or distances, computes minimum fares, and writes the final transport.csv file.
+
 import pandas as pd
 from pathlib import Path
 
 
+# Define input and output paths for raw DoTM fares and the cleaned transport dataset.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 RAW_FILE = (
@@ -21,6 +25,7 @@ OUTPUT_DIR = (
 OUTPUT_FILE = OUTPUT_DIR / "transport.csv"
 
 
+# List of columns expected in the raw DoTM CSV before cleaning can proceed.
 REQUIRED_COLUMNS = [
     "dotm_route_id",
     "origin",
@@ -36,12 +41,14 @@ REQUIRED_COLUMNS = [
 ]
 
 
+# Loads raw DoTM bus fare records, cleans and validates routes and fares, saves transport.csv, and returns the DataFrame.
 def clean_transport_data():
 
     print("=" * 80)
     print("SMARTTRIP AI - TRANSPORT DATA CLEANING")
     print("=" * 80)
 
+    # Ensure the scraped raw DoTM CSV file exists before attempting to load it.
     if not RAW_FILE.exists():
         raise FileNotFoundError(
             f"Raw DoTM dataset not found:\n{RAW_FILE}"
@@ -54,10 +61,8 @@ def clean_transport_data():
 
     print(f"Raw records: {len(df)}")
 
-    # ---------------------------------------------------------
-    # 1. Validate required columns
-    # ---------------------------------------------------------
 
+    # Verify that all mandatory columns are present in the raw transport table.
     missing_columns = [
         column
         for column in REQUIRED_COLUMNS
@@ -70,13 +75,10 @@ def clean_transport_data():
             + "\n".join(missing_columns)
         )
 
-    # Keep only the expected columns
     df = df[REQUIRED_COLUMNS].copy()
 
-    # ---------------------------------------------------------
-    # 2. Clean text fields
-    # ---------------------------------------------------------
 
+    # Trim leading/trailing spaces and collapse repeated spaces in all text columns.
     text_columns = [
         "origin",
         "destination",
@@ -93,10 +95,8 @@ def clean_transport_data():
             .str.replace(r"\s+", " ", regex=True)
         )
 
-    # ---------------------------------------------------------
-    # 3. Convert numeric fields
-    # ---------------------------------------------------------
 
+    # Convert route IDs, distances, and all four fare columns into proper numeric types.
     numeric_columns = [
         "dotm_route_id",
         "distance_km",
@@ -112,10 +112,8 @@ def clean_transport_data():
             errors="coerce"
         )
 
-    # ---------------------------------------------------------
-    # 4. Remove invalid route IDs
-    # ---------------------------------------------------------
 
+    # Drop rows with missing route IDs and cast valid route IDs to integers.
     before = len(df)
 
     df = df.dropna(
@@ -132,10 +130,8 @@ def clean_transport_data():
         .astype(int)
     )
 
-    # ---------------------------------------------------------
-    # 5. Remove records without route information
-    # ---------------------------------------------------------
 
+    # Remove incomplete route rows that are missing origin, destination, or route distance.
     before = len(df)
 
     df = df.dropna(
@@ -156,10 +152,8 @@ def clean_transport_data():
         f"{before - len(df)}"
     )
 
-    # ---------------------------------------------------------
-    # 6. Validate distance
-    # ---------------------------------------------------------
 
+    # Keep only routes with a strictly positive travel distance in kilometers.
     before = len(df)
 
     df = df[
@@ -171,10 +165,8 @@ def clean_transport_data():
         f"{before - len(df)}"
     )
 
-    # ---------------------------------------------------------
-    # 7. Validate fares
-    # ---------------------------------------------------------
 
+    # Replace any negative fare values with missing NA markers so they do not skew fare estimates.
     fare_columns = [
         "old_fare_npr",
         "normal_fare_npr",
@@ -201,10 +193,8 @@ def clean_transport_data():
                 column
             ] = pd.NA
 
-    # ---------------------------------------------------------
-    # 8. Remove duplicate route IDs
-    # ---------------------------------------------------------
 
+    # Remove duplicate route IDs, keeping only the first occurrence of each official DoTM route.
     before = len(df)
 
     df = df.drop_duplicates(
@@ -217,29 +207,22 @@ def clean_transport_data():
         f"{before - len(df)}"
     )
 
-    # ---------------------------------------------------------
-    # 9. Add transport metadata
-    # ---------------------------------------------------------
 
+    # Tag all records as official DoTM bus fares and calculate the lowest available fare per route.
     df["transport_type"] = "bus"
 
     df["source_type"] = (
         "dotm_official_fare"
     )
 
-    # ---------------------------------------------------------
-    # 10. Calculate minimum available fare
-    # ---------------------------------------------------------
 
     df["minimum_fare_npr"] = (
         df[fare_columns]
         .min(axis=1)
     )
 
-    # ---------------------------------------------------------
-    # 11. Sort routes
-    # ---------------------------------------------------------
 
+    # Sort routes alphabetically by origin and destination, then by shortest distance first.
     df = df.sort_values(
         by=[
             "origin",
@@ -248,10 +231,8 @@ def clean_transport_data():
         ]
     )
 
-    # ---------------------------------------------------------
-    # 12. Final column order
-    # ---------------------------------------------------------
 
+    # Reorder columns cleanly and save the validated transport dataset to transport.csv.
     final_columns = [
         "dotm_route_id",
         "transport_type",
@@ -271,9 +252,6 @@ def clean_transport_data():
 
     df = df[final_columns]
 
-    # ---------------------------------------------------------
-    # 13. Save
-    # ---------------------------------------------------------
 
     OUTPUT_DIR.mkdir(
         parents=True,
@@ -286,10 +264,8 @@ def clean_transport_data():
         encoding="utf-8"
     )
 
-    # ---------------------------------------------------------
-    # 14. Validation report
-    # ---------------------------------------------------------
 
+    # Print validation statistics, missing value counts, and sample bus routes to the console.
     print("\n" + "=" * 80)
     print("TRANSPORT DATA VALIDATION")
     print("=" * 80)
@@ -344,5 +320,6 @@ def clean_transport_data():
     return df
 
 
+# Run the transport data cleaning pipeline when executed directly from the command line.
 if __name__ == "__main__":
     clean_transport_data()

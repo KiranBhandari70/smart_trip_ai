@@ -1,3 +1,6 @@
+// PDF layout builder for the local food and dining recommendations page in Smart Trip AI.
+// Renders up to four recommended restaurants or local dishes with cuisine, cost, and location.
+
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
@@ -5,7 +8,9 @@ import '../../../core/constants/pdf_assets.dart';
 import '../../../core/constants/pdf_theme.dart';
 import 'footer.dart';
 
+// Builds the A4 PDF page listing recommended restaurants and local food specialties.
 pw.Page buildRestaurantPage(Map<String, dynamic> itinerary) {
+  // Read restaurant entries from saved trip fields or fall back to AI local food suggestions.
   final rawRestaurants = itinerary["restaurants"] is List &&
           (itinerary["restaurants"] as List).isNotEmpty
       ? itinerary["restaurants"] as List
@@ -32,6 +37,7 @@ pw.Page buildRestaurantPage(Map<String, dynamic> itinerary) {
             style: PdfTheme.title(),
           ),
           pw.SizedBox(height: 20),
+          // Show a fallback message if empty, otherwise render up to four dining cards.
           if (restaurants.isEmpty)
             pw.Text(
               "No local food recommendations available.",
@@ -48,7 +54,9 @@ pw.Page buildRestaurantPage(Map<String, dynamic> itinerary) {
   );
 }
 
+// Helper widget that builds a single card for a recommended restaurant or local dish.
 pw.Widget _restaurantCard(Map<String, dynamic> restaurant) {
+  // Normalize name, cuisine category, estimated NPR price, and location strings.
   final name = (restaurant["name"] ??
           restaurant["food_name"] ??
           restaurant["restaurantName"] ??
@@ -74,6 +82,7 @@ pw.Widget _restaurantCard(Map<String, dynamic> restaurant) {
       .toString();
   final description = restaurant["description"]?.toString();
 
+  // Render the bordered dining recommendation card.
   return pw.Container(
     margin: const pw.EdgeInsets.only(bottom: 12),
     padding: const pw.EdgeInsets.all(14),
@@ -99,6 +108,7 @@ pw.Widget _restaurantCard(Map<String, dynamic> restaurant) {
   );
 }
 
+// Helper widget that renders a single aligned label-and-value row inside a restaurant card.
 pw.Widget _row(String title, String value) {
   return pw.Padding(
     padding: const pw.EdgeInsets.only(bottom: 5),

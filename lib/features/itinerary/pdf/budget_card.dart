@@ -1,3 +1,6 @@
+// PDF layout builder for the trip budget breakdown page in Smart Trip AI.
+// Renders category costs, total NPR estimate, and AI budget recommendations on an A4 page.
+
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
@@ -5,7 +8,9 @@ import '../../../core/constants/pdf_assets.dart';
 import '../../../core/constants/pdf_theme.dart';
 import 'footer.dart';
 
+// Builds the full A4 PDF page showing the category-wise budget breakdown and tips.
 pw.Page buildBudgetPage(Map<String, dynamic> itinerary) {
+  // Extract cost breakdown, GA allocation, and unpriced attraction metadata.
   final budget = itinerary["budgetBreakdown"] ?? {};
   final allocation = itinerary["budgetAllocation"] ?? {};
   final aiResult = itinerary["aiResult"];
@@ -16,6 +21,7 @@ pw.Page buildBudgetPage(Map<String, dynamic> itinerary) {
   final unpricedIds = priceSources is Map
       ? priceSources["unpriced_attraction_ids"]
       : null;
+  // Extract upgrade ideas and money-saving alternatives from budget recommendations.
   final rawRecs =
       itinerary["budgetRecommendations"] ??
       (aiResult is Map ? aiResult["budget_recommendations"] : null);
@@ -35,6 +41,7 @@ pw.Page buildBudgetPage(Map<String, dynamic> itinerary) {
       return pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.start,
         children: [
+          // Page heading and category cost cards.
           pw.Text("Budget Breakdown", style: PdfTheme.title()),
           pw.SizedBox(height: 18),
           _budgetCard(
@@ -59,6 +66,7 @@ pw.Page buildBudgetPage(Map<String, dynamic> itinerary) {
             "Miscellaneous",
             budget["miscellaneous"]?.toString() ?? "-",
           ),
+          // Note any attractions whose entry fees were unknown in the dataset.
           if (unpricedIds is List && unpricedIds.isNotEmpty) ...[
             pw.SizedBox(height: 8),
             pw.Text(
@@ -67,6 +75,7 @@ pw.Page buildBudgetPage(Map<String, dynamic> itinerary) {
             ),
           ],
           pw.SizedBox(height: 16),
+          // Display the overall estimated trip budget in NPR.
           pw.Row(
             mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
             children: [
@@ -84,6 +93,7 @@ pw.Page buildBudgetPage(Map<String, dynamic> itinerary) {
               ),
             ],
           ),
+          // Show the genetic algorithm target budget allocation if available.
           if (allocation is Map && allocation["total"] != null) ...[
             pw.SizedBox(height: 6),
             pw.Text(
@@ -91,6 +101,7 @@ pw.Page buildBudgetPage(Map<String, dynamic> itinerary) {
               style: PdfTheme.caption(),
             ),
           ],
+          // Render optional AI budget upgrades and cheaper alternatives.
           if (upgrades.isNotEmpty || savers.isNotEmpty) ...[
             pw.SizedBox(height: 18),
             pw.Text(
@@ -129,6 +140,7 @@ pw.Page buildBudgetPage(Map<String, dynamic> itinerary) {
               ),
             ],
           ],
+          // Push the divider and page footer to the bottom of the page.
           pw.Spacer(),
           pw.Divider(),
           buildFooter(context),
@@ -138,6 +150,7 @@ pw.Page buildBudgetPage(Map<String, dynamic> itinerary) {
   );
 }
 
+// Helper widget that renders a single bordered row card for one budget category.
 pw.Widget _budgetCard(String title, String value) {
   return pw.Container(
     width: double.infinity,

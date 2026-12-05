@@ -1,3 +1,6 @@
+// This widget builds the slide-out side navigation drawer accessible from the Home Dashboard.
+// It lets users start a new chat, view chat history, open saved trips, visit profile settings, or log out.
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:smart_trip_ai/shared/widgets/app_logo.dart';
@@ -8,11 +11,14 @@ import 'package:smart_trip_ai/features/authentication/presentation/login_screen.
 import '../../features/authentication/providers/auth_provider.dart';
 import '../../features/chat/providers/chat_provider.dart';
 
+// Stateless side drawer widget displaying user greeting and main app navigation items.
 class AppDrawer extends StatelessWidget {
   const AppDrawer({super.key});
 
+  // Builds the drawer header, navigation list tiles, and bottom logout option.
   @override
   Widget build(BuildContext context) {
+    // Read the logged-in user's name from AuthProvider, defaulting to Traveler if blank.
     final auth = Provider.of<AuthProvider>(context);
     final userName = auth.user?['name']?.toString().trim();
     final welcomeName = (userName != null && userName.isNotEmpty)
@@ -23,6 +29,7 @@ class AppDrawer extends StatelessWidget {
       child: SafeArea(
         child: Column(
           children: [
+            // Top drawer header with the Smart Trip AI logo, app title, and personalized greeting.
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               child: Row(
@@ -55,6 +62,7 @@ class AppDrawer extends StatelessWidget {
               ),
             ),
             const Divider(),
+            // Resets the active AI chat conversation and closes the drawer.
             ListTile(
               leading: const Icon(
                 Icons.chat_bubble_outline,
@@ -69,6 +77,7 @@ class AppDrawer extends StatelessWidget {
                 Navigator.pop(context);
               },
             ),
+            // Opens HistoryScreen so the user can browse and resume past AI chat sessions.
             ListTile(
               leading: const Icon(Icons.history, color: Colors.indigo),
               title: const Text("Chat History"),
@@ -82,6 +91,7 @@ class AppDrawer extends StatelessWidget {
                 );
               },
             ),
+            // Opens SavedTripsScreen to view, edit, export, or delete saved trip itineraries.
             ListTile(
               leading: const Icon(Icons.bookmark_border, color: Colors.indigo),
               title: const Text("Saved Trips"),
@@ -95,6 +105,7 @@ class AppDrawer extends StatelessWidget {
                 );
               },
             ),
+            // Opens ProfileScreen for account settings, password updates, and biometric toggle.
             ListTile(
               leading: const Icon(Icons.person_outline, color: Colors.indigo),
               title: const Text("Profile"),
@@ -110,6 +121,7 @@ class AppDrawer extends StatelessWidget {
             ),
             const Spacer(),
             const Divider(),
+            // Clears the user's login session and resets navigation back to LoginScreen.
             ListTile(
               leading: const Icon(Icons.logout, color: Colors.redAccent),
               title: const Text(

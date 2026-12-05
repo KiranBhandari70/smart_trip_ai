@@ -1,3 +1,8 @@
+# Tourist attraction recommender using K-Nearest Neighbors (KNN) for Smart Trip AI.
+# Converts each attraction's category, name, and description into a 10-topic binary interest vector
+# (such as nature, heritage, adventure, food, and hiking), then uses cosine similarity
+# to retrieve the attractions that best match the traveler's chosen interests.
+
 import os
 import sys
 import numpy as np
@@ -6,10 +11,7 @@ import pandas as pd
 from sklearn.neighbors import NearestNeighbors
 
 
-# ----------------------------------------------------------------------
-# PATHS
-# ----------------------------------------------------------------------
-
+# Resolve the ai_agent project root and path to the processed attractions dataset.
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.abspath(
     os.path.join(CURRENT_DIR, "..", "..")
@@ -27,16 +29,12 @@ ATTRACTIONS_FILE = os.path.join(
 )
 
 
-# ----------------------------------------------------------------------
-# ATTRACTION KNN
-# ----------------------------------------------------------------------
-
+# Multi-interest K-Nearest Neighbors recommender for tourist attractions across Nepal.
+# Builds 10 binary interest columns and matches them against a traveler's preference vector.
 class AttractionKNN:
 
-    # ------------------------------------------------------------------
-    # Interest keyword mapping
-    # ------------------------------------------------------------------
 
+    # Keyword dictionary mapping each of the 10 travel interest themes to related terms.
     INTEREST_MAPPING = {
 
         "nature": [
@@ -182,10 +180,7 @@ class AttractionKNN:
     }
 
 
-    # ------------------------------------------------------------------
-    # Initialization
-    # ------------------------------------------------------------------
-
+    # Loads the attractions CSV, builds binary interest features, and trains full and core KNN indexes.
     def __init__(self):
 
         if not os.path.exists(ATTRACTIONS_FILE):
@@ -198,6 +193,7 @@ class AttractionKNN:
             ATTRACTIONS_FILE
         )
 
+        # Populate binary 0/1 interest_* columns from attraction category, name, and description.
         self._create_interest_features()
 
         self.interest_columns = [
@@ -211,6 +207,7 @@ class AttractionKNN:
                 "No interest feature columns were created."
             )
 
+        # Build the numeric feature matrix X where each row is an attraction's 10-topic interest vector.
         self.X = (
             self.attractions[
                 self.interest_columns
@@ -220,6 +217,7 @@ class AttractionKNN:
             .values
         )
 
+        # Fit cosine NearestNeighbors over the full attraction catalog and over the curated core subset.
         self.knn = NearestNeighbors(
             metric="cosine",
             algorithm="brute"
@@ -235,39 +233,12 @@ class AttractionKNN:
         self.core_knn.fit(self.X[:self._core_count])
 
 
-    # ------------------------------------------------------------------
-    # CREATE INTEREST FEATURES
-    # ------------------------------------------------------------------
-
-        # ------------------------------------------------------------------
-    # CREATE INTEREST FEATURES
-    # ------------------------------------------------------------------
-
+    # Assigns clean 0/1 flags for every interest_* column using category rules, name keywords,
+    # exclusion lists (to prevent false positives like temples matching hiking), and description phrases.
     def _create_interest_features(self):
-        """
-        Create strict multi-label interest features.
 
-        Classification priority:
 
-            1. Attraction category
-            2. Attraction name
-            3. Description only as controlled supporting evidence
-
-        The goal is to avoid semantic false positives such as:
-
-            Temple + "hiking nearby"       -> NOT hiking
-            Homestay + "wildlife nearby"   -> NOT wildlife
-            Airport + "scenic views"       -> NOT scenic
-            Lake + "adventure destination" -> NOT automatically adventure
-
-        Multiple interests are still allowed when the attraction itself
-        clearly supports multiple experiences.
-        """
-
-        # --------------------------------------------------------------
-        # CATEGORY SIGNALS
-        # --------------------------------------------------------------
-
+        # Category keywords that directly indicate an attraction belongs to each interest theme.
         category_mapping = {
 
             "nature": [
@@ -422,14 +393,6 @@ class AttractionKNN:
         }
 
 
-        # --------------------------------------------------------------
-        # CATEGORY EXCLUSIONS
-        #
-        # These prevent description/name keywords from incorrectly
-        # assigning an interest to an attraction whose main category
-        # clearly represents something else.
-        # --------------------------------------------------------------
-
         exclusions = {
 
             "adventure": [
@@ -528,10 +491,6 @@ class AttractionKNN:
         }
 
 
-        # --------------------------------------------------------------
-        # FOOD CATEGORY RULES
-        # --------------------------------------------------------------
-
         food_categories = [
             "cafe",
             "restaurant",
@@ -579,10 +538,6 @@ class AttractionKNN:
             "transport",
         ]
 
-
-        # --------------------------------------------------------------
-        # EXPLICIT NAME-BASED SIGNALS
-        # --------------------------------------------------------------
 
         explicit_interest_names = {
 
@@ -640,10 +595,7 @@ class AttractionKNN:
         }
 
 
-        # --------------------------------------------------------------
-        # CREATE MISSING FEATURE COLUMNS
-        # --------------------------------------------------------------
-
+        # Ensure all 10 interest_* columns exist on the DataFrame before computing flags.
         interest_columns = [
             f"interest_{interest}"
             for interest in self.INTEREST_MAPPING.keys()
@@ -672,16 +624,13 @@ class AttractionKNN:
             )
 
 
-        # --------------------------------------------------------------
-        # BUILD FEATURES
-        # --------------------------------------------------------------
-
         feature_values = {
             column: []
             for column in interest_columns
         }
 
 
+        # Inspect every attraction's category, name, and description to assign 1 or 0 per interest.
         for _, row in self.attractions.iterrows():
 
             category = str(
@@ -702,36 +651,26 @@ class AttractionKNN:
             ).strip()
 
 
-            # ----------------------------------------------------------
-            # Evaluate each interest
-            # ----------------------------------------------------------
-
             for interest in self.INTEREST_MAPPING.keys():
 
                 matched = False
 
 
-                # ======================================================
-                # FOOD
-                # ======================================================
-
+                # Special strict rule for food so general handicraft markets or temples are not mislabeled as dining.
                 if interest == "food":
 
-                    # Strong food category
                     if any(
                         keyword in category
                         for keyword in food_categories
                     ):
                         matched = True
 
-                    # Strongly non-food category
                     elif any(
                         keyword in category
                         for keyword in food_excluded_categories
                     ):
                         matched = False
 
-                    # Explicit food name
                     else:
 
                         explicit_food_names = [
@@ -755,20 +694,14 @@ class AttractionKNN:
                             matched = True
 
 
-                # ======================================================
-                # OTHER INTERESTS
-                # ======================================================
-
                 else:
 
+                    # Step 1: check if the attraction category directly matches the interest keywords.
                     category_keywords = category_mapping.get(
                         interest,
                         []
                     )
 
-                    # --------------------------------------------------
-                    # 1. Strong category match
-                    # --------------------------------------------------
 
                     if any(
                         keyword in category
@@ -777,10 +710,7 @@ class AttractionKNN:
                         matched = True
 
 
-                    # --------------------------------------------------
-                    # 2. Strong explicit name match
-                    # --------------------------------------------------
-
+                    # Step 2: check if the attraction's name explicitly mentions the activity or interest.
                     if not matched:
 
                         name_keywords = explicit_interest_names.get(
@@ -795,10 +725,7 @@ class AttractionKNN:
                             matched = True
 
 
-                    # --------------------------------------------------
-                    # 3. Controlled description evidence
-                    # --------------------------------------------------
-
+                    # Step 3: if category is not excluded, check description for strong multi-word interest phrases.
                     if not matched:
 
                         excluded = exclusions.get(
@@ -806,9 +733,6 @@ class AttractionKNN:
                             []
                         )
 
-                        # Never use description evidence when the
-                        # category itself clearly represents something
-                        # unrelated.
                         category_is_excluded = any(
                             keyword in category
                             for keyword in excluded
@@ -828,9 +752,6 @@ class AttractionKNN:
                                 for keyword in description_keywords
                             )
 
-                            # Description evidence is allowed only
-                            # for interests where the description
-                            # strongly describes the experience.
                             if description_match:
 
                                 strong_description_terms = {
@@ -940,10 +861,6 @@ class AttractionKNN:
                                     matched = True
 
 
-                # ------------------------------------------------------
-                # Save feature
-                # ------------------------------------------------------
-
                 feature_values[
                     f"interest_{interest}"
                 ].append(
@@ -951,11 +868,7 @@ class AttractionKNN:
                 )
 
 
-        # --------------------------------------------------------------
-        # Assign all features at once
-        # Prevent pandas fragmentation warning.
-        # --------------------------------------------------------------
-
+        # Attach the freshly computed binary interest columns back onto self.attractions.
         feature_dataframe = pd.DataFrame(
             feature_values,
             index=self.attractions.index,
@@ -975,7 +888,6 @@ class AttractionKNN:
                     feature_dataframe[column].astype(int)
                 )
 
-        # Rebuild the complete feature block cleanly.
         base_columns = [
             column
             for column in self.attractions.columns
@@ -990,10 +902,9 @@ class AttractionKNN:
             axis=1,
         )
 
-    # ------------------------------------------------------------------
-    # BUILD USER PREFERENCE VECTOR
-    # ------------------------------------------------------------------
 
+    # Converts a list of user interest strings (e.g. ["nature", "hiking"]) into a binary query vector.
+    # Input: list of interest names; Returns: 1D numpy float array of 1s and 0s aligned with interest_columns.
     def build_preference_vector(self, interests):
 
         preference_vector = np.zeros(
@@ -1009,6 +920,7 @@ class AttractionKNN:
             for interest in interests
         }
 
+        # Mark 1.0 in every position whose interest name was selected by the traveler.
         for index, column in enumerate(
             self.interest_columns
         ):
@@ -1024,10 +936,8 @@ class AttractionKNN:
         return preference_vector
 
 
-    # ------------------------------------------------------------------
-    # CALCULATE INTEREST MATCH
-    # ------------------------------------------------------------------
-
+    # Calculates the fraction of requested user interests satisfied by a candidate attraction.
+    # Inputs: attraction_vector and preference_vector; Returns: overlap ratio between 0.0 and 1.0.
     def calculate_interest_match(
         self,
         attraction_vector,
@@ -1041,6 +951,7 @@ class AttractionKNN:
         if user_interests == 0:
             return 0.0
 
+        # Dot-product counts how many requested interests are present on this attraction.
         matched_interests = np.sum(
             attraction_vector * preference_vector
         )
@@ -1050,10 +961,9 @@ class AttractionKNN:
         )
 
 
-    # ------------------------------------------------------------------
-    # RECOMMEND
-    # ------------------------------------------------------------------
-
+    # Finds and scores the top-K tourist attractions matching the traveler's chosen interests.
+    # Inputs: list of interests, top_k limit, and core_only flag (True restricts to core curated dataset).
+    # Returns: sorted list of attraction dictionaries with matched interests and KNN scores.
     def recommend(
         self,
         interests,
@@ -1061,6 +971,7 @@ class AttractionKNN:
         core_only=False,
     ):
 
+        # Build the binary user preference vector; return empty if no valid interests were matched.
         preference_vector = (
             self.build_preference_vector(
                 interests
@@ -1071,11 +982,7 @@ class AttractionKNN:
             return []
 
 
-        # --------------------------------------------------------------
-        # Retrieve more candidates than requested.
-        # This gives the ranking layer more candidates to work with.
-        # --------------------------------------------------------------
-
+        # Choose either the core curated KNN index or the full catalog KNN index.
         pool_size = self._core_count if core_only else len(self.attractions)
         active_knn = self.core_knn if core_only else self.knn
 
@@ -1085,6 +992,7 @@ class AttractionKNN:
         )
 
 
+        # Query KNN for the closest attraction vectors using cosine distance.
         distances, indices = active_knn.kneighbors(
             preference_vector.reshape(1, -1),
             n_neighbors=candidate_count
@@ -1094,10 +1002,7 @@ class AttractionKNN:
         recommendations = []
 
 
-        # --------------------------------------------------------------
-        # Process candidates
-        # --------------------------------------------------------------
-
+        # Score each candidate by combining direct interest overlap (70%) and cosine similarity (30%).
         for distance, index in zip(
             distances[0],
             indices[0]
@@ -1108,7 +1013,6 @@ class AttractionKNN:
             attraction_vector = self.X[index]
 
 
-            # Cosine similarity
             knn_similarity = max(
                 0.0,
                 1.0 - float(distance)
@@ -1121,13 +1025,12 @@ class AttractionKNN:
                 )
             )
 
+            # Skip attractions that share zero overlap with the traveler's requested interests.
             if interest_match <= 0:
                 continue
 
-            # ----------------------------------------------------------
-            # Identify matched interests
-            # ----------------------------------------------------------
 
+            # Record the human-readable names of the interests that matched for UI explanations.
             matched_interest_names = []
 
             for column_index, column in enumerate(
@@ -1146,18 +1049,10 @@ class AttractionKNN:
                     )
 
 
-            # ----------------------------------------------------------
-            # Count all detected interests
-            # ----------------------------------------------------------
-
             interest_count = int(
                 np.sum(attraction_vector)
             )
 
-
-            # ----------------------------------------------------------
-            # Final KNN score
-            # ----------------------------------------------------------
 
             score = (
                 0.70 * interest_match
@@ -1218,10 +1113,7 @@ class AttractionKNN:
             })
 
 
-        # --------------------------------------------------------------
-        # Sort
-        # --------------------------------------------------------------
-
+        # Sort candidate attractions highest-first by blended score, interest match, and KNN similarity.
         recommendations.sort(
             key=lambda item: (
                 item["score"],
@@ -1235,14 +1127,7 @@ class AttractionKNN:
         return recommendations[:top_k]
 
 
-# ----------------------------------------------------------------------
-# TEST
-# ----------------------------------------------------------------------
-
-# ----------------------------------------------------------------------
-# MULTI-INTEREST KNN TEST
-# ----------------------------------------------------------------------
-
+# Standalone terminal test suite running multi-interest queries across all major travel themes.
 if __name__ == "__main__":
 
     print("=" * 110)

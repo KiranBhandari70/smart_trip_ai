@@ -1,5 +1,5 @@
-"""Idempotent dataset expansion adding missing real-world destinations, attractions,
-activities, local experiences, food, and seasonality across SmartTrip's 7 trained districts."""
+# Dataset enrichment script that expands Smart Trip AI's seven trained districts with curated destinations and activities.
+# It appends real trekking, heritage, nature, food, and seasonal records to the processed CSV files and rebuilds attraction features.
 
 from __future__ import annotations
 
@@ -8,12 +8,13 @@ import pandas as pd
 
 from preprocessing.feature_engineering import SmartTripFeatureEngineer
 
+# Resolve the ai_agent root directory and processed CSV folder path.
 BASE_DIR = Path(__file__).resolve().parent.parent
 PROCESSED_DIR = BASE_DIR / "data" / "processed"
 
 
+# Curated list of 34 additional Nepal destinations across Kaski, Kathmandu, Chitwan, Lalitpur, Bhaktapur, Mustang, and Ilam.
 NEW_DESTINATIONS = [
-    # D001 - Kaski
     ("DEST072", "D001", "Annapurna Base Camp", "Trekking / Himalayan Base Camp", "Iconic 4,130 m glacial amphitheater in northern Kaski surrounded by Annapurna I (8,091 m), Annapurna South, Hiunchuli, and Machhapuchhre.", 28.5300, 83.8780, "3-5 days"),
     ("DEST073", "D001", "Machhapuchhre Base Camp", "Trekking / Alpine Base Camp", "High-altitude alpine sanctuary gateway at 3,700 m directly beneath sacred Mount Machhapuchhre (Fishtail) in Kaski.", 28.5255, 83.9080, "2-4 days"),
     ("DEST074", "D001", "Mardi Himal", "Trekking / Ridge Viewpoint", "Spectacular high-ridge trekking destination in Kaski offering close-up views of Machhapuchhre, Annapurna South, and Hiunchuli from High Camp and Base Camp.", 28.4744, 83.9272, "3-4 days"),
@@ -27,44 +28,39 @@ NEW_DESTINATIONS = [
     ("DEST082", "D001", "Lwang Ghalel & Astam Village", "Tea Garden, Canyoning & Eco-Village", "Community-run organic high-hill tea gardens, canyoning waterfalls, and tranquil Astam eco-village ridge north of Pokhara.", 28.3380, 83.8820, "1-2 days"),
     ("DEST083", "D001", "Landruk & Tadapani", "Trekking Villages & Rhododendron Forest", "Terraced Modi Khola hillside settlement of Landruk and the high rhododendron forest ridge of Tadapani linking Ghandruk and ABC trails.", 28.3711, 83.8289, "2 days"),
 
-    # D002 - Kathmandu
     ("DEST084", "D002", "Sundarijal & Chisapani", "Nature / Waterfall & Hiking Gateway", "Cascading waterfalls, granite canyons, water reservoir, and eastern Shivapuri National Park trailhead leading to Mulkharka and Chisapani.", 27.7725, 85.4264, "1-2 days"),
     ("DEST085", "D002", "Sankhu & Bajrayogini", "Heritage Newar Town & Pilgrimage Site", "Ancient Newar trade settlement in northeastern Kathmandu (Shankharapur), famous for Salinadi river rituals and the hilltop Bajrayogini temple.", 27.7314, 85.4628, "1 day"),
     ("DEST086", "D002", "Pharping & Champadevi Hill", "Religious Caves, Monasteries & Rim Hike", "Sacred Buddhist cave sanctuary of Guru Rinpoche (Asura & Yanglesho caves), Tibetan monasteries, Sheshnarayan, and the Champadevi ridge hike.", 27.6167, 85.2833, "1-2 days"),
     ("DEST087", "D002", "Chobhar Gorge & Taudaha Lake", "Geological Gorge & Natural Wetland", "Limestone gorge cleaved by Manjushree with Manjushree Park and Adinath temple, paired with Taudaha's natural migratory-bird lake.", 27.6517, 85.2939, "1 day"),
     ("DEST088", "D002", "Dahachok & White Gumba", "Historic Ridge Viewpoint & Monastery", "Western Kathmandu Valley rim spanning Kalu Pandey's historic burial fort at Dahachok, Switzerland Park, and Druk Amitabha Mountain (White Gumba).", 27.7120, 85.2350, "1 day"),
 
-    # D003 - Chitwan
     ("DEST089", "D003", "Madi Valley & Someshwor", "Eco-Tourism Valley & Cultural Heritage", "Scenic southern Chitwan valley ringed by national park forests and Someshwor hills, featuring Baikuntha Tal, Someshwor Kalika Fort, and Tharu homestays.", 27.4600, 84.3100, "2 days"),
     ("DEST090", "D003", "Upardangadhi & Chepang Hill Trail", "Historic Hill Fort & Cultural Trek", "18th-century stone mountain fort above Shaktikhor along Chitwan's Mahabharat range and indigenous Chepang cultural trail.", 27.7760, 84.5680, "2 days"),
     ("DEST091", "D003", "Jalbire Waterfall & Kurintar", "Waterfall, Canyoning & River Hub", "Northern Chitwan adventure zone featuring the 102 m Lamo Jharana (Jalbire Waterfall), Trishuli river rafting camps, and Kurintar hills.", 27.8010, 84.4690, "1-2 days"),
     ("DEST092", "D003", "Patihani & Jagatpur", "Rapti Riverfront & Safari Gateway", "Central-western Chitwan safari belt along the Rapti River featuring Patihani Umbrella Street, Tharu villages, and Kasara forest access.", 27.5580, 84.3350, "1-2 days"),
 
-    # D004 - Lalitpur
     ("DEST093", "D004", "Phulchoki Hill", "Mountain Peak / Nature & Birdwatching", "Highest summit encircling Kathmandu Valley (2,782 m) in Lalitpur, celebrated for rhododendron forests, 300+ bird species, and Phulchoki Mai shrine.", 27.5711, 85.4056, "1 day"),
     ("DEST094", "D004", "Lakuri Bhanjyang & Lamatar", "Hill Station / Viewpoint & Hiking", "Scenic eastern Lalitpur ridge offering sunrise views over the Kathmandu Valley, paragliding, pine forest picnics, and ridge hikes.", 27.6140, 85.4150, "1 day"),
     ("DEST095", "D004", "Lele, Tika Bhairab & Bhattedanda", "Rural Valley, Pilgrimage & Ridge Viewpoint", "Southern Lalitpur valley shrines at Lele and Tika Bhairab leading up to the Himalayan radar viewpoint at Bhattedanda and Tinpane Bhanjyang.", 27.5670, 85.3350, "1-2 days"),
     ("DEST096", "D004", "Gotikhel & Simba Falls", "Waterfall, Pilgrimage & Eco-Trail", "Forested hills of southern Lalitpur (Mahankal) featuring the five-tiered Simba Waterfall at Manikhel, Vaitarni Dham, and Kaleshwor Mahadev.", 27.4950, 85.3750, "1-2 days"),
 
-    # D005 - Bhaktapur
     ("DEST097", "D005", "Ranikot, Ghyampedanda & Pilot Baba", "Hilltop Viewpoint, Zipline & Spiritual Ridge", "Forested southern ridge of Bhaktapur above Suryabinayak offering Pilot Baba Ashram, Ghyampedanda zipline, Ranikot Gadhi, and Anantalingeshwor.", 27.6280, 85.4320, "1 day"),
     ("DEST098", "D005", "Sanga (Kailashnath Mahadev)", "Monumental Religious Landmark & Hilltop", "Eastern hill pass of Bhaktapur crowned by the 143-ft Kailashnath Mahadev statue, one of the tallest Shiva monuments in the world.", 27.6439, 85.4744, "1 day"),
     ("DEST099", "D005", "Doleshwor Mahadev (Sipadole)", "Sacred Pilgrimage Shrine", "Revered Hindu pilgrimage complex in Sipadole, Suryabinayak, officially recognized as the head part of Kedarnath Jyotirlinga.", 27.6380, 85.4460, "1 day"),
 
-    # D006 - Mustang
     ("DEST100", "D006", "Dhumba Lake & Kuchab Terenga", "Sacred Alpine Lake & Monastery", "Emerald heart-shaped alpine lake at the base of Nilgiri Himal near Thini and Jomsom, paired with the hilltop Kuchab Terenga monastery.", 28.7580, 83.7110, "1 day"),
     ("DEST101", "D006", "Kalopani, Lete & Titi Lake", "Deepest Gorge, Pine Forest & Alpine Lake", "Lower Mustang gateway in Thasang where the Kali Gandaki runs between Dhaulagiri and Annapurna I, featuring Titi Lake and Dhaulagiri Icefall views.", 28.6410, 83.6010, "1-2 days"),
     ("DEST102", "D006", "Lupra (Lubra) Bon Village", "Ancient Pre-Buddhist Bon Heritage Village", "Hidden canyon settlement between Jomsom and Muktinath preserving Mustang's ancient pre-Buddhist Bon religion and monastery.", 28.8050, 83.7920, "1 day"),
     ("DEST103", "D006", "Chhoser Sky Caves & Kora La Border", "Ancient Sky Caves & Trans-Himalayan Plateau", "Five-storey prehistoric cliff-carved Shija Jhong sky caves, rock-built Garphu and Nyiphuk monasteries in Chhoser, and the 4,660 m Kora La plateau.", 29.2280, 83.9720, "1-2 days"),
 
-    # D007 - Ilam
     ("DEST104", "D007", "Pashupatinagar & Karfok", "Border Market, Tea Hills & Pine Ridge", "Eastern Ilam border town and Suryodaya pine ridge known for Himalayan cheese factories, border markets, Karfok forest, and Sano Pathibhara.", 26.9350, 88.1250, "1-2 days"),
     ("DEST105", "D007", "Panitar Tea Garden & Todke Waterfall", "Rolling Tea Estates & High Cascade", "Picturesque terraced tea hills of Panitar in Deumai and the 280-ft two-tiered Todke Waterfall (Todke Jharana) near Mabu in Ilam.", 26.9300, 87.8100, "1-2 days"),
 ]
 
 
+# Builds and returns structured attraction dictionaries with coordinates and visit hours for every expanded destination.
 def _generate_new_attractions() -> list[dict]:
-    """Generate 4 well-structured attractions for each new destination (DEST072..DEST105)."""
+    # Map each new destination ID to four curated local attractions with category, best season, GPS coordinates, and duration.
     specs = {
         "DEST072": [
             ("Annapurna Base Camp Sanctuary Viewpoint", "Viewpoint", "360-degree high-altitude amphitheater viewpoint at 4,130 m surrounded by Annapurna I, Annapurna South, Hiunchuli, and Machhapuchhre.", "Autumn, Spring", 28.5305, 83.8782, "1-2 hours", 1.5),
@@ -272,6 +268,7 @@ def _generate_new_attractions() -> list[dict]:
         ],
     }
 
+    # Assign sequential attraction IDs starting at A366 and flatten all destination specs into row dicts.
     rows = []
     next_idx = 366
     for dest_id, items in specs.items():
@@ -292,9 +289,11 @@ def _generate_new_attractions() -> list[dict]:
     return rows
 
 
+# Generates guided excursion and trail photography activity records with NPR cost ranges for each new destination.
 def _generate_new_activities() -> list[dict]:
     rows = []
     next_idx = 354
+    # Create two activities per destination tailored to whether the destination is a trekking ridge or a heritage/nature site.
     for dest_id, dist_id, dest_name, dest_type, desc, lat, lon, rec_days in NEW_DESTINATIONS:
         is_trek = any(k in dest_type.lower() for k in ("trek", "base camp", "ridge", "peak", "alpine"))
         rows.append({
@@ -324,9 +323,11 @@ def _generate_new_activities() -> list[dict]:
     return rows
 
 
+# Generates local community teahouse and cultural immersion experience rows for each expanded destination.
 def _generate_new_experiences() -> list[dict]:
     rows = []
     next_idx = 226
+    # Build one high-interaction cultural experience entry with cost and duration per new destination.
     for dest_id, dist_id, dest_name, dest_type, desc, lat, lon, rec_days in NEW_DESTINATIONS:
         rows.append({
             "experience_id": f"EXP{next_idx:03d}",
@@ -346,7 +347,9 @@ def _generate_new_experiences() -> list[dict]:
     return rows
 
 
+# Generates regional specialty food recommendations for every new destination based on its parent district.
 def _generate_new_foods() -> list[dict]:
+    # Define signature regional dishes and average NPR meal prices for each of the seven supported districts.
     district_food_templates = {
         "D001": ("Mountain Teahouse Dal Bhat & Gurung Dhindo", "Traditional Himalayan Set", "Hearty millet dhindo or dal bhat with gundruk soup and local greens served along Kaski mountain trails.", 450.0, "Lunch / Dinner", "Tea House / Homestay"),
         "D002": ("Traditional Newari Khaja & Spiced Chiya", "Newari Specialty", "Authentic beaten-rice platter with choila, bara, and spiced milk tea at local valley eateries.", 400.0, "Lunch / Snack", "Local Eatery"),
@@ -358,6 +361,7 @@ def _generate_new_foods() -> list[dict]:
     }
     rows = []
     next_idx = 183
+    # Pair each new destination with its district's regional cuisine template.
     for dest_id, dist_id, dest_name, dest_type, desc, lat, lon, rec_days in NEW_DESTINATIONS:
         f_name, f_type, f_desc, f_cost, m_type, e_type = district_food_templates[dist_id]
         rows.append({
@@ -375,6 +379,7 @@ def _generate_new_foods() -> list[dict]:
     return rows
 
 
+# Generates four seasonal weather, crowd-level, and trail condition rows (Autumn, Winter, Spring, Monsoon) per destination.
 def _generate_new_seasonality() -> list[dict]:
     seasons = [
         ("Autumn (Sep-Nov)", "Clear skies, crisp mountain visibility, dry trails", "Peak", "Trekking, sightseeing, photography, cultural walks", "None significant"),
@@ -384,6 +389,7 @@ def _generate_new_seasonality() -> list[dict]:
     ]
     rows = []
     next_idx = 248
+    # Create all four seasonal guidance records for every newly added destination.
     for dest_id, dist_id, dest_name, dest_type, desc, lat, lon, rec_days in NEW_DESTINATIONS:
         for s_name, cond, level, acts, restr in seasons:
             rows.append({
@@ -401,10 +407,12 @@ def _generate_new_seasonality() -> list[dict]:
     return rows
 
 
+# Merges all expanded destinations, attractions, activities, experiences, food, and seasonality into the processed CSVs idempotently.
 def expand_all():
+    # Collect the set of new destination IDs so re-running this script replaces old copies instead of creating duplicates.
     new_dest_ids = {item[0] for item in NEW_DESTINATIONS}
 
-    # 1. destinations.csv
+    # Update destinations.csv by removing any previous rows for these IDs and appending the fresh destination records.
     dest_path = PROCESSED_DIR / "destinations.csv"
     dest_df = pd.read_csv(dest_path)
     dest_df = dest_df[~dest_df["destination_id"].astype(str).str.strip().isin(new_dest_ids)].copy()
@@ -419,7 +427,7 @@ def expand_all():
     dest_combined.to_csv(dest_path, index=False, encoding="utf-8")
     print(f"Updated destinations.csv: {len(dest_combined)} rows")
 
-    # 2. attractions.csv
+    # Update attractions.csv with the four curated attractions per expanded destination.
     att_path = PROCESSED_DIR / "attractions.csv"
     att_df = pd.read_csv(att_path)
     att_df = att_df[~att_df["destination_id"].astype(str).str.strip().isin(new_dest_ids)].copy()
@@ -428,7 +436,7 @@ def expand_all():
     att_combined.to_csv(att_path, index=False, encoding="utf-8")
     print(f"Updated attractions.csv: {len(att_combined)} rows")
 
-    # 3. activities.csv
+    # Update activities.csv with guided tours and photography walks for the expanded destinations.
     act_path = PROCESSED_DIR / "activities.csv"
     act_df = pd.read_csv(act_path)
     act_df = act_df[~act_df["destination_id"].astype(str).str.strip().isin(new_dest_ids)].copy()
@@ -437,7 +445,7 @@ def expand_all():
     act_combined.to_csv(act_path, index=False, encoding="utf-8")
     print(f"Updated activities.csv: {len(act_combined)} rows")
 
-    # 4. local_experiences.csv
+    # Update local_experiences.csv with community teahouse and cultural immersion records.
     exp_path = PROCESSED_DIR / "local_experiences.csv"
     exp_df = pd.read_csv(exp_path)
     exp_df = exp_df[~exp_df["destination_id"].astype(str).str.strip().isin(new_dest_ids)].copy()
@@ -446,7 +454,7 @@ def expand_all():
     exp_combined.to_csv(exp_path, index=False, encoding="utf-8")
     print(f"Updated local_experiences.csv: {len(exp_combined)} rows")
 
-    # 5. food.csv
+    # Update food.csv with district-matched local dishes for the expanded destinations.
     food_path = PROCESSED_DIR / "food.csv"
     food_df = pd.read_csv(food_path)
     food_df = food_df[~food_df["destination_id"].astype(str).str.strip().isin(new_dest_ids)].copy()
@@ -455,7 +463,7 @@ def expand_all():
     food_combined.to_csv(food_path, index=False, encoding="utf-8")
     print(f"Updated food.csv: {len(food_combined)} rows")
 
-    # 6. seasonality.csv
+    # Update seasonality.csv with four-season weather and restriction notes for each expanded destination.
     sea_path = PROCESSED_DIR / "seasonality.csv"
     sea_df = pd.read_csv(sea_path)
     sea_df = sea_df[~sea_df["destination_id"].astype(str).str.strip().isin(new_dest_ids)].copy()
@@ -464,12 +472,13 @@ def expand_all():
     sea_combined.to_csv(sea_path, index=False, encoding="utf-8")
     print(f"Updated seasonality.csv: {len(sea_combined)} rows")
 
-    # 7. Rebuild attractions_features.csv
+    # Recompute attractions_features.csv so the recommendation ranker immediately indexes the newly added attractions.
     engineer = SmartTripFeatureEngineer(PROCESSED_DIR)
     attraction_df, _ = engineer.build_attraction_features(att_combined)
     attraction_df.to_csv(PROCESSED_DIR / "attractions_features.csv", index=False, encoding="utf-8")
     print(f"Updated attractions_features.csv: {len(attraction_df)} rows")
 
 
+# Run the dataset expansion script when called directly from the command line.
 if __name__ == "__main__":
     expand_all()

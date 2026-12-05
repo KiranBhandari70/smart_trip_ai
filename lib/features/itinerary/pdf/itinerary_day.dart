@@ -1,3 +1,6 @@
+// PDF layout builder for the day-by-day activity schedule pages in Smart Trip AI.
+// Adds multi-page A4 sections for each trip day sorted chronologically by start time.
+
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
@@ -6,9 +9,11 @@ import '../../../core/constants/pdf_theme.dart';
 import '../widgets/itinerary_map_card.dart';
 import 'footer.dart';
 
+// Appends one or more PDF pages per trip day containing its sorted list of activities.
 void buildItineraryPages(pw.Document pdf, Map<String, dynamic> itinerary) {
   final days = itinerary["days"] as List<dynamic>? ?? [];
 
+  // Loop through every planned day and sort its activities in chronological order.
   for (final day in days) {
     if (day is! Map) continue;
     final activities = sortScheduleChronologically(
@@ -18,6 +23,7 @@ void buildItineraryPages(pw.Document pdf, Map<String, dynamic> itinerary) {
           .toList(),
     );
 
+    // Use MultiPage so long daily schedules automatically flow onto the next A4 page.
     pdf.addPage(
       pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
@@ -41,6 +47,7 @@ void buildItineraryPages(pw.Document pdf, Map<String, dynamic> itinerary) {
   }
 }
 
+// Helper widget that renders a single activity stop card with time, travel info, and cost.
 pw.Widget _activityCard(Map<String, dynamic> activity) {
   return pw.Container(
     margin: const pw.EdgeInsets.only(bottom: 15),
@@ -49,6 +56,7 @@ pw.Widget _activityCard(Map<String, dynamic> activity) {
     child: pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.start,
       children: [
+        // Top row showing the activity name on the left and its time window on the right.
         pw.Row(
           mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
           children: [
@@ -65,6 +73,7 @@ pw.Widget _activityCard(Map<String, dynamic> activity) {
           ],
         ),
         pw.SizedBox(height: 8),
+        // Activity description and optional visit duration or travel distance metrics.
         if (activity["description"] != null)
           pw.Text(activity["description"].toString(), style: PdfTheme.body()),
         if (activity["visitDurationHours"] != null ||
@@ -81,6 +90,7 @@ pw.Widget _activityCard(Map<String, dynamic> activity) {
             ].join(" • "),
             style: PdfTheme.caption(),
           ),
+        // Optional travel directions and estimated NPR entry cost.
         if (activity["travelInfo"] != null) ...[
           pw.SizedBox(height: 10),
           pw.Text("Travel", style: PdfTheme.heading()),

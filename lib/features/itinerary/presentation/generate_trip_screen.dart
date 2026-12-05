@@ -1,3 +1,6 @@
+// Form screen where users enter preferences to generate a new AI trip itinerary in Smart Trip AI.
+// Collects origin, destination, travel type, days, travelers, NPR budget, interests, and season.
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -7,6 +10,7 @@ import '../providers/trip_provider.dart';
 import '../models/trip_model.dart';
 import 'itinerary_screen.dart';
 
+// Stateful screen for planning a new trip or modifying and regenerating an existing trip.
 class GenerateTripScreen extends StatefulWidget {
   final Map<String, dynamic>? initialPreferences;
 
@@ -16,6 +20,7 @@ class GenerateTripScreen extends StatefulWidget {
   State<GenerateTripScreen> createState() => _GenerateTripScreenState();
 }
 
+// State class managing form validation, dropdown choices, and calling TripProvider.generateTrip.
 class _GenerateTripScreenState extends State<GenerateTripScreen> {
   static const List<String> _travelTypes = [
     'solo',
@@ -43,6 +48,7 @@ class _GenerateTripScreenState extends State<GenerateTripScreen> {
   String _travelType = 'solo';
   bool _submitted = false;
 
+  // Pre-fills form inputs when regenerating an existing trip with initialPreferences.
   @override
   void initState() {
     super.initState();
@@ -79,6 +85,7 @@ class _GenerateTripScreenState extends State<GenerateTripScreen> {
     }
   }
 
+  // Disposes all form text controllers when the screen closes.
   @override
   void dispose() {
     _origin.dispose();
@@ -90,9 +97,11 @@ class _GenerateTripScreenState extends State<GenerateTripScreen> {
     super.dispose();
   }
 
+  // Validates that a required text field is not empty.
   String? _required(String? value) =>
       value == null || value.trim().isEmpty ? 'This field is required.' : null;
 
+  // Validates that an input is a whole number between 1 and the allowed maximum.
   String? _positiveInteger(String? value, int maximum) {
     final parsed = int.tryParse(value ?? '');
     return parsed == null || parsed < 1 || parsed > maximum
@@ -100,6 +109,7 @@ class _GenerateTripScreenState extends State<GenerateTripScreen> {
         : null;
   }
 
+  // Validates that the budget field contains a positive NPR number.
   String? _positiveAmount(String? value) {
     final parsed = double.tryParse(value ?? '');
     return parsed == null || parsed <= 0
@@ -107,6 +117,7 @@ class _GenerateTripScreenState extends State<GenerateTripScreen> {
         : null;
   }
 
+  // Validates the form, sends the generation request to the AI backend, and opens the new itinerary.
   Future<void> _generate() async {
     setState(() => _submitted = true);
     if (!_formKey.currentState!.validate() || _season == null) {
@@ -121,6 +132,7 @@ class _GenerateTripScreenState extends State<GenerateTripScreen> {
       );
       return;
     }
+    // Build the structured JSON request from the user's form inputs.
     final request = GenerateTripRequest(
       origin: _origin.text,
       destination: _destination.text,
@@ -138,6 +150,7 @@ class _GenerateTripScreenState extends State<GenerateTripScreen> {
       return;
     }
 
+    // Call TripProvider to generate the trip and navigate to ItineraryDetailScreen on success.
     final result = await context.read<TripProvider>().generateTrip(
       request,
       token,
@@ -163,6 +176,7 @@ class _GenerateTripScreenState extends State<GenerateTripScreen> {
     }
   }
 
+  // Builds the scrollable Plan a Trip form UI with inputs, dropdowns, and generate button.
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -183,12 +197,14 @@ class _GenerateTripScreenState extends State<GenerateTripScreen> {
                   ),
                 ),
                 const SizedBox(height: 18),
+                // Origin and optional destination text inputs.
                 _field(_origin, 'Origin', validator: _required),
                 _field(
                   _destination,
                   'Destination',
                   hintText: 'e.g. Pokhara (or leave blank for AI suggestion)',
                 ),
+                // Dropdown selector for travel style such as solo, family, or adventure.
                 Padding(
                   padding: const EdgeInsets.only(bottom: 14),
                   child: DropdownButtonFormField<String>(
@@ -216,6 +232,7 @@ class _GenerateTripScreenState extends State<GenerateTripScreen> {
                     },
                   ),
                 ),
+                // Side-by-side number fields for trip duration (up to 30 days) and traveler count.
                 Row(
                   children: [
                     Expanded(
@@ -243,6 +260,7 @@ class _GenerateTripScreenState extends State<GenerateTripScreen> {
                     ),
                   ],
                 ),
+                // Budget, comma-separated interests, and travel season fields.
                 _field(
                   _budget,
                   'Total budget (NPR)',
@@ -277,6 +295,7 @@ class _GenerateTripScreenState extends State<GenerateTripScreen> {
                   onChanged: (value) => setState(() => _season = value),
                 ),
                 const SizedBox(height: 22),
+                // Submit button that shows a loading indicator while the AI builds the itinerary.
                 Consumer<TripProvider>(
                   builder: (context, provider, _) => FilledButton.icon(
                     onPressed: provider.isLoading ? null : _generate,
@@ -308,6 +327,7 @@ class _GenerateTripScreenState extends State<GenerateTripScreen> {
     );
   }
 
+  // Reusable helper method that builds a styled TextFormField with consistent padding.
   Widget _field(
     TextEditingController controller,
     String label, {

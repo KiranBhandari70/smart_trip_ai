@@ -1,6 +1,11 @@
+// This reusable input widget wraps Flutter's TextFormField with consistent borders, icons, and styling.
+// For password fields, it automatically adds an eye icon button to show or hide the typed password.
+
 import 'package:flutter/material.dart';
 
+// Stateful widget configuring hints, labels, prefix icon, validation, and password obscuring.
 class CustomTextField extends StatefulWidget {
+  // Configurable properties passed in by parent forms such as Login and Register screens.
   final TextEditingController? controller;
   final String hintText;
   final String? labelText;
@@ -28,15 +33,19 @@ class CustomTextField extends StatefulWidget {
   State<CustomTextField> createState() => _CustomTextFieldState();
 }
 
+// State class that tracks whether password characters are currently hidden or visible.
 class _CustomTextFieldState extends State<CustomTextField> {
+  // Boolean flag toggled when the user taps the password visibility eye icon.
   late bool _hidePassword;
 
+  // Initializes _hidePassword based on whether obscureText was enabled on the widget.
   @override
   void initState() {
     super.initState();
     _hidePassword = widget.obscureText;
   }
 
+  // Builds the styled TextFormField with rounded borders, prefix icon, and optional visibility toggle.
   @override
   Widget build(BuildContext context) {
     return TextFormField(
@@ -56,6 +65,7 @@ class _CustomTextFieldState extends State<CustomTextField> {
         prefixIcon: widget.prefixIcon != null
             ? Icon(widget.prefixIcon) : null,
         prefixIconColor: Colors.green,
+        // Show an eye toggle button on the right side only when this is a password input.
         suffixIcon: widget.obscureText ? IconButton(
           icon: Icon(
             _hidePassword ? Icons.visibility_off : Icons.visibility,),
@@ -67,6 +77,7 @@ class _CustomTextFieldState extends State<CustomTextField> {
             },
         ) : null,
 
+        // Rounded outline borders for default, enabled, and focused input states.
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
         ),

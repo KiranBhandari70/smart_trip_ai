@@ -1,8 +1,5 @@
-"""Private HTTP adapter for the existing itinerary pipeline.
-
-Run from ``ai_agent`` with ``python -m http_service``. The service binds to
-loopback by default so it is not exposed directly to Flutter or the network.
-"""
+# Lightweight HTTP server that exposes Smart Trip AI's recommendation and itinerary engine to the Node.js backend.
+# It handles health checks, travel catalog lookups, destination validation, and full personalized itinerary generation over JSON.
 
 from dataclasses import asdict, is_dataclass
 from datetime import date, datetime, time
@@ -14,15 +11,17 @@ import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
+# Set up module logger and list core third-party ML libraries needed at runtime.
 logger = logging.getLogger("smarttrip-ai")
 REQUIRED_RUNTIME_MODULES = ("pandas", "numpy", "sklearn")
 
 
+# Checks whether pandas, numpy, and scikit-learn are installed and returns a list of any missing package names.
 def missing_runtime_dependencies() -> list[str]:
-    """Return required data-science modules absent from this interpreter."""
     return [name for name in REQUIRED_RUNTIME_MODULES if importlib.util.find_spec(name) is None]
 
 
+# Define required trip request fields and sensible default values for optional itinerary settings.
 REQUIRED_FIELDS = (
     "origin", "destination", "interests", "season", "number_of_days",
     "travelers", "budget",
@@ -36,16 +35,20 @@ OPTIONAL_DEFAULTS = {
 }
 
 
+# Custom exception raised when incoming JSON request data fails validation rules.
 class RequestValidationError(ValueError):
     pass
 
 
+# Validates a destination lookup payload and either auto-suggests or resolves a supported Nepal destination dict.
 def validate_destination(payload: Any, ranker_factory=None) -> dict:
+    # Make sure the request body is a JSON object with a non-empty destination string.
     if not isinstance(payload, dict):
         raise RequestValidationError("Request body must be a JSON object.")
     destination = payload.get("destination")
     if not isinstance(destination, str) or not destination.strip():
         raise RequestValidationError("destination must be a non-empty string.")
+    # Lazily load the recommendation ranker and destination scope helpers when needed.
     if ranker_factory is None:
         from models.recommendation.recommendation_ranker import RecommendationRanker
         ranker_factory = RecommendationRanker
@@ -56,6 +59,7 @@ def validate_destination(payload: Any, ranker_factory=None) -> dict:
     )
     ranker = ranker_factory()
     cleaned = destination.strip()
+    # Automatically pick the best matching trained destination if the user asked Smart Trip AI to suggest one.
     if cleaned.lower() in {"auto", "suggest", "any", "recommended"}:
         return suggest_trained_destination(
             ranker,
@@ -64,6 +68,7 @@ def validate_destination(payload: Any, ranker_factory=None) -> dict:
             travel_type=payload.get("travel_type") if isinstance(payload.get("travel_type"), str) else None,
             origin=payload.get("origin") if isinstance(payload.get("origin"), str) else None,
         )
+    # Otherwise verify that the named place belongs to Smart Trip AI's seven trained districts and attach coordinates.
     lat = payload.get("latitude") if payload.get("latitude") is not None else payload.get("user_latitude")
     lon = payload.get("longitude") if payload.get("longitude") is not None else payload.get("user_longitude")
     resolved = validate_trained_destination(ranker, cleaned, latitude=lat, longitude=lon)
@@ -79,14 +84,16 @@ def validate_destination(payload: Any, ranker_factory=None) -> dict:
     return response
 
 
+# Loads all processed CSV datasets and returns a JSON-safe dictionary containing the full Smart Trip travel catalog.
 def get_catalog():
-    """Return every processed recommendation and pricing catalog for Node/Mongo."""
     import pandas as pd
     from models.recommendation.recommendation_ranker import RecommendationRanker
+    # Join destinations with their parent district names from the trained ranker data.
     ranker = RecommendationRanker()
     destinations = ranker.destinations.merge(
         ranker.districts[["district_id", "district_name"]], on="district_id", how="left"
     )
+    # Load attractions and enrich each attraction record with its destination and district names.
     attractions_path = os.path.join(os.path.dirname(__file__), "data", "processed", "attractions.csv")
     attractions = pd.read_csv(attractions_path)
     attractions["destination_id"] = attractions["destination_id"].astype(str).str.strip().str.lower()
@@ -96,12 +103,14 @@ def get_catalog():
     )
     data_dir = os.path.join(os.path.dirname(__file__), "data")
 
+    # Inner helper that reads a CSV file, checks its primary ID column exists, and converts rows to dicts.
     def records(relative_path, id_column):
         frame = pd.read_csv(os.path.join(data_dir, relative_path))
         if id_column not in frame.columns:
             raise ValueError(f"{relative_path} must contain '{id_column}'.")
         return frame.to_dict("records")
 
+    # Package all ten catalog tables into one JSON-serializable response dictionary.
     return to_json_safe({
         "districts": ranker.districts.to_dict("records"),
         "destinations": destinations.to_dict("records"),
@@ -116,26 +125,32 @@ def get_catalog():
     })
 
 
+# Checks every required and optional field in an itinerary request payload and returns a clean, normalized dictionary.
 def validate_payload(payload: Any) -> dict:
+    # Reject non-dictionary JSON bodies and check that all mandatory trip inputs are present.
     if not isinstance(payload, dict):
         raise RequestValidationError("Request body must be a JSON object.")
     missing = [key for key in REQUIRED_FIELDS if key not in payload]
     if missing:
         raise RequestValidationError("Missing required fields: " + ", ".join(missing))
+    # Validate text fields such as origin, destination, and travel season.
     for key in ("origin", "destination", "season"):
         if not isinstance(payload[key], str) or not payload[key].strip():
             raise RequestValidationError(f"{key} must be a non-empty string.")
+    # Ensure user interests are provided as a non-empty list of non-blank strings.
     interests = payload["interests"]
     if not isinstance(interests, list) or not interests or any(
         not isinstance(value, str) or not value.strip() for value in interests
     ):
         raise RequestValidationError("interests must be a non-empty array of strings.")
+    # Check integer bounds for trip days, traveler count, and top-K candidate count.
     for key, minimum, maximum in (
         ("number_of_days", 1, 30), ("travelers", 1, 20), ("top_k", 1, 100),
     ):
         value = payload.get(key, max(12, payload.get("number_of_days", 1) * 3) if key == "top_k" else None)
         if isinstance(value, bool) or not isinstance(value, int) or not minimum <= value <= maximum:
             raise RequestValidationError(f"{key} must be an integer from {minimum} to {maximum}.")
+    # Check positive finite numeric values for budget, hotel price cap, distance limit, and preferred visit duration.
     for key in (
         "budget", "hotel_max_price_per_night",
         "max_distance_km", "preferred_duration_hours",
@@ -145,6 +160,7 @@ def validate_payload(payload: Any) -> dict:
             raise RequestValidationError(f"{key} must be a finite number.")
         if key in ("budget", "hotel_max_price_per_night", "max_distance_km", "preferred_duration_hours") and value <= 0:
             raise RequestValidationError(f"{key} must be greater than zero.")
+    # Ensure destination latitude and longitude are both provided together as valid numbers if either is given.
     coordinate_fields = ("user_latitude", "user_longitude")
     if any(payload.get(key) is not None for key in coordinate_fields):
         if not all(payload.get(key) is not None for key in coordinate_fields):
@@ -153,6 +169,7 @@ def validate_payload(payload: Any) -> dict:
             value = payload[key]
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
                 raise RequestValidationError(f"{key} must be a finite number.")
+    # Ensure origin latitude and longitude are also supplied as a complete numeric pair when present.
     origin_coordinate_fields = ("origin_latitude", "origin_longitude")
     if any(payload.get(key) is not None for key in origin_coordinate_fields):
         if not all(payload.get(key) is not None for key in origin_coordinate_fields):
@@ -161,6 +178,7 @@ def validate_payload(payload: Any) -> dict:
             value = payload[key]
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
                 raise RequestValidationError(f"{key} must be a finite number.")
+    # Validate optional room count, public bus fare tier, and travel companion type.
     if "rooms" in payload and (isinstance(payload["rooms"], bool) or not isinstance(payload["rooms"], int) or payload["rooms"] < 1):
         raise RequestValidationError("rooms must be a positive integer.")
     if payload.get("fare_type", "normal") not in {"old", "normal", "deluxe", "super_deluxe"}:
@@ -169,6 +187,7 @@ def validate_payload(payload: Any) -> dict:
         if not isinstance(payload["travel_type"], str) or not payload["travel_type"].strip():
             raise RequestValidationError("travel_type must be a non-empty string.")
 
+    # Merge defaults with user values and trim whitespace on strings before returning the clean request dict.
     normalized = {**OPTIONAL_DEFAULTS, **payload}
     if "top_k" not in payload:
         normalized["top_k"] = max(12, payload["number_of_days"] * 3)
@@ -181,9 +200,11 @@ def validate_payload(payload: Any) -> dict:
     return normalized
 
 
+# Recursively converts dataclasses, dates, numpy numbers, and NaN/Inf floats into plain JSON-safe Python values.
 def to_json_safe(value: Any) -> Any:
     if value is None or isinstance(value, (str, bool, int)):
         return value
+    # Replace NaN or infinite floats with None so strict JSON serialization never crashes.
     if isinstance(value, float):
         return value if math.isfinite(value) else None
     if isinstance(value, (datetime, date, time)):
@@ -194,6 +215,7 @@ def to_json_safe(value: Any) -> Any:
         return {str(key): to_json_safe(item) for key, item in value.items()}
     if isinstance(value, (list, tuple, set)):
         return [to_json_safe(item) for item in value]
+    # Convert numpy arrays and numpy scalar types to native Python lists and scalars.
     if hasattr(value, "tolist"):
         return to_json_safe(value.tolist())
     if hasattr(value, "item"):
@@ -201,8 +223,10 @@ def to_json_safe(value: Any) -> Any:
     raise TypeError(f"Value of type {type(value).__name__} is not JSON serializable.")
 
 
+# Validates user trip preferences, resolves destination coordinates, runs ItineraryService, and returns the itinerary dict.
 def generate_itinerary(payload: dict, service_factory=None, ranker_factory=None) -> dict:
     request = validate_payload(payload)
+    # If the user asked for an automatic destination suggestion, pick the highest-ranked destination first.
     if request["destination"].lower() in {"auto", "suggest", "any", "recommended"}:
         if ranker_factory is None:
             from models.recommendation.recommendation_ranker import RecommendationRanker
@@ -222,6 +246,7 @@ def generate_itinerary(payload: dict, service_factory=None, ranker_factory=None)
                 request["user_latitude"] = suggested["latitude"]
                 request["user_longitude"] = suggested["longitude"]
 
+    # Fill in missing destination coordinates from the trained catalog when the caller did not supply them.
     if request.get("user_latitude") is None or request.get("user_longitude") is None:
         if ranker_factory is None:
             from models.recommendation.recommendation_ranker import RecommendationRanker
@@ -233,6 +258,7 @@ def generate_itinerary(payload: dict, service_factory=None, ranker_factory=None)
         if not coords:
             raise RequestValidationError("Destination coordinates are unavailable in the trained catalog.")
         request["user_latitude"], request["user_longitude"] = coords
+    # Instantiate ItineraryService and generate the complete transport, hotel, budget, and daily schedule plan.
     if service_factory is None:
         from services.itinerary_service import ItineraryService
         service_factory = ItineraryService
@@ -259,13 +285,16 @@ def generate_itinerary(payload: dict, service_factory=None, ranker_factory=None)
         fare_type=request["fare_type"],
         **extra_kwargs,
     )
+    # Convert the result to pure JSON types and verify it includes the expected final_itinerary object.
     safe_result = to_json_safe(result)
     if not isinstance(safe_result, dict) or not isinstance(safe_result.get("final_itinerary"), dict):
         raise TypeError("Itinerary service returned an invalid response shape.")
     return safe_result
 
 
+# Routes an HTTP method and URL path to the matching handler and returns an (http_status_code, response_dict) tuple.
 def dispatch(method: str, path: str, body: Any = None, service_factory=None, ranker_factory=None):
+    # Health check endpoint: returns 200 OK when ML modules are installed, or 503 if dependencies are missing.
     if method == "GET" and path == "/health":
         missing = missing_runtime_dependencies()
         if missing:
@@ -276,6 +305,7 @@ def dispatch(method: str, path: str, body: Any = None, service_factory=None, ran
                 "install_command": ".\\.venv\\Scripts\\python.exe -m pip install -r requirements.txt",
             }
         return 200, {"status": "ok", "service": "smarttrip-itinerary"}
+    # Destination check endpoint: verifies whether a destination is supported or suggests one automatically.
     if method == "POST" and path == "/validate-destination":
         try:
             return 200, validate_destination(body, ranker_factory=ranker_factory)
@@ -287,14 +317,17 @@ def dispatch(method: str, path: str, body: Any = None, service_factory=None, ran
                 return 422, {"error": str(exc)}
             logger.exception("Destination validation failed")
             return 500, {"error": "Destination validation failed."}
+    # Catalog endpoint: returns all cleaned districts, destinations, attractions, hotels, and bus routes.
     if method == "GET" and path == "/catalog":
         try:
             return 200, get_catalog()
         except Exception:
             logger.exception("Travel catalog loading failed")
             return 500, {"error": "Travel catalog is unavailable."}
+    # Return 404 Not Found for any route other than POST /generate-itinerary.
     if method != "POST" or path != "/generate-itinerary":
         return 404, {"error": "Not found."}
+    # Main itinerary generation endpoint: translates domain errors into clear 422 user-facing error messages.
     try:
         return 200, generate_itinerary(body, service_factory=service_factory, ranker_factory=ranker_factory)
     except RequestValidationError as exc:
@@ -320,7 +353,9 @@ def dispatch(method: str, path: str, body: Any = None, service_factory=None, ran
         return 500, {"error": "Itinerary generation failed."}
 
 
+# HTTP request handler class that reads incoming JSON requests and sends JSON responses via dispatch().
 class ItineraryHandler(BaseHTTPRequestHandler):
+    # Serializes a response dictionary to UTF-8 JSON bytes and writes HTTP status and headers to the client socket.
     def _respond(self, status: int, payload: dict):
         body = json.dumps(payload, allow_nan=False).encode("utf-8")
         self.send_response(status)
@@ -329,10 +364,12 @@ class ItineraryHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    # Handles HTTP GET requests such as /health and /catalog.
     def do_GET(self):
         status, payload = dispatch("GET", self.path)
         self._respond(status, payload)
 
+    # Parses the JSON request body and handles HTTP POST requests such as /validate-destination and /generate-itinerary.
     def do_POST(self):
         try:
             length = int(self.headers.get("Content-Length", "0"))
@@ -343,10 +380,12 @@ class ItineraryHandler(BaseHTTPRequestHandler):
         status, payload = dispatch("POST", self.path, body)
         self._respond(status, payload)
 
+    # Prints concise request access logs prefixed with [smarttrip-ai] to standard output.
     def log_message(self, format, *args):
         print("[smarttrip-ai] " + format % args)
 
 
+# Verifies runtime dependencies and starts the multi-threaded Smart Trip AI HTTP server loop.
 def main():
     missing = missing_runtime_dependencies()
     if missing:
@@ -355,6 +394,7 @@ def main():
             "From ai_agent run .\\.venv\\Scripts\\python.exe -m pip install -r requirements.txt, "
             "then .\\.venv\\Scripts\\python.exe -u -m http_service."
         )
+    # Bind the server to the configured host and port and listen for requests until stopped.
     host = os.getenv("AI_AGENT_HOST", "127.0.0.1")
     port = int(os.getenv("AI_AGENT_PORT", "8001"))
     server = ThreadingHTTPServer((host, port), ItineraryHandler)
@@ -362,5 +402,6 @@ def main():
     server.serve_forever()
 
 
+# Launch the HTTP service when run directly with python -m http_service.
 if __name__ == "__main__":
     main()

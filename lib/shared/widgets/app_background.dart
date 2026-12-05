@@ -1,5 +1,9 @@
+// This shared widget renders a soft pastel gradient background with glowing circular color blobs.
+// Authentication and onboarding screens wrap their content inside AppBackground for a modern visual look.
+
 import 'package:flutter/material.dart';
 
+// Stateless wrapper widget that paints a gradient backdrop behind its child widget.
 class AppBackground extends StatelessWidget {
   final Widget child;
 
@@ -8,11 +12,13 @@ class AppBackground extends StatelessWidget {
     required this.child,
   });
 
+  // Builds the full-screen gradient container layered with decorative blurred circles and the screen content.
   @override
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
       height: double.infinity,
+      // Diagonal pastel gradient blending soft slate, sky blue, and mint tones.
       decoration: const BoxDecoration(
         gradient: LinearGradient(
           colors: [
@@ -25,9 +31,9 @@ class AppBackground extends StatelessWidget {
         ),
       ),
       child: Stack(
-        fit: StackFit.expand, // Ensures the stack fills the entire screen
+        fit: StackFit.expand,
         children: [
-          // Top blue ambient glow
+          // Top-right sky-blue decorative glow circle.
           Positioned(
             top: -120,
             right: -100,
@@ -36,7 +42,7 @@ class AppBackground extends StatelessWidget {
               color: const Color(0xFF38BDF8),
             ),
           ),
-          // Bottom green ambient glow
+          // Bottom-left emerald-green decorative glow circle.
           Positioned(
             bottom: -140,
             left: -120,
@@ -45,7 +51,7 @@ class AppBackground extends StatelessWidget {
               color: const Color(0xFF34D399),
             ),
           ),
-          // Center subtle purple AI glow
+          // Middle-left soft indigo accent glow circle.
           Positioned(
             top: 250,
             left: -80,
@@ -54,15 +60,14 @@ class AppBackground extends StatelessWidget {
               color: const Color(0xFF818CF8),
             ),
           ),
-          // Content
+          // Foreground page content placed above the decorative background layers.
           child,
         ],
       ),
     );
   }
 
-
-
+  // Helper method that creates a translucent circular container with a wide blurred shadow glow.
   Widget _softBlob({
     required double size,
     required Color color,

@@ -1,3 +1,7 @@
+// This service manages the multi-turn AI chat conversation for planning trips in Smart Trip AI.
+// It extracts trip preferences from each user message, answers general catalog questions, validates
+// that destinations are inside supported Nepal districts, checks trip/budget limits, and decides when to generate an itinerary.
+
 import { analyzeMessage, hasCompleteTripPreferences } from "./messageAnalyzer.js";
 import { reasonNextStep, generateAiResponse } from "./reasoningEngine.js";
 import { getCoordinates } from "./APIServices/geocodingService.js";
@@ -16,6 +20,7 @@ import {
   isTripTooLong,
 } from "../utils/tripLimits.js";
 
+// Maps a calendar date to one of Nepal's four travel seasons (spring, monsoon, autumn, or winter).
 const seasonForDate = (date) => {
   const month = date.getMonth() + 1;
   if (month >= 3 && month <= 5) return "spring";
@@ -24,6 +29,7 @@ const seasonForDate = (date) => {
   return "winter";
 };
 
+// Converts numbers or shorthand strings like "30k" or "25,000" into a finite JavaScript number, or null if invalid.
 const asFiniteNumber = (value) => {
   if (typeof value === "number" && Number.isFinite(value)) return value;
   if (typeof value !== "string") return null;
@@ -33,6 +39,7 @@ const asFiniteNumber = (value) => {
   return Number.isFinite(parsed) ? parsed * multiplier : null;
 };
 
+// Parses a value as a rounded integer and returns it only if it falls within [minimum, maximum].
 const asBoundedInt = (value, minimum, maximum) => {
   const parsed = asFiniteNumber(value);
   if (parsed === null) return null;
@@ -40,6 +47,7 @@ const asBoundedInt = (value, minimum, maximum) => {
   return rounded >= minimum && rounded <= maximum ? rounded : null;
 };
 
+// Normalizes raw trip preference fields (travelers, duration, NPR budget, and coordinates) into clean numeric values.
 export const coerceTripPreferences = (preferences = {}) => {
   const next = { ...preferences };
   const travelers = asBoundedInt(next.travelers, 1, 20);
@@ -57,6 +65,7 @@ export const coerceTripPreferences = (preferences = {}) => {
   return next;
 };
 
+// Fills in default origin (Kathmandu), current season, and default trip duration when the user has not specified them.
 export const applyAgentDefaults = (preferences = {}, { now = new Date() } = {}) => {
   const configuredDays = Number.isInteger(config.defaultTripDays) && config.defaultTripDays >= 1 && config.defaultTripDays <= MAX_TRIP_DAYS
     ? config.defaultTripDays
@@ -72,12 +81,11 @@ export const applyAgentDefaults = (preferences = {}, { now = new Date() } = {}) 
   };
 };
 
-/**
- * Orchestrates the AI-Agent Conversation Flow
- */
+// Loads an existing conversation for the user by ID (or active "collecting" session), or creates a new chat with a greeting.
 export const getOrCreateConversation = async (userId, conversationId = null) => {
   let conversation;
 
+  // Look up the requested conversation ID, or find the user's open trip-planning conversation.
   if (conversationId) {
     conversation = await Conversation.findOne({ _id: conversationId, userId });
   } else {
@@ -87,6 +95,7 @@ export const getOrCreateConversation = async (userId, conversationId = null) => 
     });
   }
 
+  // Start a brand-new conversation document with a friendly welcome message if none exists.
   if (!conversation) {
     conversation = await Conversation.create({
       userId,
@@ -103,14 +112,11 @@ export const getOrCreateConversation = async (userId, conversationId = null) => 
   return conversation;
 };
 
-/**
- * Main AI Agent Logic
- */
+// Processes a single user chat message, updates conversation memory, validates preferences, and returns the AI's reply and status.
 export const processAgentMessage = async (userId, userMessage, conversationId = null) => {
-  // 1. Memory Manager: Load state
   const conv = await getOrCreateConversation(userId, conversationId);
 
-  // 2. Message Analyzer: NLU parsing with Gemini
+  // Extract updated trip preferences and user intent from the new chat message.
   const nluResult = await analyzeMessage(userMessage, conv.preferences);
   const previousAssistantMessage = [...(conv.messages ?? [])]
     .reverse()
@@ -121,6 +127,7 @@ export const processAgentMessage = async (userId, userMessage, conversationId = 
   const shortRetryFollowup = /^(?:so|okay|ok|yes|try again|please try|can you try|could you try|retry)[.!?,\s]*$/i
     .test(String(userMessage).trim());
   const priorPreferences = conv.preferences?.toObject?.() ?? conv.preferences ?? {};
+  // If the previous itinerary attempt failed and the user asks what went wrong, explain clearly without losing saved preferences.
   if (previousGenerationFailed && asksWhyGenerationFailed) {
     const destination = priorPreferences.destination || nluResult.preferences.destination || "your destination";
     const aiReply = `I found activities for ${destination}, but the itinerary scheduler rejected the plan because they did not fit its daily time slots. Your trip details are still saved. I should retry with a more flexible schedule instead of sending you a list of attractions.`;
@@ -135,19 +142,16 @@ export const processAgentMessage = async (userId, userMessage, conversationId = 
       conversationId: conv._id,
     };
   }
+  // Treat short retry confirmations like "ok try again" as a planning intent when full preferences are already saved.
   if (previousGenerationFailed && shortRetryFollowup &&
       priorPreferences.destination && Number(priorPreferences.budget?.amount) > 0 &&
       Number(priorPreferences.travelers) > 0 && priorPreferences.interests?.length) {
-    // A brief acknowledgement after a failed generation means retry with the
-    // saved trip details; it is not a request for unrelated catalog prose.
     nluResult.isGeneralQuestion = false;
     nluResult.userIntent = "planning";
   }
   nluResult.preferences = applyAgentDefaults(nluResult.preferences);
 
-  // Informational questions should not trigger destination validation or
-  // geocoding. Complete trip briefs still go to itinerary generation even when
-  // they are worded as questions ("can you plan...").
+  // Answer general Nepal travel questions from the synced catalog when the user is asking for info rather than generating a trip.
   const shouldGenerateItinerary = hasCompleteTripPreferences(nluResult.preferences) &&
     nluResult.userIntent === "planning";
   if ((nluResult.isGeneralQuestion || nluResult.userIntent === "questioning") && !shouldGenerateItinerary) {
@@ -170,8 +174,7 @@ export const processAgentMessage = async (userId, userMessage, conversationId = 
     };
   }
 
-  // Confirm scope against the Python recommendation catalog. The ranker owns
-  // destination-to-district mapping; Node keeps no duplicate destination list.
+  // Validate the chosen destination with the Python AI service (using geocoding fallback if needed) to ensure it is in the 7 trained districts.
   const destinationChanged =
     nluResult.preferences.destination &&
     nluResult.preferences.destination !== conv.preferences.destination;
@@ -201,6 +204,7 @@ export const processAgentMessage = async (userId, userMessage, conversationId = 
         nluResult.preferences.lon = validation.longitude;
       }
     } catch (error) {
+      // Politely inform the user and revert destination if they asked for a place outside our trained Nepal districts.
       if (error.statusCode === 422 && error.message.startsWith("Requested destination is outside")) {
         const aiReply = `Sorry, I can only build itineraries for destinations inside these trained districts: ${TRAINED_DISTRICT_NAMES.join(", ")}. Please choose a place within one of them.`;
         nluResult.preferences.destination = destinationChanged ? (conv.preferences.destination || null) : null;
@@ -215,12 +219,10 @@ export const processAgentMessage = async (userId, userMessage, conversationId = 
           conversationId: conv._id,
         };
       }
-      // If Python is temporarily unavailable, preserve the conversation and
-      // let the normal generation path return its controlled service error.
     }
   }
 
-  // 3. Data Validation & Enrichment
+  // Ensure coordinates and conversation title are updated whenever a valid destination is present.
   if (nluResult.preferences.destination) {
     const requestedDestination = nluResult.preferences.destination;
     if (!Number.isFinite(nluResult.preferences.lat) || !Number.isFinite(nluResult.preferences.lon)) {
@@ -234,7 +236,7 @@ export const processAgentMessage = async (userId, userMessage, conversationId = 
     conv.title = `Trip to ${requestedDestination}`;
   }
 
-  // 4. Planning limits: short trips only (<= 1 month) and a realistic budget.
+  // Enforce maximum trip length and minimum realistic NPR budget before proceeding to generation.
   const limitReply = checkTripLimits(nluResult.preferences);
   if (limitReply) {
     conv.preferences = limitReply.preferences;
@@ -249,16 +251,14 @@ export const processAgentMessage = async (userId, userMessage, conversationId = 
     };
   }
 
-  // 5. Update Memory
+  // Save the updated preferences and user message, then decide whether we still need missing fields or are ready to generate.
   conv.preferences = nluResult.preferences;
 
   conv.messages.push({ sender: 'user', text: userMessage });
 
-  // 5. Reasoning Engine: Evaluate state
   const reasoning = reasonNextStep(nluResult);
 
-  // 6. Response Generator: LLM wording grounded in trained districts,
-  // falling back to the deterministic question list if the model refuses.
+  // Polish the follow-up question with the LLM so the chat feels natural while keeping the base template as a safe fallback.
   const draftReply = generateAiResponse(reasoning);
   let aiReply = draftReply;
   if (reasoning.status !== "READY_FOR_GENERATION") {
@@ -285,11 +285,7 @@ export const processAgentMessage = async (userId, userMessage, conversationId = 
   };
 };
 
-/**
- * Enforce SmartTrip's planning limits on the gathered preferences. Returns a
- * friendly reply (and preferences with the offending value cleared so the
- * user can supply a new one) or null when the trip is plannable.
- */
+// Checks if the requested trip duration is too long or the NPR budget is unrealistically low, returning an error reply if so.
 export const checkTripLimits = (preferences = {}) => {
   const days = asFiniteNumber(preferences.duration?.value);
   if (isTripTooLong(days)) {
@@ -311,8 +307,8 @@ export const checkTripLimits = (preferences = {}) => {
   return null;
 };
 
+// Detects when the user is asking why a previous itinerary generation failed (for example, "what went wrong?").
 export const isGenerationFailureQuestion = (message = "") =>
   /\bwhy\s+(?:can(?:not|['’]t)|could(?:not|n['’]t)|did(?:not|n['’]t))\s+you\b|\bwhat\s+(?:went wrong|happened)\b|\bwhy\s+(?:did|does)\s+(?:the\s+)?(?:itinerary|trip|plan)\s+(?:fail|not work)\b/i
     .test(String(message).trim());
-
 

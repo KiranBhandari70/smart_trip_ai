@@ -1,8 +1,11 @@
+# This test file checks the Budget Genetic Algorithm (BudgetGA) that estimates and optimizes trip costs in NPR.
+# It verifies that hotel and bus costs stay fixed from real data, unknown entry fees are tracked, and budgets never go negative.
 import unittest
 
 from models.optimization.budget_ga import BudgetGA
 
 
+# Helper function that creates a small multi-day sample itinerary for testing budget calculations.
 def sample_itinerary(items=None, days=2):
     items = items or []
     return {
@@ -14,10 +17,13 @@ def sample_itinerary(items=None, days=2):
     }
 
 
+# Groups unit tests that verify BudgetGA math, fixed real-world prices, and budget cap behavior.
 class BudgetGACorrectnessTests(unittest.TestCase):
+    # Creates a lightweight BudgetGA instance before each test so tests run quickly.
     def setUp(self):
         self.ga = BudgetGA(population_size=4, generations=1, elite_size=1)
 
+    # Checks that per-person and per-day costs add up accurately and attractions without a known price are flagged.
     def test_estimate_arithmetic_and_unknown_attraction_fee(self):
         itinerary = sample_itinerary([
             {"attraction_id": "fee-unknown"},
@@ -41,6 +47,7 @@ class BudgetGACorrectnessTests(unittest.TestCase):
         self.assertEqual(estimate["unpriced_attraction_ids"], ["fee-unknown"])
         self.assertIsNone(self.ga._get_attraction_cost({"name": "unpriced"}))
 
+    # Checks that real hotel room totals and official bus fares multiplied by travelers remain fixed during GA optimization.
     def test_selected_room_and_nights_and_transport_travelers_are_fixed(self):
         itinerary = sample_itinerary(days=3)
         baseline = self.ga.estimate_base_budget(
@@ -77,6 +84,7 @@ class BudgetGACorrectnessTests(unittest.TestCase):
         self.assertEqual(allocated["accommodation"], 700)
         self.assertEqual(allocated["transport"], 160)
 
+    # Checks that if no bus fare is available for a route, transport cost stays 0 instead of guessing a fake daily number.
     def test_unavailable_route_fare_does_not_get_replaced_by_per_day_guess(self):
         estimate = self.ga.estimate_base_budget(
             sample_itinerary(days=7),
@@ -88,6 +96,7 @@ class BudgetGACorrectnessTests(unittest.TestCase):
         )
         self.assertEqual(estimate["transport"], 0)
 
+    # Checks that when a trip costs much less than the user's budget, leftover money is kept as remaining budget instead of inflating costs.
     def test_under_budget_estimate_leaves_remainder_unallocated(self):
         result = self.ga.optimize(
             sample_itinerary(), user_budget=10_000, travelers=1,
@@ -102,6 +111,7 @@ class BudgetGACorrectnessTests(unittest.TestCase):
         self.assertEqual(budget["optimized_budget"]["attractions"], 0)
         self.assertFalse(budget["budget_semantics"]["optimized_is_actual_spending"])
 
+    # Checks that even when user budget is tight, no spending category becomes negative and total allocation stays within budget.
     def test_no_negative_allocations_and_overflow_is_capped(self):
         result = self.ga.optimize(
             sample_itinerary(), user_budget=50, travelers=1,
@@ -114,6 +124,7 @@ class BudgetGACorrectnessTests(unittest.TestCase):
         self.assertTrue(all(budget[key] >= 0 for key in self.ga.CATEGORIES))
         self.assertLessEqual(budget["total"], 50.01)
 
+    # Checks that when fixed hotel cost alone is higher than the user's entire budget, optimization fails with a clear reason.
     def test_fixed_cost_over_user_budget_is_reported(self):
         result = self.ga.optimize(
             sample_itinerary(), user_budget=20,

@@ -1,9 +1,15 @@
+# Official DoTM bus route lookup table (RouteMatrix) for Smart Trip AI.
+# Loads Nepal Department of Transport Management (DoTM) routes from CSV and builds
+# a fast dictionary lookup table of distances and official bus fares between cities.
+# Used by BeamSearch and transport services to find direct and connecting bus legs.
+
 from pathlib import Path
 from typing import Optional
 
 import pandas as pd
 
 
+# Locate the ai_agent root folder and the official transport CSV dataset path.
 BASE_DIR = Path(__file__).resolve().parents[2]
 
 TRANSPORT_FILE = (
@@ -14,15 +20,11 @@ TRANSPORT_FILE = (
 )
 
 
+# Stores and queries the origin-to-destination bus route and fare matrix.
+# Loads the validated transport CSV once and answers fast route lookups by city names.
 class RouteMatrix:
-    """
-    Searchable route matrix built from the official
-    DoTM passenger transportation dataset.
 
-    No transport records are created here.
-    Every route comes directly from transport.csv.
-    """
-
+    # Columns that must exist in transport.csv so fare and distance lookups never fail.
     REQUIRED_COLUMNS = [
         "dotm_route_id",
         "transport_type",
@@ -40,32 +42,36 @@ class RouteMatrix:
         "collected_date",
     ]
 
+    # Initializes the RouteMatrix by checking the CSV file, loading rows, and indexing routes.
+    # Input: optional transport_file path pointing to the DoTM routes CSV.
     def __init__(
         self,
         transport_file: Path = TRANSPORT_FILE,
     ):
         self.transport_file = Path(transport_file)
 
+        # Raise an error immediately if the transport dataset file is missing on disk.
         if not self.transport_file.exists():
             raise FileNotFoundError(
                 f"Transport dataset not found:\n"
                 f"{self.transport_file}"
             )
 
+        # Load the cleaned DataFrame and build the nested origin->destination lookup dictionary.
         self.data = self._load_data()
 
         self._matrix = self._build_matrix()
 
-    # ------------------------------------------------------------------
-    # Loading
-    # ------------------------------------------------------------------
 
+    # Reads the transport CSV, checks that all required columns exist, and trims city names.
+    # Returns: a cleaned pandas DataFrame of official bus routes.
     def _load_data(self) -> pd.DataFrame:
 
         df = pd.read_csv(
             self.transport_file
         )
 
+        # Verify every expected fare and route metadata column is present in the CSV.
         missing = [
             column
             for column in self.REQUIRED_COLUMNS
@@ -78,6 +84,7 @@ class RouteMatrix:
                 + "\n".join(missing)
             )
 
+        # Copy data and strip extra spaces from origin and destination strings.
         df = df.copy()
 
         df["origin"] = (
@@ -94,14 +101,14 @@ class RouteMatrix:
 
         return df
 
-    # ------------------------------------------------------------------
-    # Matrix construction
-    # ------------------------------------------------------------------
 
+    # Builds a two-level dictionary matrix[origin][destination] for instant O(1) route lookup.
+    # Returns: nested dictionary mapping normalized origin and destination names to route info.
     def _build_matrix(self) -> dict:
 
         matrix = {}
 
+        # Loop through every route row and store its dictionary under normalized city keys.
         for _, row in self.data.iterrows():
 
             origin_key = self._normalize(
@@ -121,10 +128,9 @@ class RouteMatrix:
 
         return matrix
 
-    # ------------------------------------------------------------------
-    # Normalization
-    # ------------------------------------------------------------------
 
+    # Cleans a city name by lowercasing it and collapsing extra spaces for case-insensitive matching.
+    # Input: raw location string; Returns: normalized lowercase string.
     @staticmethod
     def _normalize(value: str) -> str:
 
@@ -137,22 +143,17 @@ class RouteMatrix:
             )
         )
 
-    # ------------------------------------------------------------------
-    # Route lookup
-    # ------------------------------------------------------------------
 
+    # Looks up a direct route from origin to destination in the prebuilt matrix.
+    # Inputs: origin city name and destination city name.
+    # Returns: copy of the route dictionary if found, or None if no direct route exists.
     def get_route(
         self,
         origin: str,
         destination: str,
     ) -> Optional[dict]:
-        """
-        Return the official DoTM route between origin
-        and destination.
 
-        Returns None when no direct route exists.
-        """
-
+        # Normalize both city names before searching the lookup dictionary.
         origin_key = self._normalize(origin)
         destination_key = self._normalize(destination)
 
@@ -166,47 +167,35 @@ class RouteMatrix:
         if route is None:
             return None
 
+        # Return a shallow copy so callers cannot accidentally mutate internal matrix data.
         return dict(route)
 
-    # ------------------------------------------------------------------
-    # Reverse lookup
-    # ------------------------------------------------------------------
 
+    # Checks for a route listed in the opposite direction (destination to origin).
+    # Useful when the dataset records A->B and a traveler wants to travel B->A on the same road.
+    # Inputs: origin and destination strings; Returns: route dictionary or None.
     def get_reverse_route(
         self,
         origin: str,
         destination: str,
     ) -> Optional[dict]:
-        """
-        Look for the reverse direction.
-
-        Example:
-            Kathmandu -> Pokhara
-
-        if unavailable, checks:
-            Pokhara -> Kathmandu
-        """
 
         return self.get_route(
             destination,
             origin,
         )
 
-    # ------------------------------------------------------------------
-    # Routes from origin
-    # ------------------------------------------------------------------
 
+    # Finds all outgoing bus routes starting from a given origin city.
+    # Input: origin city string; Returns: filtered DataFrame of all routes leaving that city.
     def get_routes_from(
         self,
         origin: str,
     ) -> pd.DataFrame:
-        """
-        Return every official DoTM route departing
-        from the specified origin.
-        """
 
         origin_key = self._normalize(origin)
 
+        # Match rows whose normalized origin equals the requested starting city.
         mask = (
             self.data["origin"]
             .map(self._normalize)
@@ -218,23 +207,19 @@ class RouteMatrix:
             .reset_index(drop=True)
         )
 
-    # ------------------------------------------------------------------
-    # Routes to destination
-    # ------------------------------------------------------------------
 
+    # Finds all incoming bus routes arriving at a given destination city.
+    # Input: destination city string; Returns: filtered DataFrame of routes ending there.
     def get_routes_to(
         self,
         destination: str,
     ) -> pd.DataFrame:
-        """
-        Return every official DoTM route arriving
-        at the specified destination.
-        """
 
         destination_key = self._normalize(
             destination
         )
 
+        # Match rows whose normalized destination equals the requested arrival city.
         mask = (
             self.data["destination"]
             .map(self._normalize)
@@ -246,18 +231,13 @@ class RouteMatrix:
             .reset_index(drop=True)
         )
 
-    # ------------------------------------------------------------------
-    # All destinations from origin
-    # ------------------------------------------------------------------
 
+    # Lists all unique destination cities directly reachable from the given origin.
+    # Input: origin city string; Returns: list of unique destination city names.
     def get_destinations(
         self,
         origin: str,
     ) -> list[str]:
-        """
-        Return destinations reachable directly from
-        an origin according to DoTM data.
-        """
 
         routes = self.get_routes_from(origin)
 
@@ -267,10 +247,9 @@ class RouteMatrix:
             .tolist()
         )
 
-    # ------------------------------------------------------------------
-    # All origins
-    # ------------------------------------------------------------------
 
+    # Lists every unique origin city available in the transport dataset.
+    # Returns: list of unique origin city strings.
     def get_origins(self) -> list[str]:
 
         return (
@@ -279,10 +258,9 @@ class RouteMatrix:
             .tolist()
         )
 
-    # ------------------------------------------------------------------
-    # All destinations
-    # ------------------------------------------------------------------
 
+    # Lists every unique destination city available in the transport dataset.
+    # Returns: list of unique destination city strings.
     def get_all_destinations(self) -> list[str]:
 
         return (
@@ -291,10 +269,9 @@ class RouteMatrix:
             .tolist()
         )
 
-    # ------------------------------------------------------------------
-    # Direct route check
-    # ------------------------------------------------------------------
 
+    # Checks whether a direct route exists from origin to destination.
+    # Inputs: origin and destination city names; Returns: True if found, False otherwise.
     def has_route(
         self,
         origin: str,
@@ -309,10 +286,9 @@ class RouteMatrix:
             is not None
         )
 
-    # ------------------------------------------------------------------
-    # Matrix statistics
-    # ------------------------------------------------------------------
 
+    # Computes high-level summary numbers about the loaded DoTM route table.
+    # Returns: dictionary with total routes, unique cities, and min/max route distances.
     def statistics(self) -> dict:
 
         return {
@@ -332,10 +308,7 @@ class RouteMatrix:
         }
 
 
-# ----------------------------------------------------------------------
-# Manual test
-# ----------------------------------------------------------------------
-
+# Standalone terminal test script to inspect route statistics and sample lookups.
 if __name__ == "__main__":
 
     print("=" * 80)
@@ -352,9 +325,6 @@ if __name__ == "__main__":
     for key, value in stats.items():
         print(f"{key}: {value}")
 
-    # --------------------------------------------------------------
-    # Test a real route from the dataset
-    # --------------------------------------------------------------
 
     route = matrix.get_route(
         "Kakadbhitta",
@@ -397,9 +367,6 @@ if __name__ == "__main__":
     else:
         print("Direct route not found.")
 
-    # --------------------------------------------------------------
-    # Test routes from Kathmandu
-    # --------------------------------------------------------------
 
     kathmandu_routes = matrix.get_routes_from(
         "Kathmandu"
@@ -423,9 +390,6 @@ if __name__ == "__main__":
         .to_string(index=False)
     )
 
-    # --------------------------------------------------------------
-    # Test direct route
-    # --------------------------------------------------------------
 
     print("\nDIRECT ROUTE CHECK")
     print("-" * 80)

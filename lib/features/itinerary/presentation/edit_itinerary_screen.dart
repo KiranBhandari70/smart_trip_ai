@@ -1,3 +1,6 @@
+// Screen that allows users to edit a trip's title, summary, and daily activities in Smart Trip AI.
+// Recalculates attraction budgets, resorts daily schedules chronologically, and saves changes to the backend.
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../authentication/providers/auth_provider.dart';
@@ -6,6 +9,7 @@ import '../models/trip_model.dart';
 import '../providers/trip_provider.dart';
 import '../widgets/itinerary_map_card.dart';
 
+// Stateful widget that opens an editable form for an existing or newly generated itinerary.
 class EditItineraryScreen extends StatefulWidget {
   final Map<String, dynamic> itinerary;
 
@@ -15,6 +19,7 @@ class EditItineraryScreen extends StatefulWidget {
   State<EditItineraryScreen> createState() => _EditItineraryScreenState();
 }
 
+// State class managing form text controllers, local editable day copies, and save requests.
 class _EditItineraryScreenState extends State<EditItineraryScreen> {
   late TextEditingController _titleController;
   late TextEditingController _summaryController;
@@ -22,6 +27,7 @@ class _EditItineraryScreenState extends State<EditItineraryScreen> {
   int _nextLocalId = 1;
   bool _isSaving = false;
 
+  // Initializes text controllers and deep-copies daily activities so edits stay local until saved.
   @override
   void initState() {
     super.initState();
@@ -31,6 +37,7 @@ class _EditItineraryScreenState extends State<EditItineraryScreen> {
     _summaryController = TextEditingController(
       text: widget.itinerary['summary']?.toString() ?? '',
     );
+    // Copy each day's activities with unique local keys and preserve non-activity schedule items like meals.
     final rawDays = widget.itinerary['days'] is List
         ? widget.itinerary['days'] as List
         : const [];
@@ -57,6 +64,7 @@ class _EditItineraryScreenState extends State<EditItineraryScreen> {
     }).toList();
   }
 
+  // Disposes text editing controllers when leaving the edit screen.
   @override
   void dispose() {
     _titleController.dispose();
@@ -64,12 +72,14 @@ class _EditItineraryScreenState extends State<EditItineraryScreen> {
     super.dispose();
   }
 
+  // Rebuilds daily schedules, updates the budget breakdown, and saves or updates the trip on the server.
   Future<void> _handleUpdate() async {
     if (_isSaving) return;
     final auth = Provider.of<AuthProvider>(context, listen: false);
     final tripProvider = Provider.of<TripProvider>(context, listen: false);
     final chatProvider = Provider.of<ChatProvider>(context, listen: false);
 
+    // Ensure the user is still logged in before making an API call.
     if (auth.token == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text("Session expired. Please sign in again.")),
@@ -84,6 +94,7 @@ class _EditItineraryScreenState extends State<EditItineraryScreen> {
     try {
       double totalAttractionsPerPerson = 0;
 
+      // Clean temporary keys, sum up attraction costs, and merge activities back into the daily schedule.
       final updatedDays = _days.map((day) {
         final rawActs = day['activities'] is List
             ? day['activities'] as List
@@ -111,6 +122,7 @@ class _EditItineraryScreenState extends State<EditItineraryScreen> {
           return copy;
         }).toList();
 
+        // Keep breakfast and other meal/return events so the full timeline stays intact.
         final breakfastItems = nonActivitySchedule
             .where(
               (item) =>
@@ -126,6 +138,7 @@ class _EditItineraryScreenState extends State<EditItineraryScreen> {
             )
             .toList();
 
+        // Convert each edited activity into a schedule timeline item.
         final activitySchedule = acts
             .map(
               (act) => <String, dynamic>{
@@ -151,6 +164,7 @@ class _EditItineraryScreenState extends State<EditItineraryScreen> {
             )
             .toList();
 
+        // Sort both the activities list and combined daily timeline by start time.
         final sortedActs = sortScheduleChronologically(acts);
         final combinedSchedule = sortScheduleChronologically([
           ...breakfastItems,
@@ -165,6 +179,7 @@ class _EditItineraryScreenState extends State<EditItineraryScreen> {
         };
       }).toList();
 
+      // Recompute the total trip budget using the updated attraction costs and traveler count.
       final travelers =
           (widget.itinerary['preferences'] is Map
                   ? widget.itinerary['preferences']['travelers']
@@ -206,10 +221,12 @@ class _EditItineraryScreenState extends State<EditItineraryScreen> {
         estimatedBudget = existingBreakdown['total'] as num;
       }
 
+      // Check whether this trip already has a saved MongoDB ID or needs to be created first.
       final rawId = widget.itinerary['_id']?.toString().trim();
       final hasValidId =
           rawId != null && rawId.isNotEmpty && rawId != 'null';
 
+      // Assemble the request payload with edited title, summary, days, and preserved trip sections.
       final updatePayload = <String, dynamic>{
         'title': _titleController.text.trim().isEmpty
             ? formatTripDisplayTitle(
@@ -250,6 +267,7 @@ class _EditItineraryScreenState extends State<EditItineraryScreen> {
               widget.itinerary['aiResult']['transportation'],
       };
 
+      // Update the existing database record or save it as a new trip if unsaved.
       final Map<String, dynamic> result;
       if (hasValidId) {
         result = await tripProvider.updateTrip(
@@ -265,6 +283,7 @@ class _EditItineraryScreenState extends State<EditItineraryScreen> {
       }
 
       if (!mounted) return;
+      // Sync the updated trip back to ChatProvider and return it to the previous screen.
       if (result['success'] == true && result['data'] is Map) {
         final serverTrip = Map<String, dynamic>.from(result['data'] as Map);
         final mergedTrip = <String, dynamic>{
@@ -302,12 +321,14 @@ class _EditItineraryScreenState extends State<EditItineraryScreen> {
     }
   }
 
+  // Builds the main edit screen UI with title, summary, day cards, and save buttons.
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: const Text("Edit Itinerary"),
         actions: [
+          // Top-right Save action button with loading spinner while saving.
           TextButton.icon(
             onPressed: _isSaving ? null : _handleUpdate,
             icon: _isSaving
@@ -331,6 +352,7 @@ class _EditItineraryScreenState extends State<EditItineraryScreen> {
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
+          // Editable fields for the overall trip title and summary paragraph.
           TextField(
             controller: _titleController,
             decoration: const InputDecoration(
@@ -348,6 +370,7 @@ class _EditItineraryScreenState extends State<EditItineraryScreen> {
             ),
           ),
           const SizedBox(height: 30),
+          // Render an editable card section for each day of the trip.
           const Text(
             "Days & Activities",
             style: TextStyle(
@@ -359,6 +382,7 @@ class _EditItineraryScreenState extends State<EditItineraryScreen> {
           const SizedBox(height: 10),
           for (int i = 0; i < _days.length; i++) _buildDayEditSection(i),
           const SizedBox(height: 12),
+          // Bottom full-width Save Changes button.
           FilledButton.icon(
             onPressed: _isSaving ? null : _handleUpdate,
             icon: const Icon(Icons.save),
@@ -370,6 +394,7 @@ class _EditItineraryScreenState extends State<EditItineraryScreen> {
     );
   }
 
+  // Builds an editable card for a single day listing all its activities and an Add Activity button.
   Widget _buildDayEditSection(int dayIndex) {
     final day = _days[dayIndex];
     final activities = day['activities'] as List<dynamic>;
@@ -388,6 +413,7 @@ class _EditItineraryScreenState extends State<EditItineraryScreen> {
             const Divider(),
             for (int j = 0; j < activities.length; j++)
               _buildActivityEditItem(dayIndex, j),
+            // Appends a new default activity entry to this day's list.
             TextButton.icon(
               onPressed: () {
                 setState(() {
@@ -413,6 +439,7 @@ class _EditItineraryScreenState extends State<EditItineraryScreen> {
     );
   }
 
+  // Builds the form inputs for editing or deleting a single activity stop within a day.
   Widget _buildActivityEditItem(int dayIndex, int actIndex) {
     final act = _days[dayIndex]['activities'][actIndex] as Map<String, dynamic>;
     final initialCost =
@@ -423,6 +450,7 @@ class _EditItineraryScreenState extends State<EditItineraryScreen> {
       padding: const EdgeInsets.only(bottom: 16),
       child: Column(
         children: [
+          // First row: start time, end time, activity title, and delete button.
           Row(
             children: [
               SizedBox(
@@ -463,6 +491,7 @@ class _EditItineraryScreenState extends State<EditItineraryScreen> {
             ],
           ),
           const SizedBox(height: 6),
+          // Second row: location name and estimated cost per person in NPR.
           Row(
             children: [
               Expanded(
@@ -492,6 +521,7 @@ class _EditItineraryScreenState extends State<EditItineraryScreen> {
             ],
           ),
           const SizedBox(height: 6),
+          // Third row: short description of what to do at this stop.
           TextFormField(
             initialValue: act['description']?.toString() ?? '',
             decoration: const InputDecoration(labelText: "Description"),

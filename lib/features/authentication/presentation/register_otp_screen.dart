@@ -1,3 +1,6 @@
+// This screen verifies a new user's email address using a 6-digit OTP code during registration.
+// Once the code is verified by the backend, the account is created and the user is logged in.
+
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -9,9 +12,7 @@ import '../../../shared/widgets/primary_button.dart';
 import '../../../shared/widgets/app_logo.dart';
 import 'register_screen.dart';
 
-/// OTP Verification Screen for Registration.
-/// Receives the email and user data from [RegisterScreen]
-/// and asks the user to enter the 6-digit OTP sent to their email.
+// Stateful screen that receives the pending name, email, and password from RegisterScreen.
 class RegisterOtpScreen extends StatefulWidget {
   final String email;
   final String name;
@@ -28,28 +29,30 @@ class RegisterOtpScreen extends StatefulWidget {
   State<RegisterOtpScreen> createState() => _RegisterOtpScreenState();
 }
 
+// State class handling the 6 OTP digit inputs, error shake animation, verification API call, and resend timer.
 class _RegisterOtpScreenState extends State<RegisterOtpScreen>
     with SingleTickerProviderStateMixin {
-  // 6 individual controllers and focus nodes for each OTP digit box
+  // Six text controllers and focus nodes for the six individual OTP digit boxes.
   final List<TextEditingController> _controllers =
       List.generate(6, (_) => TextEditingController());
   final List<FocusNode> _focusNodes =
       List.generate(6, (_) => FocusNode());
 
+  // Animation controller and tween used to shake the OTP boxes when verification fails.
   late AnimationController _shakeController;
   late Animation<double> _shakeAnimation;
 
+  // Tracks whether a new OTP is currently being sent and manages the 60-second cooldown timer.
   bool _isResending = false;
 
-  // Countdown timer for resend OTP
   int _resendCountdown = 60;
   Timer? _resendTimer;
 
+  // Configures the horizontal shake animation and starts the initial 60-second resend timer.
   @override
   void initState() {
     super.initState();
 
-    // Shake animation for invalid OTP feedback
     _shakeController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 500),
@@ -61,6 +64,7 @@ class _RegisterOtpScreenState extends State<RegisterOtpScreen>
     _startResendTimer();
   }
 
+  // Disposes all OTP controllers, focus nodes, animation resources, and timers on exit.
   @override
   void dispose() {
     for (final c in _controllers) { c.dispose(); }
@@ -70,6 +74,7 @@ class _RegisterOtpScreenState extends State<RegisterOtpScreen>
     super.dispose();
   }
 
+  // Counts down from 60 seconds one second at a time before enabling the Resend OTP button.
   void _startResendTimer() {
     _resendCountdown = 60;
     _resendTimer?.cancel();
@@ -85,24 +90,25 @@ class _RegisterOtpScreenState extends State<RegisterOtpScreen>
     });
   }
 
-  /// Combines the 6 digit boxes into one OTP string
+  // Joins the 6 single-character text fields into one complete 6-digit OTP string.
   String get _otpValue =>
       _controllers.map((c) => c.text).join();
 
+  // Automatically shifts focus to the next box when typing or to the previous box on backspace.
   void _onDigitChanged(int index, String value) {
     if (value.isNotEmpty && index < 5) {
-      // Auto-advance to the next box
       FocusScope.of(context).requestFocus(_focusNodes[index + 1]);
     } else if (value.isEmpty && index > 0) {
-      // Move back on delete
       FocusScope.of(context).requestFocus(_focusNodes[index - 1]);
     }
     setState(() {});
   }
 
+  // Checks that all 6 digits are filled and calls verifyAndRegister on AuthProvider.
   void _handleVerify() async {
     final otp = _otpValue;
 
+    // Warn the user and shake the OTP boxes if any digit is missing.
     if (otp.length < 6) {
       _showSnackBar('Please enter all 6 digits of the OTP.', isError: true);
       _shakeController.forward(from: 0);
@@ -112,6 +118,7 @@ class _RegisterOtpScreenState extends State<RegisterOtpScreen>
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
 
     try {
+      // Submit name, email, password, and OTP to create the account and receive a JWT token.
       final response = await authProvider.verifyAndRegister(
         name: widget.name,
         email: widget.email,
@@ -121,6 +128,7 @@ class _RegisterOtpScreenState extends State<RegisterOtpScreen>
 
       if (!mounted) return;
 
+      // When verification succeeds, pop back to the root route which now shows HomeDashboard.
       if (response["success"] == true) {
         _showSnackBar('Account verified! Welcome to Smart Trip AI.', isError: false);
         Future.delayed(const Duration(seconds: 1), () {
@@ -137,6 +145,7 @@ class _RegisterOtpScreenState extends State<RegisterOtpScreen>
     }
   }
 
+  // Sends a brand new 6-digit OTP email and resets the input boxes and countdown timer.
   void _handleResend() async {
     if (_resendCountdown > 0 || _isResending) return;
 
@@ -145,6 +154,7 @@ class _RegisterOtpScreenState extends State<RegisterOtpScreen>
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
 
     try {
+      // Request a fresh registration OTP from the backend server.
       final response = await authProvider.sendOTP(
         widget.name,
         widget.email,
@@ -154,6 +164,7 @@ class _RegisterOtpScreenState extends State<RegisterOtpScreen>
       setState(() => _isResending = false);
 
       if (response["success"] == true) {
+        // Clear any previously entered digits and focus the first OTP box again.
         for (final c in _controllers) { c.clear(); }
         FocusScope.of(context).requestFocus(_focusNodes[0]);
         _startResendTimer();
@@ -168,7 +179,7 @@ class _RegisterOtpScreenState extends State<RegisterOtpScreen>
     }
   }
 
-
+  // Helper method to display rounded floating SnackBar alerts for success or error states.
   void _showSnackBar(String message, {bool isError = false}) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -180,6 +191,7 @@ class _RegisterOtpScreenState extends State<RegisterOtpScreen>
     );
   }
 
+  // Builds the email verification UI with mail icon badge, 6 OTP boxes, verify button, and resend controls.
   @override
   Widget build(BuildContext context) {
     final authProvider = Provider.of<AuthProvider>(context);
@@ -190,12 +202,13 @@ class _RegisterOtpScreenState extends State<RegisterOtpScreen>
             padding: const EdgeInsets.all(25),
             child: Column(
               children: [
+                // App logo displayed above the verification card.
                 const AppLogo(width: 130),
 
                 Cards(
                   child: Column(
                     children: [
-                      // Icon
+                      // Circular indigo badge with an email read icon.
                       Container(
                         width: 64,
                         height: 64,
@@ -212,6 +225,7 @@ class _RegisterOtpScreenState extends State<RegisterOtpScreen>
 
                       const SizedBox(height: 16),
 
+                      // Heading and target email address display.
                       const Text(
                         'Verify Your Email',
                         style: TextStyle(
@@ -246,7 +260,7 @@ class _RegisterOtpScreenState extends State<RegisterOtpScreen>
 
                       const SizedBox(height: 28),
 
-                      // OTP Boxes
+                      // Animated row of 6 OTP boxes that shakes when an invalid OTP is submitted.
                       AnimatedBuilder(
                         animation: _shakeAnimation,
                         builder: (context, child) => Transform.translate(
@@ -268,7 +282,7 @@ class _RegisterOtpScreenState extends State<RegisterOtpScreen>
 
                       const SizedBox(height: 28),
 
-                      // Verify Button
+                      // Button to verify the entered OTP and finish creating the account.
                       PrimaryButton(
                         title: 'Verify & Create Account',
                         onPressed: _handleVerify,
@@ -277,7 +291,7 @@ class _RegisterOtpScreenState extends State<RegisterOtpScreen>
 
                       const SizedBox(height: 20),
 
-                      // Resend OTP section
+                      // Resend OTP row showing either the live countdown timer or a tappable Resend OTP link.
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
@@ -320,7 +334,7 @@ class _RegisterOtpScreenState extends State<RegisterOtpScreen>
 
                       const SizedBox(height: 12),
 
-                      // Wrong email? Go back
+                      // Back link allowing the user to return to RegisterScreen if they typed the wrong email.
                       GestureDetector(
                         onTap: () => Navigator.pop(context),
                         child: Row(
@@ -350,6 +364,7 @@ class _RegisterOtpScreenState extends State<RegisterOtpScreen>
     );
   }
 
+  // Builds one styled OTP digit input box that highlights in indigo once a number is typed.
   Widget _buildOtpBox(int index) {
     final isFilled = _controllers[index].text.isNotEmpty;
 

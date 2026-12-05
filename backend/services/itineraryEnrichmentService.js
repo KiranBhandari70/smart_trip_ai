@@ -1,6 +1,11 @@
+// This service enriches generated trip itineraries with complete Nepal market pricing, coordinates, and full daily schedules.
+// It fills sparse days with extra sightseeing stops, verifies or estimates NPR costs for hotels, DoTM bus fares,
+// attractions, and local dishes, generates budget upgrade/saver tips, and scales flexible costs to fit the user's budget cap.
+
 import { extractValidJsonString, generateAssistantResult } from "./llmService.js";
 import { budgetTooLowError, maxAllowedBudget } from "../utils/tripLimits.js";
 
+// Safely parses a JSON object from raw LLM text, stripping `<think>` tags and markdown code fences if needed.
 const parseJsonObject = (text) => {
   if (!text) return null;
   if (typeof text === "object" && !Array.isArray(text)) return text;
@@ -10,7 +15,6 @@ const parseJsonObject = (text) => {
       const parsed = JSON.parse(extracted);
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
     } catch {
-      // Fall through to permissive cleanup below.
     }
   }
   const cleaned = String(text)
@@ -34,12 +38,14 @@ const parseJsonObject = (text) => {
   }
 };
 
+// Lowercases and strips non-alphanumeric characters from a title so attraction keys can be matched reliably.
 const normalizeKey = (value = "") =>
   String(value)
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
 
+// Normalizes a city or destination name (removing trailing ", Nepal") to compare origin and destination places.
 const normalizePlace = (value = "") =>
   String(value)
     .toLowerCase()
@@ -47,7 +53,7 @@ const normalizePlace = (value = "") =>
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
 
-/** Parse numeric NPR values from numbers or formatted strings like "NPR 3,500" or "Free". */
+// Parses an NPR price number from numbers, "Free" labels, currency strings ("NPR 1,500"), or ranges ("200-400" -> midpoint 300).
 const parseNprNumber = (value) => {
   if (value === null || value === undefined || typeof value === "boolean") return null;
   if (typeof value === "number") return Number.isFinite(value) ? value : null;
@@ -58,6 +64,7 @@ const parseNprNumber = (value) => {
     .replace(/,/g, "")
     .replace(/\b(?:npr|rs\.?|rupees?)\b/gi, "")
     .trim();
+  // Average low and high bounds when the dataset specifies a price range like "300 - 500".
   const rangeMatch = cleaned.match(/^(\d+(?:\.\d+)?)\s*[-–to]+\s*(\d+(?:\.\d+)?)$/i);
   if (rangeMatch) {
     const low = Number(rangeMatch[1]);
@@ -70,6 +77,7 @@ const parseNprNumber = (value) => {
   return Number.isFinite(parsed) ? parsed : null;
 };
 
+// Clamps a parsed NPR price within [min, max], returning the rounded fallback price when missing or invalid.
 const sanitizePrice = (value, min, max, fallback) => {
   const parsed = parseNprNumber(value);
   if (parsed === null) return Math.round(fallback);
@@ -77,6 +85,7 @@ const sanitizePrice = (value, min, max, fallback) => {
   return Math.round(Math.min(max, Math.max(min, parsed)));
 };
 
+// Estimates a realistic Nepal entry or activity fee in NPR based on the attraction's title and category keywords.
 const estimateCategoryCostNpr = (title = "", category = "") => {
   const text = `${title} ${category}`.toLowerCase();
   if (/national park|safari|wildlife|conservation|breeding|zoo|rafting|zipline|paragliding|cable car/.test(text)) {
@@ -100,6 +109,7 @@ const estimateCategoryCostNpr = (title = "", category = "") => {
   return 150;
 };
 
+// Returns a realistic fallback nightly hotel room rate in NPR based on destination region and travel style (budget, mid-range, luxury).
 const fallbackHotelPricePerNight = (destination = "", travelType = "") => {
   const typeText = String(travelType || "").toLowerCase();
   const destText = String(destination || "").toLowerCase();
@@ -110,6 +120,7 @@ const fallbackHotelPricePerNight = (destination = "", travelType = "") => {
   return 2500;
 };
 
+// Returns a fallback daily food allowance per traveler in NPR tailored to remote mountain vs. city destinations and travel tier.
 const fallbackFoodPerPersonPerDay = (destination = "", travelType = "") => {
   const typeText = String(travelType || "").toLowerCase();
   const destText = String(destination || "").toLowerCase();
@@ -119,12 +130,14 @@ const fallbackFoodPerPersonPerDay = (destination = "", travelType = "") => {
   return 1100;
 };
 
+// Returns a fallback daily local transit cost per traveler in NPR (higher in Mustang due to mountain jeep travel).
 const fallbackLocalTransportPerDay = (destination = "") => {
   const destText = String(destination || "").toLowerCase();
   if (/mustang|jomsom|lo manthang|muktinath/.test(destText)) return 500;
   return 300;
 };
 
+// Estimates min, average, and max dish prices in NPR for snacks/street food, full Thakali/set meals, or standard dishes.
 const fallbackDishCosts = (food = {}) => {
   const text = `${food.name || food.food_name || ""} ${food.experience_type || ""} ${food.meal_type || ""} ${food.food_type || ""}`.toLowerCase();
   if (/street food|snack|tea|chiya|coffee|bakery|dessert|beverage|corn|samosa|lassi|bara/.test(text)) {
@@ -136,6 +149,7 @@ const fallbackDishCosts = (food = {}) => {
   return { min: 200, avg: 350, max: 500 };
 };
 
+// Estimates one-way Nepal highway fare, distance in km, and transport mode when no verified DoTM route fare is available.
 const estimateFallbackTransportFare = (origin = "", destination = "", fareType = "normal", isSamePlace = false) => {
   if (isSamePlace) {
     return {
@@ -149,6 +163,7 @@ const estimateFallbackTransportFare = (origin = "", destination = "", fareType =
   let distanceKm = 180;
   let transportType = "bus";
 
+  // Match major Nepal highway corridors (Mustang, Ilam, Pokhara-Kathmandu, Chitwan, and Kathmandu Valley local transit).
   if (/mustang|jomsom|muktinath|lo manthang/.test(pair)) {
     baseFare = 1950;
     distanceKm = 357;
@@ -174,6 +189,7 @@ const estimateFallbackTransportFare = (origin = "", destination = "", fareType =
     transportType = "local_transit";
   }
 
+  // Apply bus comfort class multiplier (old, normal, deluxe, or super_deluxe).
   const multiplier =
     fareType === "super_deluxe" ? 1.44 : fareType === "deluxe" ? 1.2 : fareType === "old" ? 0.95 : 1.0;
   return {
@@ -183,6 +199,7 @@ const estimateFallbackTransportFare = (origin = "", destination = "", fareType =
   };
 };
 
+// Maps internal transport fare source codes to human-readable labels shown in the app UI.
 const transportSourceLabel = (sourceType = "") => {
   switch (String(sourceType || "").trim().toLowerCase()) {
     case "dotm_official_fare":
@@ -198,11 +215,12 @@ const transportSourceLabel = (sourceType = "") => {
   }
 };
 
+// Generates slightly offset GPS coordinates in a golden-angle spiral around a destination anchor so map pins do not overlap.
 const offsetCoordinatesAround = (anchor, stepIndex) => {
   const latBase = Number.isFinite(Number(anchor?.latitude)) ? Number(anchor.latitude) : 27.7172;
   const lonBase = Number.isFinite(Number(anchor?.longitude)) ? Number(anchor.longitude) : 85.324;
   const idx = Math.max(1, Number(stepIndex) || 1);
-  const angle = idx * 2.399963229728653; // Golden angle in radians for non-overlapping distribution
+  const angle = idx * 2.399963229728653;
   const radius = 0.0022 + (idx % 7) * 0.0011;
   return {
     latitude: Number((latBase + radius * Math.sin(angle)).toFixed(6)),
@@ -210,6 +228,7 @@ const offsetCoordinatesAround = (anchor, stepIndex) => {
   };
 };
 
+// Checks that latitude and longitude are finite numbers inside Nepal's geographic bounding box (26–31°N, 79.5–89°E).
 const isValidNepalCoord = (lat, lon) =>
   Number.isFinite(lat) &&
   Number.isFinite(lon) &&
@@ -219,6 +238,7 @@ const isValidNepalCoord = (lat, lon) =>
   lon >= 79.5 &&
   lon <= 89.0;
 
+// Parses either a 12-hour ("2:30 PM") or 24-hour ("14:30") time string into minutes after midnight.
 const parseScheduleTimeToMinutes = (value) => {
   const text = String(value || "").trim();
   const match12 = text.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
@@ -234,6 +254,7 @@ const parseScheduleTimeToMinutes = (value) => {
   return null;
 };
 
+// Builds curated destination-specific cultural, nature, and sightseeing stop templates to fill days that have fewer than 3 stops.
 const buildFallbackActivitiesForDestination = (destination, existingTitles, baseCoords) => {
   const dest = String(destination || "Nepal").trim();
   const templates = [
@@ -385,6 +406,7 @@ const buildFallbackActivitiesForDestination = (destination, existingTitles, base
       matchedInterests: ["culture"],
     },
   ];
+  // Filter out any template titles already used in the itinerary and assign unique nearby map coordinates.
   return templates
     .filter((item) => !existingTitles.has(item.title.toLowerCase()))
     .map((item, idx) => ({
@@ -393,6 +415,7 @@ const buildFallbackActivitiesForDestination = (destination, existingTitles, base
     }));
 };
 
+// Returns clean morning, midday, and afternoon time slots matched to the number of activities scheduled on a day.
 const slotsForActivityCount = (count) => {
   if (count <= 1) {
     return [{ startTime: "9:30 AM", endTime: "11:30 AM" }];
@@ -413,6 +436,7 @@ const slotsForActivityCount = (count) => {
   ];
 };
 
+// Rebuilds a full chronological day schedule combining breakfast, lunch, timed sightseeing activities, and dinner.
 const rebuildDayScheduleFromActivities = (activities = []) => {
   const slots = slotsForActivityCount(activities.length);
 
@@ -425,6 +449,7 @@ const rebuildDayScheduleFromActivities = (activities = []) => {
     };
   });
 
+  // Shift dinner 30 minutes later if afternoon activities run past 7:00 PM.
   const lastEndMinutes =
     normalizedActivities.length > 0
       ? parseScheduleTimeToMinutes(normalizedActivities[normalizedActivities.length - 1].endTime) ?? 0
@@ -479,6 +504,7 @@ const rebuildDayScheduleFromActivities = (activities = []) => {
     kind: "meal",
   });
 
+  // Sort all meals and activities strictly by start time (and end time on ties).
   schedule.sort((a, b) => {
     const aMin = parseScheduleTimeToMinutes(a.startTime) ?? 0;
     const bMin = parseScheduleTimeToMinutes(b.startTime) ?? 0;
@@ -581,8 +607,6 @@ const normalizeSaverOption = (item, travelers, destination, fallbackSavings) => 
   };
 };
 
-// Lowest daily allowances a budget-fit adjustment may reduce flexible components to.
-// Verified dataset hotel prices and official DoTM intercity fares are NEVER scaled or hallucinated.
 const BUDGET_FIT_FLOORS = {
   hotelPerRoomPerNight: 800,
   foodPerPersonPerDay: 600,
@@ -591,18 +615,6 @@ const BUDGET_FIT_FLOORS = {
   activityShareOfOriginal: 0.5,
 };
 
-/**
- * Deterministic, source-backed pricing pass.
- *
- * Preserves real verified prices from:
- *   - Yatra For Fun accommodation dataset (hotels_validated / hotel_rooms_validated)
- *   - Official DoTM transportation dataset (transport.csv)
- *   - SmartTrip activity / local_experiences / food datasets
- *
- * Never asks an LLM to invent or overwrite hotel, transport, food, or activity prices.
- * The LLM is only optionally used to suggest extra non-priced attraction names when a day
- * has fewer than 3 scheduled activities.
- */
 const runPricingPass = async (
   tripDoc,
   payload = {},
@@ -680,7 +692,6 @@ const runPricingPass = async (
     }
   }
 
-  // Optional non-price LLM call ONLY when a day has < 3 activities.
   let llmExtraActivities = cachedSparseActivities;
   if (llmExtraActivities === undefined) {
     llmExtraActivities = null;
@@ -726,7 +737,6 @@ const runPricingPass = async (
     }
   }
 
-  // 1. Accommodation Pricing — ALWAYS preserve verified Yatra For Fun / dataset room price.
   const rawHotelPrice = parseNprNumber(
     accommodation.price_per_night_npr ?? accommodation.actual_price_npr,
   );
@@ -760,6 +770,7 @@ const runPricingPass = async (
     ? rawHotelLon
     : Number((baseCoords.longitude - 0.0014).toFixed(6));
 
+  // Save verified or fallback hotel details, GPS coordinates, and stay totals across the trip document and AI result.
   if (hasAccommodationObj) {
     const enrichedAccommodation = {
       ...accommodation,
@@ -811,7 +822,7 @@ const runPricingPass = async (
     }
   }
 
-  // 2. Transportation Pricing — ALWAYS preserve verified DoTM / dataset fare & route details.
+  // Calculate round-trip intercity bus fares plus daily local transit costs, avoiding double-charging when origin equals destination.
   const isSamePlace = Boolean(normalizePlace(origin) && normalizePlace(origin) === normalizePlace(destination));
   const fallbackTransport = estimateFallbackTransportFare(origin, destination, fareType, isSamePlace);
   const rawTransportFare = parseNprNumber(transport.total_fare_npr ?? transport.fare_npr);
@@ -835,6 +846,7 @@ const runPricingPass = async (
     isSamePlace ? Math.max(localTransitCost, oneWayFarePerPerson * travelers) : roundTripIntercity + localTransitCost,
   );
 
+  // Resolve route distance, vehicle type, price source label, and route legs for display on the frontend.
   const rawDist = Number(transport.total_distance_km);
   const distanceKm =
     Number.isFinite(rawDist) && rawDist > 0
@@ -875,6 +887,7 @@ const runPricingPass = async (
       ? transport.locations
       : [origin, destination];
 
+  // Store the enriched transportation summary on both the top-level trip document and nested AI result objects.
   const enrichedTransport = {
     ...transport,
     origin,
@@ -924,7 +937,7 @@ const runPricingPass = async (
     updateBoTransport(tripDoc.aiResult.budget_optimization?.itinerary?.budget_optimization);
   }
 
-  // 3. Enrich Sparse Days (< 3 activities) & Ensure Unique Coordinates + Chronological Schedules
+  // Fill in extra local stops on any day that has fewer than 3 activities so every day feels complete.
   let globalEnrichedIndex = 0;
   if (sparseDays.length > 0) {
     const llmExtraByDay = new Map(
@@ -994,7 +1007,7 @@ const runPricingPass = async (
     }
   }
 
-  // Ensure every activity on every day has valid coordinates and chronological daily schedule around 12:30 PM Lunch
+  // Ensure every activity has valid Nepal GPS coordinates for the map and rebuild the day's timeline including meals.
   for (let dIdx = 0; dIdx < days.length; dIdx += 1) {
     const day = days[dIdx];
     if (!Array.isArray(day.activities)) day.activities = [];
@@ -1013,7 +1026,7 @@ const runPricingPass = async (
     day.schedule = rebuilt.schedule;
   }
 
-  // 4. Activity Costs — Preserve verified dataset costs; fill missing/corrupt with category defaults.
+  // Guarantee every scheduled activity has an NPR entry fee (from dataset or category estimate) and sync it to schedule items.
   const resolvedCostByActId = new Map();
   const resolvedCostByActTitle = new Map();
 
@@ -1057,7 +1070,7 @@ const runPricingPass = async (
     }
   }
 
-  // Mirror activity prices onto aiResult.final_itinerary.days and recommendations
+  // Copy resolved entry fees back into the nested AI itinerary items and candidate recommendations.
   if (Array.isArray(tripDoc.aiResult?.final_itinerary?.days)) {
     for (const aiDay of tripDoc.aiResult.final_itinerary.days) {
       for (const item of aiDay?.items || []) {
@@ -1087,6 +1100,7 @@ const runPricingPass = async (
     }
   }
 
+  // Add up per-person attraction entry fees across all days and multiply by the group size.
   const totalAttractionsCostPerPerson = days.reduce(
     (sum, day) =>
       sum +
@@ -1102,7 +1116,7 @@ const runPricingPass = async (
   );
   const totalAttractionsCost = Math.round(totalAttractionsCostPerPerson * travelers);
 
-  // 5. Food & Local Dishes Pricing — Preserve verified food.csv dish prices.
+  // Price local food and restaurant recommendations with realistic NPR price ranges.
   const rawRestaurants =
     Array.isArray(tripDoc.restaurants) && tripDoc.restaurants.length
       ? tripDoc.restaurants
@@ -1140,17 +1154,16 @@ const runPricingPass = async (
     }
   }
 
+  // Combine hotel, food, transport, attractions, and miscellaneous daily costs into the final trip budget breakdown.
   const foodPerPersonPerDay = scaled(
     fallbackFoodPerPersonPerDay(destination, travelType),
     BUDGET_FIT_FLOORS.foodPerPersonPerDay,
   );
   const totalFoodCost = Math.round(foodPerPersonPerDay * travelers * totalDays);
 
-  // 6. Miscellaneous Costs (deterministic daily allowance)
   const miscPerPersonPerDay = scaled(300, BUDGET_FIT_FLOORS.miscPerPersonPerDay);
   const totalMiscCost = Math.round(miscPerPersonPerDay * travelers * totalDays);
 
-  // 7. Recompute Exact Totals Across All Budget Structures
   const componentsTotal = Math.round(
     totalAccommodationCost + totalFoodCost + totalTransportCost + totalAttractionsCost + totalMiscCost,
   );
@@ -1173,6 +1186,7 @@ const runPricingPass = async (
   tripDoc.estimatedBudget = componentsTotal;
   tripDoc.budgetAllocation = { ...budgetSnapshot };
 
+  // Compare total estimated trip cost against the user's requested budget and sync all nested budget fields.
   const remainingVsRequested = requestedBudget > 0 ? Math.max(0, Math.round(requestedBudget - componentsTotal)) : 0;
   const overRequested = requestedBudget > 0 ? Math.max(0, Math.round(componentsTotal - requestedBudget)) : 0;
 
@@ -1203,7 +1217,7 @@ const runPricingPass = async (
     tripDoc.aiResult.final_itinerary.budget_flexibility.estimated_over_requested_npr = overRequested;
   }
 
-  // 8. Budget Intelligence & Recommendations — Preserve verified Python recommendations.
+  // Build plain-English budget status messages, optional upgrade suggestions, and money-saving tips for travelers.
   const withinBudget = requestedBudget > 0 ? componentsTotal <= requestedBudget : true;
   const biStatus = withinBudget ? "within_budget" : "slightly_over_budget";
   const biSummary =
@@ -1285,6 +1299,7 @@ const runPricingPass = async (
     ];
   }
 
+  // Save final budget recommendations and data source labels onto the trip document.
   const enrichedBudgetRecommendations = {
     status: biStatus,
     within_budget: withinBudget,
@@ -1309,7 +1324,7 @@ const runPricingPass = async (
     }
   }
 
-  // 9. Price Source Attribution & Trip Summary
+  // Record where hotel, transport, food, and attraction prices came from so the UI can display transparent attribution.
   if (tripDoc.aiResult) {
     const existingSources =
       tripDoc.aiResult.sources && typeof tripDoc.aiResult.sources === "object"
@@ -1361,7 +1376,6 @@ const runPricingPass = async (
     tripDoc,
     cachedSparseActivities: llmExtraActivities,
     total: componentsTotal,
-    // Verified hotel room cost and official intercity fares are real fixed costs and are never scaled.
     fixedTotal: Math.round((hasVerifiedHotelPrice ? totalAccommodationCost : 0) + roundTripIntercity + totalAttractionsCost),
     requestedBudget,
     totalDays,
@@ -1376,11 +1390,6 @@ const replaceContents = (target, source) => {
   Object.assign(target, source);
 };
 
-/**
- * Reconcile trip pricing using verified dataset prices (Yatra For Fun hotels,
- * official DoTM transport fares, SmartTrip activity/food datasets) and enforce
- * the 125% budget cap by adjusting only flexible daily allowances.
- */
 export const enrichTripWithAiModels = async (tripDoc, payload = {}, deps = {}) => {
   if (!tripDoc || typeof tripDoc !== "object") return tripDoc;
 

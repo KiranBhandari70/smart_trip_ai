@@ -1,3 +1,5 @@
+# This end-to-end test runs the complete SmartTrip AI itinerary pipeline from Kathmandu to Pokhara.
+# It checks transport fares, hotel selection, daily attraction scheduling, travel times, lunch breaks, and budget math.
 from services.itinerary_service import ItineraryService
 import math
 from datetime import datetime
@@ -13,8 +15,8 @@ from models.optimization.greedy_scheduler import (
 )
 
 
+# Calculates straight-line distance in kilometers between two GPS points using the Haversine formula.
 def haversine_km(lat1, lon1, lat2, lon2):
-    """Independent great-circle calculation for integration assertions."""
     radius = 6371.0
     lat1, lon1, lat2, lon2 = map(math.radians, (lat1, lon1, lat2, lon2))
     dlat = lat2 - lat1
@@ -23,11 +25,13 @@ def haversine_km(lat1, lon1, lat2, lon2):
     return radius * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
 
 
+# Converts a 12-hour clock string like "2:30 PM" into decimal hours like 14.5 for easy time comparisons.
 def clock_hour(value):
     parsed = datetime.strptime(value, "%I:%M %p")
     return parsed.hour + parsed.minute / 60
 
 
+# Create the main itinerary service and generate a 3-day Pokhara trip for 2 travelers with a 30,000 NPR budget.
 service = ItineraryService()
 destination_latitude = 28.2096
 destination_longitude = 83.9856
@@ -50,8 +54,6 @@ result = service.generate_full_itinerary(
     hotel_max_price_per_night=6000,
     max_distance_km=50,
     preferred_duration_hours=2,
-    # Six attractions per day across three days allows up to 18;
-    # 16 is the feasible regression target requested for this scenario.
     top_k=16,
     fare_type="normal",
 )
@@ -60,10 +62,8 @@ print("=" * 90)
 print("FULL SMARTTRIP ITINERARY TEST")
 print("=" * 90)
 
-# ==========================================================
-# TRANSPORT
-# ==========================================================
 
+# Print transportation route details and total bus fare for all travelers.
 print("\nTRANSPORT")
 
 transport = result["transportation"]
@@ -93,10 +93,8 @@ print(
     f"NPR {transport_total:,.2f}"
 )
 
-# ==========================================================
-# ACCOMMODATION
-# ==========================================================
 
+# Print recommended hotel, room type, nightly rate, and total stay cost.
 print("\nACCOMMODATION")
 
 hotel = result["accommodation"]
@@ -126,10 +124,8 @@ print(
     f"NPR {hotel.get('total_cost_npr', 0):,.2f}"
 )
 
-# ==========================================================
-# ACTIVITIES
-# ==========================================================
 
+# Verify that the final itinerary has the exact number of days, unique attractions, and matching summary totals.
 print("\nACTIVITIES")
 
 final_itinerary = result["final_itinerary"]
@@ -160,6 +156,7 @@ for summary_key in (
         f"Final {summary_key} does not match the rebuilt day summaries"
     )
 
+# Map recommended attractions by ID so we can cross-check durations and travel distances for every scheduled stop.
 recommendations_by_id = {
     str(item.get("attraction_id")): item
     for item in result["activities"]["recommendations"]
@@ -169,6 +166,7 @@ recalculated_travel = 0.0
 recalculated_visit = 0.0
 day_start_locations = []
 
+# Walk through every day and check daily limits, 9 AM to 6 PM hours, lunch break avoidance, and travel time math.
 for day in days:
     items = day.get("items", [])
     assert len(items) <= DEFAULT_MAX_ATTRACTIONS_PER_DAY, (
@@ -182,6 +180,7 @@ for day in days:
     scheduled_cursor = DEFAULT_START_HOUR
 
     for item in items:
+        # Ensure each stop starts after the previous stop, stays within daytime hours, and never overlaps lunch.
         start = datetime.strptime(item["start_time"], "%I:%M %p")
         end = datetime.strptime(item["end_time"], "%I:%M %p")
         start_hour = clock_hour(item["start_time"])
@@ -197,6 +196,7 @@ for day in days:
             f"Activity overlaps lunch on day {day.get('day')}"
         )
 
+        # Confirm the scheduled visit duration matches the dataset's clamped duration (between 0.5 and 4.0 hours).
         recommendation = recommendations_by_id[str(item["attraction_id"])]
         source_duration = recommendation.get("visit_duration_hours")
         if source_duration is None or source_duration <= 0:
@@ -207,6 +207,7 @@ for day in days:
             f"Visit duration changed for attraction {item['attraction_id']}"
         )
 
+        # Recalculate GPS distance and travel time from the previous stop and confirm they match the itinerary output.
         latitude = float(item["latitude"])
         longitude = float(item["longitude"])
         distance = haversine_km(
@@ -219,6 +220,7 @@ for day in days:
         assert abs(float(item["distance_from_previous_km"]) - distance) <= 0.011
         assert abs(float(item["travel_time_hours"]) - travel) <= 0.011
 
+        # Verify start and end clock times properly account for travel time and push past the 1 PM - 2 PM lunch hour if needed.
         expected_start = scheduled_cursor + travel
         if DEFAULT_LUNCH_START <= expected_start < DEFAULT_LUNCH_END:
             expected_start = DEFAULT_LUNCH_END
@@ -240,22 +242,21 @@ for day in days:
         previous_latitude = latitude
         previous_longitude = longitude
 
+# Confirm cumulative distance, travel hours, and visit hours across all days match the top-level itinerary totals.
 assert abs(recalculated_distance - final_itinerary["total_distance_km"]) <= 0.02
 assert abs(recalculated_travel - final_itinerary["total_travel_time_hours"]) <= 0.02
 assert abs(recalculated_visit - final_itinerary["total_visit_time_hours"]) <= 0.02
 
-# Each day is independently routed from the supplied destination reference point.
-# No overnight route from the preceding day's last attraction is modeled.
+# Confirm every day starts from the destination coordinates.
 for location in day_start_locations:
     assert abs(location["latitude"] - destination_latitude) < 0.0001
     assert abs(location["longitude"] - destination_longitude) < 0.0001
 
+# Print the scheduled attractions for each day so a reader can inspect the generated plan.
 for day in days:
 
     print(f"\nDay {day.get('day')}")
 
-    # IMPORTANT:
-    # The itinerary uses "items", not "activities"
     items = day.get("items", [])
 
     for item in items:
@@ -280,9 +281,6 @@ for day in days:
             f"{item.get('recommendation_score')}"
         )
 
-# ==========================================================
-# ITINERARY SUMMARY
-# ==========================================================
 
 print("\nITINERARY SUMMARY")
 
@@ -306,10 +304,8 @@ print(
     f"{final_itinerary.get('total_visit_time_hours', 0):,.2f} hours"
 )
 
-# ==========================================================
-# BUDGET
-# ==========================================================
 
+# Verify that budget optimization sums match, stays within the user's budget, and records real data sources.
 print("\nBUDGET")
 
 budget = result["budget_optimization"]
@@ -365,6 +361,7 @@ assert abs(
     - optimized_budget.get("transport", 0)
 ) <= 0.02, "Transport budget does not match the DoTM fare and traveler count"
 
+# Print baseline cost estimates, GA budget breakdown, and verified data sources.
 print("Baseline estimated costs (includes configured estimates):")
 for key in ("accommodation", "food", "transport", "attractions", "miscellaneous"):
     print(f"  {key}: NPR {baseline_budget.get(key, 0):,.2f}")
@@ -413,9 +410,6 @@ print(
     f"NPR {budget.get('remaining_budget', 0):,.2f}"
 )
 
-# ==========================================================
-# SOURCES
-# ==========================================================
 
 print("\nDATA SOURCES")
 

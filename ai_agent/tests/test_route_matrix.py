@@ -1,6 +1,9 @@
+# This test file checks the RouteMatrix class that loads official Department of Transport Management (DoTM) bus routes.
+# It verifies route counts, exact fare lookups, case-insensitive city matching, and safe handling of missing routes.
 from models.transportation.route_matrix import RouteMatrix
 
 
+# Checks that RouteMatrix loads all 280 official bus routes across 44 starting cities and 126 destinations.
 def test_route_matrix_loads():
 
     matrix = RouteMatrix()
@@ -12,6 +15,7 @@ def test_route_matrix_loads():
     assert stats["unique_destinations"] == 126
 
 
+# Checks that looking up Kakadbhitta to Pokhara returns the exact distance and normal, deluxe, and super-deluxe fares.
 def test_real_route_lookup():
 
     matrix = RouteMatrix()
@@ -33,6 +37,7 @@ def test_real_route_lookup():
     assert route["super_deluxe_fare_npr"] == 2854.0
 
 
+# Checks that extra spaces and uppercase/lowercase differences in city names still match the right route.
 def test_case_and_whitespace_normalization():
 
     matrix = RouteMatrix()
@@ -47,6 +52,7 @@ def test_case_and_whitespace_normalization():
     assert route["destination"] == "Pokhara"
 
 
+# Checks that searching for unknown cities safely returns None.
 def test_unknown_route():
 
     matrix = RouteMatrix()
@@ -59,6 +65,7 @@ def test_unknown_route():
     assert route is None
 
 
+# Checks that has_route returns True for real routes and False for non-existent routes.
 def test_has_route():
 
     matrix = RouteMatrix()
@@ -74,6 +81,7 @@ def test_has_route():
     )
 
 
+# Checks that get_routes_from returns only bus routes departing from Kathmandu.
 def test_routes_from_origin():
 
     matrix = RouteMatrix()
@@ -89,6 +97,7 @@ def test_routes_from_origin():
     )
 
 
+# Checks that get_destinations returns a non-empty list of cities reachable from Kathmandu.
 def test_destinations_from_origin():
 
     matrix = RouteMatrix()
@@ -101,6 +110,7 @@ def test_destinations_from_origin():
     assert len(destinations) > 0
 
 
+# Checks that RouteMatrix never invents a fake route when no direct bus exists to a fake destination.
 def test_missing_direct_route_does_not_create_fake_route():
 
     matrix = RouteMatrix()

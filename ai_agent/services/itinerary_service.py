@@ -810,6 +810,32 @@ def _select_best_accommodation(
     return scored[0][0]
 
 
+_SHARED_RANKER: Optional[RecommendationRanker] = None
+_SHARED_ACCOMMODATION_SERVICE: Optional[AccommodationService] = None
+_SHARED_TRANSPORT_SERVICES: Dict[str, TransportationService] = {}
+
+
+def _get_shared_ranker() -> RecommendationRanker:
+    global _SHARED_RANKER
+    if _SHARED_RANKER is None:
+        _SHARED_RANKER = RecommendationRanker()
+    return _SHARED_RANKER
+
+
+def _get_shared_accommodation_service() -> AccommodationService:
+    global _SHARED_ACCOMMODATION_SERVICE
+    if _SHARED_ACCOMMODATION_SERVICE is None:
+        _SHARED_ACCOMMODATION_SERVICE = AccommodationService()
+    return _SHARED_ACCOMMODATION_SERVICE
+
+
+def _get_shared_transport_service(fare_type: str = "normal") -> TransportationService:
+    key = str(fare_type or "normal").strip().lower()
+    if key not in _SHARED_TRANSPORT_SERVICES:
+        _SHARED_TRANSPORT_SERVICES[key] = TransportationService(fare_type=fare_type)
+    return _SHARED_TRANSPORT_SERVICES[key]
+
+
 # Main itinerary service class that runs both the activity-only pipeline and the full end-to-end trip pipeline
 class ItineraryService:
 
@@ -818,8 +844,9 @@ class ItineraryService:
         self,
         transport_service: Optional[TransportationService] = None,
     ):
+        self._custom_transport_service = transport_service is not None
         self.transport_service = (
-            transport_service or TransportationService()
+            transport_service or _get_shared_transport_service("normal")
         )
 
 
@@ -844,7 +871,7 @@ class ItineraryService:
         if number_of_days <= 0:
             raise ValueError("number_of_days must be greater than 0.")
 
-        ranker = RecommendationRanker()
+        ranker = _get_shared_ranker()
         destination_scope = validate_trained_destination(
             ranker,
             destination,
@@ -1231,8 +1258,10 @@ class ItineraryService:
         user_longitude = float(activity_result.get("user_longitude", user_longitude))
 
         # Step 3: Look up the best inter-city transportation route and fare
-        transportation_service = TransportationService(
-            fare_type=fare_type
+        transportation_service = (
+            self.transport_service
+            if self._custom_transport_service
+            else _get_shared_transport_service(fare_type=fare_type)
         )
 
         transportation_result = transportation_service.best(
@@ -1277,7 +1306,7 @@ class ItineraryService:
         mid_range_ceiling = float(hotel_max_price_per_night) if is_luxury else min(float(hotel_max_price_per_night), 5000.0)
         effective_max_price_per_night = min(mid_range_ceiling, budget_nightly_cap)
 
-        accommodation_service = AccommodationService()
+        accommodation_service = _get_shared_accommodation_service()
 
         accommodation_result = accommodation_service.recommend(
             destination=destination,
@@ -1341,7 +1370,7 @@ class ItineraryService:
         )
         optimizer_budget = max(float(budget), fixed_costs)
 
-        ranker = RecommendationRanker()
+        ranker = _get_shared_ranker()
         district_id = str(activity_result.get("district_id") or "").strip().lower()
         if not district_id:
             resolved_dest = validate_trained_destination(ranker, destination)

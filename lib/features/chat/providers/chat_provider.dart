@@ -53,7 +53,7 @@ class ChatProvider extends ChangeNotifier {
               "conversationId": _activeConversationId,
             }),
           )
-          .timeout(const Duration(seconds: 120));
+          .timeout(const Duration(seconds: 180));
 
       final dynamic data = jsonDecode(response.body);
       debugPrint(

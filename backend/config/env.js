@@ -6,6 +6,33 @@ import dotenv from 'dotenv';
 // Load key-value pairs from the .env file into process.env before reading them below.
 dotenv.config();
 
+const DEFAULT_RENDER_PYTHON_AI_URL = "https://smart-trip-ai-1.onrender.com";
+const DEFAULT_LOCAL_PYTHON_AI_URL = "http://127.0.0.1:8001";
+
+// Normalizes PYTHON_AI_BASE_URL and falls back to the hosted Render AI URL when running on Render.
+export const resolvePythonAiBaseUrl = (env = process.env) => {
+  const raw = String(env.PYTHON_AI_BASE_URL || "")
+    .trim()
+    .replace(/^['"]+|['"]+$/g, "")
+    .replace(/\/+$/, "");
+  const isPlaceholder = !raw || /^\.+$/.test(raw);
+  const withProtocol = !isPlaceholder && !/^https?:\/\//i.test(raw)
+    ? `https://${raw}`
+    : raw;
+  const isLoopback = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(withProtocol);
+  if (env.RENDER && (isPlaceholder || isLoopback)) {
+    return DEFAULT_RENDER_PYTHON_AI_URL;
+  }
+  return isPlaceholder ? DEFAULT_LOCAL_PYTHON_AI_URL : withProtocol;
+};
+
+// Parses PYTHON_AI_TIMEOUT_MS safely, ensuring enough headroom for Render cold starts in production.
+const resolvePythonAiTimeoutMs = (env = process.env) => {
+  const parsed = Number(String(env.PYTHON_AI_TIMEOUT_MS || "").trim());
+  if (!Number.isFinite(parsed) || parsed <= 0) return 120000;
+  return env.RENDER ? Math.max(parsed, 120000) : parsed;
+};
+
 // Export all server, database, JWT, email, LLM, and Python AI settings in one shared object.
 export const config = {
   // Core server port, MongoDB URI, JWT authentication secrets, and CORS settings.
@@ -33,7 +60,7 @@ export const config = {
   // Default Nepal trip assumptions, Python AI service URL/timeout, and startup catalog sync toggle.
   defaultTripOrigin: process.env.DEFAULT_TRIP_ORIGIN || "Kathmandu",
   defaultTripDays: Number(process.env.DEFAULT_TRIP_DAYS || 3),
-  pythonAiBaseUrl: process.env.PYTHON_AI_BASE_URL || "http://127.0.0.1:8001",
-  pythonAiTimeoutMs: Number(process.env.PYTHON_AI_TIMEOUT_MS || 120000),
+  pythonAiBaseUrl: resolvePythonAiBaseUrl(),
+  pythonAiTimeoutMs: resolvePythonAiTimeoutMs(),
   travelCatalogSyncOnStart: process.env.TRAVEL_CATALOG_SYNC_ON_START !== "false",
 };

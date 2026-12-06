@@ -874,6 +874,23 @@ class AccommodationKNN:
         )
 
 
+    # Returns pre-sorted active rooms for a hotel_id, rebuilding the lookup cache if valid_rooms changed.
+    def _get_hotel_rooms(self, hotel_id: str):
+        source_id = id(self.valid_rooms)
+        if getattr(self, "_rooms_by_hotel_source_id", None) != source_id:
+            index = {}
+            if not self.valid_rooms.empty:
+                sorted_rooms = self.valid_rooms.sort_values(
+                    ["price_npr", "capacity"],
+                    ascending=[True, True],
+                )
+                for row in sorted_rooms.to_dict("records"):
+                    hid = str(row.get("hotel_id"))
+                    index.setdefault(hid, []).append(row)
+            self._rooms_by_hotel = index
+            self._rooms_by_hotel_source_id = source_id
+        return self._rooms_by_hotel.get(str(hotel_id), [])
+
     # Picks the best available room for a hotel given group size and nightly budget.
     # Inputs: hotel_id, travelers count, and optional max_price_npr.
     # Returns: dictionary of the chosen room row, or None if the hotel has no valid rooms.
@@ -884,52 +901,27 @@ class AccommodationKNN:
         max_price_npr=None
     ):
 
-        rooms = self.valid_rooms[
-            self.valid_rooms["hotel_id"]
-            == str(hotel_id)
-        ].copy()
+        rooms = self._get_hotel_rooms(str(hotel_id))
 
-        if rooms.empty:
+        if not rooms:
             return None
 
-
         # Prefer rooms large enough for all travelers, falling back to all valid rooms if none fit everyone.
-        suitable = rooms[
-            rooms["capacity"] >= travelers
-        ].copy()
-
-        if suitable.empty:
-            suitable = rooms.copy()
-
+        suitable = [r for r in rooms if r["capacity"] >= travelers]
+        if not suitable:
+            suitable = rooms
 
         # Narrow down to rooms at or below the nightly budget whenever affordable options exist.
         if (
             max_price_npr is not None
             and max_price_npr > 0
         ):
-
-            within_budget = suitable[
-                suitable["price_npr"]
-                <= max_price_npr
-            ].copy()
-
-            if not within_budget.empty:
+            within_budget = [r for r in suitable if r["price_npr"] <= max_price_npr]
+            if within_budget:
                 suitable = within_budget
 
-
-        # Choose the most economical suitable room first.
-        suitable = suitable.sort_values(
-            [
-                "price_npr",
-                "capacity"
-            ],
-            ascending=[
-                True,
-                True
-            ]
-        )
-
-        return suitable.iloc[0].to_dict()
+        # Rooms are already pre-sorted ascending by (price_npr, capacity).
+        return dict(suitable[0])
 
 
     # Recommends the top-K matching hotels and rooms for a traveler's trip request.

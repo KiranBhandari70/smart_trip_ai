@@ -12,16 +12,17 @@ import chatRoutes from './routes/chatRoutes.js';
 import errorHandler from './middlewares/errorMiddleware.js';
 import tripRoutes from './routes/tripRoutes.js';
 import { syncTravelCatalog } from './services/travelCatalogService.js';
-import { ensurePythonAiService } from './services/pythonAiClient.js';
+import { checkPythonHealth, ensurePythonAiService, startPythonKeepWarm } from './services/pythonAiClient.js';
 
 // Create the main Express application instance.
 const app = express();
 
 // Connect to MongoDB first, then warm up the Python AI service and sync travel catalog data.
 connectDB().then(async () => {
-  // Make sure the local Python AI microservice is running so itinerary generation works smoothly.
+  // Make sure the Python AI microservice is awake and keep remote cloud instances warm.
   try {
     await ensurePythonAiService();
+    startPythonKeepWarm();
   } catch (err) {
     console.error(`[python-ai] startup ensure failed: ${err.message}`);
   }
@@ -51,6 +52,16 @@ app.get('/', (req, res) => {
   res.json({
     success: true,
     message: 'Smart Trip AI API is running...',
+  });
+});
+
+// Diagnostic health endpoint verifying both Express and its connection to the Python AI service.
+app.get('/api/health', async (req, res) => {
+  const pythonHealthy = await checkPythonHealth(8000);
+  res.status(pythonHealthy ? 200 : 503).json({
+    success: pythonHealthy,
+    backend: 'ok',
+    pythonAiHealthy: pythonHealthy,
   });
 });
 

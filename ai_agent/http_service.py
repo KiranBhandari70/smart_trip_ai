@@ -8,6 +8,7 @@ import importlib.util
 import logging
 import math
 import os
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import urlsplit
@@ -15,6 +16,37 @@ from urllib.parse import urlsplit
 # Set up module logger and list core third-party ML libraries needed at runtime.
 logger = logging.getLogger("smarttrip-ai")
 REQUIRED_RUNTIME_MODULES = ("pandas", "numpy", "sklearn")
+
+_CACHED_RANKER = None
+_CACHED_SERVICE = None
+_CACHED_CATALOG = None
+_CACHE_LOCK = threading.Lock()
+
+
+def _default_ranker():
+    global _CACHED_RANKER
+    if _CACHED_RANKER is None:
+        with _CACHE_LOCK:
+            if _CACHED_RANKER is None:
+                from models.recommendation.recommendation_ranker import RecommendationRanker
+                _CACHED_RANKER = RecommendationRanker()
+    return _CACHED_RANKER
+
+
+def _default_itinerary_service():
+    global _CACHED_SERVICE
+    if _CACHED_SERVICE is None:
+        with _CACHE_LOCK:
+            if _CACHED_SERVICE is None:
+                from services.itinerary_service import (
+                    ItineraryService,
+                    _get_shared_accommodation_service,
+                    _get_shared_ranker,
+                )
+                _get_shared_ranker()
+                _get_shared_accommodation_service()
+                _CACHED_SERVICE = ItineraryService()
+    return _CACHED_SERVICE
 
 
 # Checks whether pandas, numpy, and scikit-learn are installed and returns a list of any missing package names.
@@ -51,8 +83,7 @@ def validate_destination(payload: Any, ranker_factory=None) -> dict:
         raise RequestValidationError("destination must be a non-empty string.")
     # Lazily load the recommendation ranker and destination scope helpers when needed.
     if ranker_factory is None:
-        from models.recommendation.recommendation_ranker import RecommendationRanker
-        ranker_factory = RecommendationRanker
+        ranker_factory = _default_ranker
     from services.destination_scope import (
         destination_coordinates,
         suggest_trained_destination,
@@ -87,10 +118,12 @@ def validate_destination(payload: Any, ranker_factory=None) -> dict:
 
 # Loads all processed CSV datasets and returns a JSON-safe dictionary containing the full Smart Trip travel catalog.
 def get_catalog():
+    global _CACHED_CATALOG
+    if _CACHED_CATALOG is not None:
+        return _CACHED_CATALOG
     import pandas as pd
-    from models.recommendation.recommendation_ranker import RecommendationRanker
     # Join destinations with their parent district names from the trained ranker data.
-    ranker = RecommendationRanker()
+    ranker = _default_ranker()
     destinations = ranker.destinations.merge(
         ranker.districts[["district_id", "district_name"]], on="district_id", how="left"
     )
@@ -112,7 +145,7 @@ def get_catalog():
         return frame.to_dict("records")
 
     # Package all ten catalog tables into one JSON-serializable response dictionary.
-    return to_json_safe({
+    _CACHED_CATALOG = to_json_safe({
         "districts": ranker.districts.to_dict("records"),
         "destinations": destinations.to_dict("records"),
         "attractions": attractions.to_dict("records"),
@@ -124,6 +157,7 @@ def get_catalog():
         "accommodations": records("accommodation/validated/hotels_validated.csv", "hotel_id"),
         "rooms": records("accommodation/validated/hotel_rooms_validated.csv", "room_id"),
     })
+    return _CACHED_CATALOG
 
 
 # Checks every required and optional field in an itinerary request payload and returns a clean, normalized dictionary.
@@ -230,8 +264,7 @@ def generate_itinerary(payload: dict, service_factory=None, ranker_factory=None)
     # If the user asked for an automatic destination suggestion, pick the highest-ranked destination first.
     if request["destination"].lower() in {"auto", "suggest", "any", "recommended"}:
         if ranker_factory is None:
-            from models.recommendation.recommendation_ranker import RecommendationRanker
-            ranker_factory = RecommendationRanker
+            ranker_factory = _default_ranker
         from services.destination_scope import suggest_trained_destination
         ranker = ranker_factory()
         suggested = suggest_trained_destination(
@@ -250,8 +283,7 @@ def generate_itinerary(payload: dict, service_factory=None, ranker_factory=None)
     # Fill in missing destination coordinates from the trained catalog when the caller did not supply them.
     if request.get("user_latitude") is None or request.get("user_longitude") is None:
         if ranker_factory is None:
-            from models.recommendation.recommendation_ranker import RecommendationRanker
-            ranker_factory = RecommendationRanker
+            ranker_factory = _default_ranker
         from services.destination_scope import destination_coordinates, validate_trained_destination
         ranker = ranker_factory()
         resolved = validate_trained_destination(ranker, request["destination"])
@@ -261,8 +293,7 @@ def generate_itinerary(payload: dict, service_factory=None, ranker_factory=None)
         request["user_latitude"], request["user_longitude"] = coords
     # Instantiate ItineraryService and generate the complete transport, hotel, budget, and daily schedule plan.
     if service_factory is None:
-        from services.itinerary_service import ItineraryService
-        service_factory = ItineraryService
+        service_factory = _default_itinerary_service
     extra_kwargs = {}
     if "travel_type" in request and request["travel_type"] is not None:
         extra_kwargs["travel_type"] = request["travel_type"]
@@ -413,6 +444,7 @@ def main():
     host, port = resolve_bind_address()
     server = ThreadingHTTPServer((host, port), ItineraryHandler)
     print(f"SmartTrip itinerary service listening on http://{host}:{port}", flush=True)
+    threading.Thread(target=_default_itinerary_service, daemon=True).start()
     server.serve_forever()
 
 

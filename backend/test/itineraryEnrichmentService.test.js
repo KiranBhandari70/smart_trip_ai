@@ -416,6 +416,7 @@ test("llmService tries direct Qwen provider when qwenApiKey is configured", asyn
     geminiApiKey: config.geminiApiKey,
     qwenApiKey: config.qwenApiKey,
     qwenModel: config.qwenModel,
+    qwenBaseUrl: config.qwenBaseUrl,
     groqApiKey: config.groqApiKey,
   };
   t.after(() => Object.assign(config, prevKeys));
@@ -423,6 +424,7 @@ test("llmService tries direct Qwen provider when qwenApiKey is configured", asyn
   config.geminiApiKey = "";
   config.qwenApiKey = "test-qwen-key";
   config.qwenModel = "qwen-plus";
+  config.qwenBaseUrl = "";
   config.groqApiKey = "";
 
   const result = await generateAssistantResult(

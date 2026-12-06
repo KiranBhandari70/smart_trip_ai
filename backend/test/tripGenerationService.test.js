@@ -17,7 +17,7 @@ import {
   validateTripRequest,
 } from "../services/tripGenerationService.js";
 import { requestItinerary, validateDestination } from "../services/pythonAiClient.js";
-import { config } from "../config/env.js";
+import { config, resolvePythonAiBaseUrl } from "../config/env.js";
 import Trip from "../models/tripModel.js";
 import User from "../models/userModel.js";
 import jwt from "jsonwebtoken";
@@ -300,4 +300,18 @@ test("real Node to Python itinerary pipeline and trip mapping", {
     "The editable/exportable activity list should match the visible schedule.");
   assert.ok(result.aiResult.budget_optimization.budget_semantics.optimized_is_actual_spending === false);
   assert.ok(result.aiResult.budget_optimization.price_sources.unpriced_attraction_ids.length > 0);
+});
+
+test("resolvePythonAiBaseUrl handles local defaults, missing protocols, and Render fallbacks", () => {
+  assert.equal(resolvePythonAiBaseUrl({}), "http://127.0.0.1:8001");
+  assert.equal(resolvePythonAiBaseUrl({ PYTHON_AI_BASE_URL: "...." }), "http://127.0.0.1:8001");
+  assert.equal(resolvePythonAiBaseUrl({ RENDER: "true" }), "https://smart-trip-ai-1.onrender.com");
+  assert.equal(
+    resolvePythonAiBaseUrl({ RENDER: "true", PYTHON_AI_BASE_URL: "http://127.0.0.1:8001" }),
+    "https://smart-trip-ai-1.onrender.com",
+  );
+  assert.equal(
+    resolvePythonAiBaseUrl({ RENDER: "true", PYTHON_AI_BASE_URL: "smart-trip-ai-1.onrender.com/" }),
+    "https://smart-trip-ai-1.onrender.com",
+  );
 });

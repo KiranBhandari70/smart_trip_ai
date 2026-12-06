@@ -777,11 +777,12 @@ class ItineraryGA:
         )
 
     # Slices a flat attraction chromosome back into daily attraction lists according to day_sizes.
-    # Takes chromosome and day_sizes and returns a list of daily attraction lists.
+    # Takes chromosome and day_sizes (and optional copy_items flag) and returns a list of daily attraction lists.
     def _build_days_from_chromosome(
         self,
         chromosome: List[Dict[str, Any]],
         day_sizes: List[int],
+        copy_items: bool = True,
     ) -> List[List[Dict[str, Any]]]:
 
         days = []
@@ -799,10 +800,11 @@ class ItineraryGA:
                 ):
                     break
 
+                item = chromosome[cursor]
                 day.append(
-                    copy.deepcopy(
-                        chromosome[cursor]
-                    )
+                    copy.deepcopy(item)
+                    if copy_items
+                    else item
                 )
 
                 cursor += 1
@@ -831,9 +833,7 @@ class ItineraryGA:
         )
 
         population.append(
-            copy.deepcopy(
-                base
-            )
+            list(base)
         )
 
         # Generate diverse random permutations of the same attractions for the remaining population slots.
@@ -841,9 +841,7 @@ class ItineraryGA:
             population
         ) < self.population_size:
 
-            chromosome = copy.deepcopy(
-                base
-            )
+            chromosome = list(base)
 
             self.random.shuffle(
                 chromosome
@@ -857,7 +855,7 @@ class ItineraryGA:
 
 
     # Selects a parent chromosome by sampling a small random group (default 3) and picking the one with the highest fitness.
-    # Takes population, fitnesses list, and tournament_size, and returns a deep copy of the winning chromosome.
+    # Takes population, fitnesses list, and tournament_size, and returns a shallow list copy of the winning chromosome.
     def _tournament_selection(
         self,
         population,
@@ -883,9 +881,7 @@ class ItineraryGA:
                 fitnesses[i],
         )
 
-        return copy.deepcopy(
-            population[best]
-        )
+        return list(population[best])
 
 
     # Performs Order Crossover (OX) on two parent permutations so the child inherits a contiguous slice from parent_a and fills remaining unique attractions in parent_b's order.
@@ -897,18 +893,14 @@ class ItineraryGA:
     ):
 
         if len(parent_a) < 2:
-            return copy.deepcopy(
-                parent_a
-            )
+            return list(parent_a)
 
         # Skip crossover and copy parent_a unchanged if the random roll exceeds crossover_rate.
         if (
             self.random.random()
             > self.crossover_rate
         ):
-            return copy.deepcopy(
-                parent_a
-            )
+            return list(parent_a)
 
         size = len(
             parent_a
@@ -927,11 +919,7 @@ class ItineraryGA:
             for _ in range(size)
         ]
 
-        child[start:end] = (
-            copy.deepcopy(
-                parent_a[start:end]
-            )
-        )
+        child[start:end] = parent_a[start:end]
 
         used = {
             self._get_id(item)
@@ -963,11 +951,7 @@ class ItineraryGA:
             if cursor >= size:
                 break
 
-            child[cursor] = (
-                copy.deepcopy(
-                    item
-                )
-            )
+            child[cursor] = item
 
             used.add(
                 item_id
@@ -983,9 +967,7 @@ class ItineraryGA:
         chromosome,
     ):
 
-        chromosome = copy.deepcopy(
-            chromosome
-        )
+        chromosome = list(chromosome)
 
         if len(chromosome) < 2:
             return chromosome
@@ -1028,6 +1010,7 @@ class ItineraryGA:
             self._build_days_from_chromosome(
                 chromosome,
                 day_sizes,
+                copy_items=False,
             )
         )
 
@@ -1992,12 +1975,8 @@ class ItineraryGA:
                     generation_best
                 )
 
-                best_chromosome = (
-                    copy.deepcopy(
-                        population[
-                            best_index
-                        ]
-                    )
+                best_chromosome = list(
+                    population[best_index]
                 )
 
             history.append(
@@ -2016,9 +1995,7 @@ class ItineraryGA:
             )
 
             next_population = [
-                copy.deepcopy(
-                    population[index]
-                )
+                list(population[index])
                 for index in ranked[
                     :self.elite_size
                 ]

@@ -11,43 +11,81 @@ import { config } from "../config/env.js";
 
 // Holds a reference to the child Python HTTP process if Node.js auto-started it.
 let pythonProcess = null;
+let keepWarmTimer = null;
+let lastHealthyAt = 0;
+let lastHealthyUrl = "";
+
+const RECENT_HEALTH_TTL_MS = 60_000;
+const KEEP_WARM_INTERVAL_MS = 10 * 60 * 1000;
+
+// Returns true when running inside `npm test` without full end-to-end AI spawning enabled.
+const isUnitTestEnv = () =>
+  (process.env.NODE_ENV === "test" || process.env.npm_lifecycle_event === "test") &&
+  process.env.RUN_AI_E2E !== "1";
 
 // Returns the configured Python AI base URL without any trailing slash.
-const pythonBaseUrl = () => String(config.pythonAiBaseUrl || "").replace(/\/$/, "");
+const pythonBaseUrl = () => String(config.pythonAiBaseUrl || "").trim().replace(/\/+$/, "");
 
-// Pings the Python `/health` endpoint with a 2-second timeout and returns true when the service responds `{ status: "ok" }`.
-const pythonHealthOk = async () => {
+// Checks whether a URL points to local loopback rather than a hosted cloud service.
+const isLocalPythonUrl = (base) => /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(base);
+
+const markPythonHealthy = (base) => {
+  lastHealthyUrl = base;
+  lastHealthyAt = Date.now();
+};
+
+// Pings the Python `/health` endpoint and returns true when the service responds `{ status: "ok" }`.
+export const checkPythonHealth = async (timeoutMs = 4000) => {
+  const base = pythonBaseUrl();
+  if (!base) return false;
   try {
-    const response = await axios.get(`${pythonBaseUrl()}/health`, { timeout: 2000 });
-    return response.data?.status === "ok";
+    const response = await axios.get(`${base}/health`, { timeout: timeoutMs });
+    if (response.data?.status === "ok") {
+      markPythonHealthy(base);
+      return true;
+    }
+    return false;
   } catch {
     return false;
   }
 };
 
-// Shared startup promise so concurrent API requests wait on the same Python boot sequence instead of spawning duplicates.
+// Shared startup promise so concurrent API requests wait on the same Python boot/wake sequence.
 let pythonStartingPromise = null;
 
-// Ensures the local Python AI microservice is online, automatically launching `python -m http_service` if it is not running yet.
+// Ensures the Python AI microservice is online: spawns `.venv` locally or wakes up a sleeping remote cloud instance.
 export const ensurePythonAiService = async () => {
-  // Skip auto-spawning during unit tests unless end-to-end AI testing (`RUN_AI_E2E=1`) is explicitly enabled.
-  if (
-    (process.env.NODE_ENV === "test" || process.env.npm_lifecycle_event === "test") &&
-    process.env.RUN_AI_E2E !== "1"
-  ) {
+  if (isUnitTestEnv()) {
     return false;
   }
-  if (await pythonHealthOk()) return true;
+  const base = pythonBaseUrl();
+  if (!base) return false;
+
+  // Skip redundant /health network round-trips when this URL responded within the last 60 seconds.
+  if (lastHealthyUrl === base && Date.now() - lastHealthyAt < RECENT_HEALTH_TTL_MS) {
+    return true;
+  }
+  if (await checkPythonHealth(isLocalPythonUrl(base) ? 2000 : 6000)) {
+    return true;
+  }
   if (pythonStartingPromise) return pythonStartingPromise;
 
   pythonStartingPromise = (async () => {
     try {
-      // Only auto-start when the configured URL points to localhost or 127.0.0.1.
-      const base = pythonBaseUrl();
-      if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(base)) {
-        console.error("[python-ai] itinerary service is not running and is not a local URL, so it was not started.");
+      // Remote hosted URL (e.g. Render): poll /health with cold-start patience so sleeping instances wake up cleanly.
+      if (!isLocalPythonUrl(base)) {
+        console.info(`[python-ai] waking remote itinerary service at ${base}...`);
+        for (let attempt = 0; attempt < 6; attempt += 1) {
+          if (await checkPythonHealth(15000)) {
+            console.info(`[python-ai] remote itinerary service at ${base} is ready`);
+            return true;
+          }
+          await new Promise((resolveWait) => setTimeout(resolveWait, 2000));
+        }
+        console.error(`[python-ai] remote itinerary service at ${base} did not respond to /health`);
         return false;
       }
+
       // Locate the Python executable inside `ai_agent/.venv` (handling both Windows and Unix paths).
       const aiDir = resolve(fileURLToPath(new URL(".", import.meta.url)), "../../ai_agent");
       const python = process.env.PYTHON_EXECUTABLE || (process.platform === "win32"
@@ -69,10 +107,11 @@ export const ensurePythonAiService = async () => {
       pythonProcess.on("exit", (code) => {
         console.error(`[python-ai] process exited; code=${code}`);
         pythonProcess = null;
+        lastHealthyAt = 0;
       });
       for (let attempt = 0; attempt < 60; attempt += 1) {
         await new Promise((resolveWait) => setTimeout(resolveWait, 500));
-        if (await pythonHealthOk()) {
+        if (await checkPythonHealth(2000)) {
           console.info("[python-ai] itinerary service is ready");
           return true;
         }
@@ -85,6 +124,28 @@ export const ensurePythonAiService = async () => {
   })();
 
   return pythonStartingPromise;
+};
+
+// Periodically pings a remote hosted Python service so it stays warm while Express is active.
+export const startPythonKeepWarm = () => {
+  if (isUnitTestEnv() || keepWarmTimer) return;
+  const base = pythonBaseUrl();
+  if (!base || isLocalPythonUrl(base)) return;
+  keepWarmTimer = setInterval(() => {
+    checkPythonHealth(15000).catch(() => {});
+  }, KEEP_WARM_INTERVAL_MS);
+  if (typeof keepWarmTimer.unref === "function") {
+    keepWarmTimer.unref();
+  }
+};
+
+// Returns true when an Axios failure looks like a transient cloud cold-start or gateway hiccup worth one retry.
+const isTransientRemoteError = (cause, base) => {
+  if (!base || isLocalPythonUrl(base) || isUnitTestEnv()) return false;
+  if ((config.pythonAiTimeoutMs || 0) < 10000) return false;
+  const status = cause?.response?.status;
+  if (status === 502 || status === 503 || status === 504) return true;
+  return cause?.code === "ECONNRESET" || cause?.code === "ECONNREFUSED" || cause?.code === "ETIMEDOUT";
 };
 
 // Whitelist of known domain error messages from the Python service that are safe to surface directly to callers.
@@ -104,6 +165,7 @@ export const validateDestination = async (destination, coordinates = null) => {
     error.statusCode = 503;
     throw error;
   }
+  const base = pythonBaseUrl();
   await ensurePythonAiService();
   try {
     // Include latitude and longitude when available so Python can resolve smaller villages or treks to their district polygon.
@@ -117,11 +179,24 @@ export const validateDestination = async (destination, coordinates = null) => {
             longitude: coordinates.longitude,
           }
         : { destination };
-    const response = await axios.post(
-      `${config.pythonAiBaseUrl.replace(/\/$/, "")}/validate-destination`,
-      body,
-      { timeout: config.pythonAiTimeoutMs, headers: { "Content-Type": "application/json" } },
-    );
+    let response;
+    try {
+      response = await axios.post(
+        `${base}/validate-destination`,
+        body,
+        { timeout: config.pythonAiTimeoutMs, headers: { "Content-Type": "application/json" } },
+      );
+    } catch (firstErr) {
+      if (!isTransientRemoteError(firstErr, base)) throw firstErr;
+      lastHealthyAt = 0;
+      await ensurePythonAiService();
+      response = await axios.post(
+        `${base}/validate-destination`,
+        body,
+        { timeout: config.pythonAiTimeoutMs, headers: { "Content-Type": "application/json" } },
+      );
+    }
+    markPythonHealthy(base);
     if (response.data?.supported !== true || typeof response.data?.district_id !== "string") {
       const error = new Error("Python destination validation returned malformed data.");
       error.statusCode = 502;
@@ -180,24 +255,38 @@ export const requestItinerary = async (payload) => {
     error.statusCode = 503;
     throw error;
   }
+  const base = pythonBaseUrl();
   await ensurePythonAiService();
-  const endpoint = `${config.pythonAiBaseUrl.replace(/\/$/, "")}/generate-itinerary`;
-  if (config.nodeEnv !== "production") {
+  const endpoint = `${base}/generate-itinerary`;
+  if (config.nodeEnv !== "production" && !isUnitTestEnv()) {
     console.info(`[python-ai] POST ${endpoint}`);
   }
   let response;
   try {
-    response = await axios.post(
-      endpoint,
-      payload,
-      { timeout: config.pythonAiTimeoutMs, headers: { "Content-Type": "application/json" } },
-    );
+    try {
+      response = await axios.post(
+        endpoint,
+        payload,
+        { timeout: config.pythonAiTimeoutMs, headers: { "Content-Type": "application/json" } },
+      );
+    } catch (firstErr) {
+      if (!isTransientRemoteError(firstErr, base)) throw firstErr;
+      console.warn(`[python-ai] transient error from ${endpoint}; waking service and retrying once...`);
+      lastHealthyAt = 0;
+      await ensurePythonAiService();
+      response = await axios.post(
+        endpoint,
+        payload,
+        { timeout: config.pythonAiTimeoutMs, headers: { "Content-Type": "application/json" } },
+      );
+    }
+    markPythonHealthy(base);
   } catch (cause) {
-    // Log diagnostic details in non-production and map Python 422/5xx/timeout errors to safe user-facing HTTP errors.
-    if (config.nodeEnv !== "production") {
+    // Always log failure diagnostics outside unit tests so cloud/Render logs show the exact cause.
+    if (!isUnitTestEnv()) {
       console.error(
-        `[python-ai] request failed; status=${cause.response?.status ?? "none"}; ` +
-        `code=${cause.code ?? "none"}; responseError=${cause.response?.data?.error ?? "none"}`,
+        `[python-ai] request failed; endpoint=${endpoint}; status=${cause.response?.status ?? "none"}; ` +
+        `code=${cause.code ?? "none"}; responseError=${cause.response?.data?.error ?? cause.message ?? "none"}`,
       );
     }
     const pythonMessage = cause.response?.data?.error;

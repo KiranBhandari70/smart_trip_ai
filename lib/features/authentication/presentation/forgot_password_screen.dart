@@ -25,17 +25,22 @@ class _ForgetPasswordState extends State<ForgetPassword> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
 
+  @override
+  void dispose() {
+    _emailController.dispose();
+    super.dispose();
+  }
+
   // Validates the email input, calls forgotPassword on AuthProvider, and opens the OTP reset screen.
   Future<void> _handleSendOtp() async {
     if (!_formKey.currentState!.validate()) return;
 
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    final cleanEmail = _emailController.text.trim().toLowerCase();
 
     try {
       // Ask the backend server to email a 6-digit password reset code.
-      final response = await authProvider.forgotPassword(
-        _emailController.text.trim(),
-      );
+      final response = await authProvider.forgotPassword(cleanEmail);
 
       if (!mounted) return;
 
@@ -45,7 +50,7 @@ class _ForgetPasswordState extends State<ForgetPassword> {
           context,
           MaterialPageRoute(
             builder: (context) => ForgotPasswordOtpScreen(
-              email: _emailController.text.trim(),
+              email: cleanEmail,
             ),
           ),
         );

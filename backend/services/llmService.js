@@ -4,7 +4,7 @@
 
 import { GoogleGenAI } from "@google/genai";
 import axios from "axios";
-import { config } from "../config/env.js";
+import { config, resolveOpenAiCompletionsUrl } from "../config/env.js";
 
 // Default system instruction telling the LLM to follow facts strictly and never invent trip details.
 const DEFAULT_SYSTEM_PROMPT =
@@ -287,8 +287,7 @@ export const generateAssistantResult = async (promptOrOptions, options = {}, dep
       "qwen-plus",
       "qwen-turbo",
     ]);
-    const qwenEndpoint =
-      config.qwenBaseUrl || "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions";
+    const qwenEndpoint = resolveOpenAiCompletionsUrl(config.qwenBaseUrl);
     const qwenResult = await callOpenAiCompatibleProvider({
       provider: "qwen",
       endpoint: qwenEndpoint,

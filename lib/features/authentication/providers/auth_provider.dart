@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/services/api_service.dart';
+import '../../../core/services/google_auth_service.dart';
 import '../../../core/services/storage_service.dart';
 
 // ChangeNotifier class that stores the active user, JWT token, loading flag, and biometric preference.
@@ -214,12 +215,15 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  // Calls ApiService.sendOTP while toggling isLoading so the UI button shows a spinner.
+  // Calls ApiService.sendOTP with normalized name and lowercase email while toggling isLoading.
   Future<Map<String, dynamic>> sendOTP(String name, String email) async {
     _isLoading = true;
     notifyListeners();
     try {
-      return await ApiService.sendOTP(name: name, email: email);
+      return await ApiService.sendOTP(
+        name: name.trim(),
+        email: email.trim().toLowerCase(),
+      );
     } finally {
       _isLoading = false;
       notifyListeners();
@@ -237,12 +241,12 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
     try {
       final normalizedEmail = email.trim().toLowerCase();
-      // Submit registration details and OTP code to the backend.
+      // Submit registration details and trimmed OTP code to the backend.
       final response = await ApiService.verifyAndRegister(
-        name: name,
+        name: name.trim(),
         email: normalizedEmail,
         password: password,
-        otp: otp,
+        otp: otp.trim(),
       );
 
       // Save the newly registered user's profile and JWT token so they are logged in immediately.
@@ -325,12 +329,12 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  // Requests a password reset OTP email for a forgotten password.
+  // Requests a password reset OTP email for a forgotten password using normalized lowercase email.
   Future<Map<String, dynamic>> forgotPassword(String email) async {
     _isLoading = true;
     notifyListeners();
     try {
-      return await ApiService.forgotPassword(email: email);
+      return await ApiService.forgotPassword(email: email.trim().toLowerCase());
     } finally {
       _isLoading = false;
       notifyListeners();
@@ -347,8 +351,8 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
     try {
       return await ApiService.resetPassword(
-        email: email,
-        otp: otp,
+        email: email.trim().toLowerCase(),
+        otp: otp.trim(),
         password: password,
       );
     } finally {
@@ -455,6 +459,9 @@ class AuthProvider extends ChangeNotifier {
     _token = null;
     _plainPassword = null;
     await StorageService.clearToken();
+    try {
+      await GoogleAuthService().signOut();
+    } catch (_) {}
     if (lastEmail != null && lastEmail.trim().isNotEmpty) {
       await StorageService.saveLastUserEmail(lastEmail);
       _biometricEnabled = await StorageService.isBiometricEnabled(lastEmail);

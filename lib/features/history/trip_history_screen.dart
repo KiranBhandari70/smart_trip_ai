@@ -89,11 +89,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
                     trailing: const Icon(Icons.arrow_forward_ios, size: 16),
                     // Load the selected chat messages into ChatProvider and return to the chat screen.
                     onTap: () async {
+                      final navigator = Navigator.of(context);
                       final auth = Provider.of<AuthProvider>(context, listen: false);
                       if (auth.token != null) {
                         await chatProvider.loadSpecificSession(session['_id'], auth.token!);
                         if (mounted) {
-                          Navigator.pop(context);
+                          navigator.pop();
                         }
                       }
                     },

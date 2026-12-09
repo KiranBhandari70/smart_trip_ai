@@ -152,4 +152,12 @@ class TripProvider extends ChangeNotifier {
       notifyListeners();
     }
   }
+
+  // Clears cached in-memory user trips and error messages on logout.
+  void clearState() {
+    _userTrips = [];
+    _errorMessage = null;
+    _isLoading = false;
+    notifyListeners();
+  }
 }

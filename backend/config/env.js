@@ -33,6 +33,24 @@ const resolvePythonAiTimeoutMs = (env = process.env) => {
   return env.RENDER ? Math.max(parsed, 120000) : parsed;
 };
 
+// Parses EMAIL_PORT into a valid positive integer (handling trailing commas in .env) and defaults to 587.
+export const resolveEmailPort = (env = process.env) => {
+  const cleaned = String(env.EMAIL_PORT || "").replace(/,+$/, "").trim();
+  if (!cleaned) return 587;
+  const parsed = Number(cleaned);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : 587;
+};
+
+// Normalizes an OpenAI-compatible base URL or completions URL so it always targets `/chat/completions`.
+export const resolveOpenAiCompletionsUrl = (
+  rawUrl,
+  fallback = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions",
+) => {
+  const trimmed = String(rawUrl || "").trim().replace(/\/+$/, "");
+  if (!trimmed) return fallback;
+  return /\/chat\/completions$/i.test(trimmed) ? trimmed : `${trimmed}/chat/completions`;
+};
+
 // Export all server, database, JWT, email, LLM, and Python AI settings in one shared object.
 export const config = {
   // Core server port, MongoDB URI, JWT authentication secrets, and CORS settings.
@@ -43,18 +61,25 @@ export const config = {
   nodeEnv: process.env.NODE_ENV,
   corsOrigin: process.env.CORS_ORIGIN,
 
-  // SMTP email server credentials used by Nodemailer to send OTP verification and password reset emails.
-  emailHost: process.env.EMAIL_HOST,
-  emailPort: process.env.EMAIL_PORT ? String(process.env.EMAIL_PORT).replace(/,+$/, '').trim() : undefined,
-  emailUser: process.env.EMAIL_USER,
-  emailPassword: process.env.EMAIL_PASSWORD,
+  // Outbound email settings: supports HTTPS relays/APIs (port 443, ideal for Render) and SMTP via Nodemailer.
+  emailHost: process.env.EMAIL_HOST?.trim() || undefined,
+  emailPort: resolveEmailPort(),
+  emailSecure: process.env.EMAIL_SECURE === "true" || resolveEmailPort() === 465,
+  emailUser: process.env.EMAIL_USER?.trim() || undefined,
+  emailPassword: process.env.EMAIL_PASSWORD?.trim() || undefined,
+  emailFrom: process.env.EMAIL_FROM?.trim() || process.env.EMAIL_USER?.trim() || undefined,
+  emailFromName: process.env.EMAIL_FROM_NAME?.trim() || "Smart Trip AI",
+  emailWebhookUrl: process.env.EMAIL_WEBHOOK_URL?.trim() || undefined,
+  emailWebhookSecret: process.env.EMAIL_WEBHOOK_SECRET?.trim() || undefined,
+  brevoApiKey: process.env.BREVO_API_KEY?.trim() || undefined,
+  resendApiKey: process.env.RESEND_API_KEY?.trim() || undefined,
 
   // API keys and model names for AI language models (Gemini, Qwen, and Groq) used in chat and narrative generation.
   geminiApiKey: process.env.GEMINI_API_KEY,
   geminiModel: process.env.GEMINI_MODEL || "gemini-2.5-flash",
   qwenApiKey: process.env.QWEN_API_KEY,
   qwenModel: process.env.QWEN_MODEL || "qwen-plus",
-  qwenBaseUrl: process.env.QWEN_BASE_URL || "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions",
+  qwenBaseUrl: resolveOpenAiCompletionsUrl(process.env.QWEN_BASE_URL),
   groqApiKey: process.env.GROQ_API_KEY,
   groqModel: process.env.GROQ_MODEL || "openai/gpt-oss-20b",
   // Default Nepal trip assumptions, Python AI service URL/timeout, and startup catalog sync toggle.

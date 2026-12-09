@@ -5,13 +5,28 @@
 class Validators {
   // Checks that the email field is not empty and follows a standard email address pattern.
   static String? validateEmail(String? value) {
-    if (value == null || value.isEmpty) {
+    final trimmed = value?.trim() ?? '';
+    if (trimmed.isEmpty) {
       return 'Email is required';
     }
-    // Regular expression to verify username, @ symbol, domain name, and extension.
-    final emailRegex = RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$');
-    if (!emailRegex.hasMatch(value)) {
+    // Regular expression supporting standard usernames (including + tags), domains, and modern TLDs.
+    final emailRegex = RegExp(
+      r'^[a-zA-Z0-9._%+-]+@([a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}$',
+    );
+    if (!emailRegex.hasMatch(trimmed)) {
       return 'Please enter a valid email address';
+    }
+    return null;
+  }
+
+  // Ensures Full Name meets the backend User schema minimum length of 3 characters.
+  static String? validateName(String? value) {
+    final trimmed = value?.trim() ?? '';
+    if (trimmed.isEmpty) {
+      return 'Full Name is required';
+    }
+    if (trimmed.length < 3) {
+      return 'Full Name must be at least 3 characters';
     }
     return null;
   }

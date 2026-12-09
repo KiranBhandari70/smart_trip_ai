@@ -9,6 +9,7 @@ import 'package:flutter_file_dialog/flutter_file_dialog.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:provider/provider.dart';
 
+import '../../../core/utils/validators.dart';
 import '../../authentication/presentation/login_screen.dart';
 import '../../authentication/presentation/terms_and_conditions.dart';
 import '../../authentication/providers/auth_provider.dart';
@@ -669,7 +670,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       controller: newCtrl,
                       obscureText: true,
                       decoration: const InputDecoration(
-                        labelText: 'New Password (min 6 chars)',
+                        labelText: 'New Password (min 8 chars, A-Z, 0-9, symbol)',
                         prefixIcon: Icon(Icons.vpn_key_outlined),
                       ),
                     ),
@@ -690,18 +691,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   onPressed: () => Navigator.pop(ctx),
                   child: const Text('Cancel'),
                 ),
-                // Validates password length and confirmation match before calling AuthProvider.changePassword.
+                // Validates strong password rules and confirmation match before calling AuthProvider.changePassword.
                 ElevatedButton(
                   onPressed: loading
                       ? null
                       : () async {
-                          if (newCtrl.text.trim().length < 6) {
+                          if (currentCtrl.text.isEmpty) {
                             messenger.showSnackBar(
                               const SnackBar(
                                 content: Text(
-                                  'New password must be at least 6 characters.',
+                                  'Please enter your current password.',
                                 ),
                               ),
+                            );
+                            return;
+                          }
+                          final passwordError = Validators.validatePassword(
+                            newCtrl.text,
+                          );
+                          if (passwordError != null) {
+                            messenger.showSnackBar(
+                              SnackBar(content: Text(passwordError)),
                             );
                             return;
                           }
@@ -981,6 +991,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
 
     if (confirmed == true && mounted) {
+      final chatProvider = context.read<ChatProvider>();
+      final tripProvider = context.read<TripProvider>();
+      chatProvider.clearState();
+      tripProvider.clearState();
       await authProvider.logout();
       if (!mounted) return;
       navigator.pushAndRemoveUntil(
@@ -1037,9 +1051,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     // If confirmed, deactivate the account on the backend and redirect the user to LoginScreen.
     if (confirmed == true && mounted) {
+      final chatProvider = context.read<ChatProvider>();
+      final tripProvider = context.read<TripProvider>();
       final result = await authProvider.deactivateAccount();
       if (!mounted) return;
       if (result['success'] == true) {
+        chatProvider.clearState();
+        tripProvider.clearState();
         messenger.showSnackBar(
           SnackBar(
             duration: const Duration(seconds: 5),

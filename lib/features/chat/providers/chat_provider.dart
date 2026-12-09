@@ -305,4 +305,14 @@ class ChatProvider extends ChangeNotifier {
     }
     notifyListeners();
   }
+
+  // Clears in-memory chat messages and session history on user logout so accounts stay isolated.
+  void clearState() {
+    _messages.clear();
+    _currentItinerary = null;
+    _activeConversationId = null;
+    _chatSessions = [];
+    _isLoading = false;
+    notifyListeners();
+  }
 }

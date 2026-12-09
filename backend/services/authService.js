@@ -2,6 +2,7 @@
 // It covers sign-up with email OTP verification, login, Google sign-in, password resets,
 // profile updates, and a 15-day grace period before deactivated accounts are permanently deleted.
 
+import crypto from 'node:crypto';
 import User from '../models/userModel.js';
 import OTP from '../models/otpModel.js';
 import Trip from '../models/tripModel.js';
@@ -11,6 +12,12 @@ import sendEmail from '../utils/sendEmail.js';
 
 // Number of milliseconds in 15 days, used for the account deactivation grace window.
 const FIFTEEN_DAYS_MS = 15 * 24 * 60 * 60 * 1000;
+const EMAIL_REGEX = /^\S+@\S+\.\S+$/;
+
+// Normalizes email and OTP strings so uppercase letters or accidental spaces never break verification.
+export const normalizeEmail = (value) => String(value ?? '').trim().toLowerCase();
+export const normalizeOtp = (value) => String(value ?? '').replace(/\s+/g, '').trim();
+const generateSixDigitOtp = () => crypto.randomInt(100000, 1000000).toString();
 
 // Helper that takes an error message and HTTP status code and returns an Error object for Express error middleware.
 const createHttpError = (message, statusCode = 400) => {
@@ -95,76 +102,121 @@ const handleDeactivatedUserOnLogin = async (user) => {
 };
 
 // Generates a 6-digit OTP for a new user registration, saves it in MongoDB, and emails it to the user.
-export const sendRegistrationOTP = async ({ name, email }) => {
+export const sendRegistrationOTP = async ({ name, email } = {}, deps = {}) => {
+  const userModel = deps.userModel || User;
+  const otpModel = deps.otpModel || OTP;
+  const emailSender = deps.sendEmail || sendEmail;
+  const purgeFn = deps.purgeExpiredDeactivatedAccounts || purgeExpiredDeactivatedAccounts;
+
+  const cleanName = String(name ?? '').trim();
+  const cleanEmail = normalizeEmail(email);
+
+  if (cleanName.length < 3) {
+    throw createHttpError('Name must be at least 3 characters long', 400);
+  }
+  if (!EMAIL_REGEX.test(cleanEmail)) {
+    throw createHttpError('Please enter a valid email address', 400);
+  }
+
   // Clean up expired accounts first so an old deleted email can register again.
-  await purgeExpiredDeactivatedAccounts();
-  const existingUser = await User.findOne({ email });
+  await purgeFn();
+  const existingUser = await userModel.findOne({ email: cleanEmail });
   if (existingUser) {
     throw createHttpError('Email already exists', 400);
   }
 
-  // Create a random 6-digit verification code and upsert it for this email address.
-  const otp = Math.floor(100000 + Math.random() * 900000).toString();
+  // Create a cryptographically random 6-digit verification code and upsert it for this normalized email.
+  const otp = generateSixDigitOtp();
 
-  await OTP.findOneAndUpdate(
-    { email },
-    { otp, createdAt: Date.now() },
-    { upsert: true, new: true }
+  await otpModel.findOneAndUpdate(
+    { email: cleanEmail },
+    { email: cleanEmail, otp, createdAt: new Date() },
+    { upsert: true, new: true, setDefaultsOnInsert: true }
   );
 
   // Send the verification code by email and return HTTP 502 if the mail server fails.
   try {
-    await sendEmail({
-      email,
+    await emailSender({
+      email: cleanEmail,
       subject: 'Smart Trip AI - Verification Code',
-      message: `Hello ${name}, your verification code is ${otp}. It expires in 5 minutes.`,
-      html: `<h3>Welcome to Smart Trip AI</h3><p>Hello ${name},</p><p>Your verification code is: <b>${otp}</b></p><p>This code expires in 5 minutes.</p>`,
+      message: `Hello ${cleanName}, your verification code is ${otp}. It expires in 5 minutes.`,
+      html: `<h3>Welcome to Smart Trip AI</h3><p>Hello ${cleanName},</p><p>Your verification code is: <b>${otp}</b></p><p>This code expires in 5 minutes.</p>`,
     });
   } catch (error) {
     console.error('Email Error:', error);
-    throw createHttpError('Failed to send verification email', 502);
+    const msg = error?.code === 'SMTP_BLOCKED_ON_RENDER'
+      ? error.message
+      : 'Failed to send verification email';
+    throw createHttpError(msg, 502);
   }
 };
 
 // Checks that an email belongs to a registered user, generates a 6-digit reset OTP, and emails it to them.
-export const sendPasswordResetOTP = async ({ email }) => {
-  const user = await User.findOne({ email });
+export const sendPasswordResetOTP = async ({ email } = {}, deps = {}) => {
+  const userModel = deps.userModel || User;
+  const otpModel = deps.otpModel || OTP;
+  const emailSender = deps.sendEmail || sendEmail;
+  const purgeFn = deps.purgeExpiredDeactivatedAccounts || purgeExpiredDeactivatedAccounts;
+
+  const cleanEmail = normalizeEmail(email);
+  if (!EMAIL_REGEX.test(cleanEmail)) {
+    throw createHttpError('Please enter a valid email address', 400);
+  }
+
+  await purgeFn();
+  const user = await userModel.findOne({ email: cleanEmail });
   if (!user) {
     throw createHttpError('No user found with this email', 404);
   }
 
   // Generate a fresh 6-digit OTP and store it in the OTP collection with the current timestamp.
-  const otp = Math.floor(100000 + Math.random() * 900000).toString();
+  const otp = generateSixDigitOtp();
 
-  await OTP.findOneAndUpdate(
-    { email },
-    { otp, createdAt: Date.now() },
-    { upsert: true, new: true }
+  await otpModel.findOneAndUpdate(
+    { email: cleanEmail },
+    { email: cleanEmail, otp, createdAt: new Date() },
+    { upsert: true, new: true, setDefaultsOnInsert: true }
   );
 
   // Email the password reset OTP to the user.
   try {
-    await sendEmail({
-      email,
+    await emailSender({
+      email: cleanEmail,
       subject: 'Smart Trip AI - Password Reset Code',
       message: `Your password reset code is ${otp}. It expires in 5 minutes.`,
       html: `<h3>Password Reset</h3><p>Your password reset code is: <b>${otp}</b></p><p>This code expires in 5 minutes.</p>`,
     });
   } catch (error) {
     console.error('Email Error:', error);
-    throw createHttpError('Failed to send reset email', 502);
+    const msg = error?.code === 'SMTP_BLOCKED_ON_RENDER'
+      ? error.message
+      : 'Failed to send reset email';
+    throw createHttpError(msg, 502);
   }
 };
 
 // Verifies the user's OTP code and updates their account with the new password, which the User model hashes before saving.
-export const resetPasswordWithOTP = async ({ email, otp, password }) => {
-  const otpRecord = await OTP.findOne({ email, otp });
+export const resetPasswordWithOTP = async ({ email, otp, password } = {}, deps = {}) => {
+  const userModel = deps.userModel || User;
+  const otpModel = deps.otpModel || OTP;
+
+  const cleanEmail = normalizeEmail(email);
+  const cleanOtp = normalizeOtp(otp);
+
+  if (!cleanEmail || !cleanOtp) {
+    throw createHttpError('Email and verification code are required', 400);
+  }
+  if (!password || String(password).length < 8) {
+    throw createHttpError('Password must be at least 8 characters long', 400);
+  }
+
+  const otpRecord = await otpModel.findOne({ email: cleanEmail, otp: cleanOtp });
 
   if (!otpRecord) {
     throw createHttpError('Invalid or expired OTP', 400);
   }
 
-  const user = await User.findOne({ email });
+  const user = await userModel.findOne({ email: cleanEmail });
   if (!user) {
     throw createHttpError('User not found', 404);
   }
@@ -173,29 +225,53 @@ export const resetPasswordWithOTP = async ({ email, otp, password }) => {
   user.password = password;
   await user.save();
 
-  await OTP.deleteOne({ _id: otpRecord._id });
+  await otpModel.deleteOne({ _id: otpRecord._id });
 };
 
 // Checks the registration OTP, creates a verified user account with a hashed password, and returns a JWT login token.
-export const verifyOTPAndRegister = async ({ name, email, password, otp }) => {
-  const otpRecord = await OTP.findOne({ email, otp });
+export const verifyOTPAndRegister = async ({ name, email, password, otp } = {}, deps = {}) => {
+  const userModel = deps.userModel || User;
+  const otpModel = deps.otpModel || OTP;
+  const tokenGenerator = deps.generateToken || generateToken;
+
+  const cleanName = String(name ?? '').trim();
+  const cleanEmail = normalizeEmail(email);
+  const cleanOtp = normalizeOtp(otp);
+
+  if (!cleanEmail || !cleanOtp) {
+    throw createHttpError('Email and OTP are required', 400);
+  }
+  if (cleanName.length < 3) {
+    throw createHttpError('Name must be at least 3 characters long', 400);
+  }
+  if (!password || String(password).length < 8) {
+    throw createHttpError('Password must be at least 8 characters long', 400);
+  }
+
+  const otpRecord = await otpModel.findOne({ email: cleanEmail, otp: cleanOtp });
 
   if (!otpRecord) {
     throw createHttpError('Invalid or expired OTP', 400);
   }
 
+  const existingUser = await userModel.findOne({ email: cleanEmail });
+  if (existingUser) {
+    await otpModel.deleteOne({ _id: otpRecord._id });
+    throw createHttpError('Email already exists', 400);
+  }
+
   // Create the verified user in MongoDB; password hashing runs inside the User schema hook.
-  const user = await User.create({
-    name,
-    email,
+  const user = await userModel.create({
+    name: cleanName,
+    email: cleanEmail,
     password,
     isVerified: true,
   });
 
   // Remove the used OTP record and issue a signed JWT token for immediate sign-in.
-  await OTP.deleteOne({ _id: otpRecord._id });
+  await otpModel.deleteOne({ _id: otpRecord._id });
 
-  const token = generateToken(user._id);
+  const token = tokenGenerator(user._id);
 
   return {
     token,
@@ -204,9 +280,12 @@ export const verifyOTPAndRegister = async ({ name, email, password, otp }) => {
 };
 
 // Registers a new user directly with name, email, and password, then returns a signed JWT token and formatted profile.
-export const register = async ({ name, email, password }) => {
+export const register = async ({ name, email, password } = {}) => {
+  const cleanName = String(name ?? '').trim();
+  const cleanEmail = normalizeEmail(email);
+
   await purgeExpiredDeactivatedAccounts();
-  const existingUser = await User.findOne({ email });
+  const existingUser = await User.findOne({ email: cleanEmail });
 
   if (existingUser) {
     throw createHttpError('Email already exists', 400);
@@ -214,8 +293,8 @@ export const register = async ({ name, email, password }) => {
 
   // Save the new user record (password is hashed automatically) and generate their auth token.
   const user = await User.create({
-    name,
-    email,
+    name: cleanName,
+    email: cleanEmail,
     password,
   });
 
@@ -228,20 +307,23 @@ export const register = async ({ name, email, password }) => {
 };
 
 // Signs in or auto-registers a user via Google OAuth email, reactivating their account if needed, and returns a JWT token.
-export const googleLogin = async ({ name, email }) => {
-  if (!email) {
+export const googleLogin = async ({ name, email } = {}) => {
+  const cleanEmail = normalizeEmail(email);
+  if (!cleanEmail) {
     throw createHttpError('Email is required for Google login', 400);
   }
   await purgeExpiredDeactivatedAccounts();
-  let user = await User.findOne({ email });
+  let user = await User.findOne({ email: cleanEmail });
   let reactivated = false;
 
-  // If this Google email has never signed in before, create a verified account with a random placeholder password.
+  // If this Google email has never signed in before, create a verified account with a strong random placeholder password.
   if (!user) {
+    const rawName = String(name ?? '').trim() || cleanEmail.split('@')[0];
+    const validName = rawName.length >= 3 ? rawName : `${rawName} Traveler`.trim();
     user = await User.create({
-      name: name || email.split('@')[0],
-      email,
-      password: Math.random().toString(36).slice(-10),
+      name: validName,
+      email: cleanEmail,
+      password: crypto.randomBytes(16).toString('hex'),
       isVerified: true,
     });
   } else {
@@ -259,10 +341,14 @@ export const googleLogin = async ({ name, email }) => {
 };
 
 // Authenticates a user with email and password, checks bcrypt password match, handles reactivation, and returns a JWT token.
-export const login = async ({ email, password }) => {
+export const login = async ({ email, password } = {}) => {
+  const cleanEmail = normalizeEmail(email);
+  if (!cleanEmail || !password) {
+    throw createHttpError('Email and password are required', 400);
+  }
   await purgeExpiredDeactivatedAccounts();
   // Explicitly include the hashed password field so comparePassword can verify the login attempt.
-  const user = await User.findOne({ email }).select('+password');
+  const user = await User.findOne({ email: cleanEmail }).select('+password');
 
   if (!user) {
     throw createHttpError('Invalid credentials', 401);

@@ -10,7 +10,7 @@ import '../../../shared/widgets/app_background.dart';
 import '../../../shared/widgets/card.dart';
 import '../../../shared/widgets/primary_button.dart';
 import '../../../shared/widgets/app_logo.dart';
-import 'register_screen.dart';
+import '../../home/home_dashboard.dart';
 
 // Stateful screen that receives the pending name, email, and password from RegisterScreen.
 class RegisterOtpScreen extends StatefulWidget {
@@ -61,6 +61,21 @@ class _RegisterOtpScreenState extends State<RegisterOtpScreen>
       CurvedAnimation(parent: _shakeController, curve: Curves.elasticIn),
     );
 
+    for (int i = 0; i < 6; i++) {
+      _focusNodes[i].onKeyEvent = (node, event) {
+        if (event is KeyDownEvent &&
+            event.logicalKey == LogicalKeyboardKey.backspace &&
+            _controllers[i].text.isEmpty &&
+            i > 0) {
+          _controllers[i - 1].clear();
+          _focusNodes[i - 1].requestFocus();
+          setState(() {});
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      };
+    }
+
     _startResendTimer();
   }
 
@@ -94,11 +109,30 @@ class _RegisterOtpScreenState extends State<RegisterOtpScreen>
   String get _otpValue =>
       _controllers.map((c) => c.text).join();
 
-  // Automatically shifts focus to the next box when typing or to the previous box on backspace.
+  // Automatically shifts focus, handles single-digit overwrites, and distributes pasted 6-digit OTPs.
   void _onDigitChanged(int index, String value) {
-    if (value.isNotEmpty && index < 5) {
-      FocusScope.of(context).requestFocus(_focusNodes[index + 1]);
-    } else if (value.isEmpty && index > 0) {
+    final digits = value.replaceAll(RegExp(r'\D'), '');
+    if (digits.length >= 3) {
+      final startIdx = digits.length >= 6 ? 0 : index;
+      for (int i = 0; i < digits.length && (startIdx + i) < 6; i++) {
+        _controllers[startIdx + i].text = digits[i];
+      }
+      final targetFocus = (startIdx + digits.length - 1).clamp(0, 5);
+      FocusScope.of(context).requestFocus(_focusNodes[targetFocus]);
+      setState(() {});
+      return;
+    }
+    if (digits.isNotEmpty) {
+      final latestDigit = digits[digits.length - 1];
+      if (_controllers[index].text != latestDigit) {
+        _controllers[index].text = latestDigit;
+        _controllers[index].selection =
+            const TextSelection.collapsed(offset: 1);
+      }
+      if (index < 5) {
+        FocusScope.of(context).requestFocus(_focusNodes[index + 1]);
+      }
+    } else if (digits.isEmpty && index > 0) {
       FocusScope.of(context).requestFocus(_focusNodes[index - 1]);
     }
     setState(() {});
@@ -128,12 +162,15 @@ class _RegisterOtpScreenState extends State<RegisterOtpScreen>
 
       if (!mounted) return;
 
-      // When verification succeeds, pop back to the root route which now shows HomeDashboard.
+      // When verification succeeds, navigate straight to HomeDashboard and clear the auth stack.
       if (response["success"] == true) {
         _showSnackBar('Account verified! Welcome to Smart Trip AI.', isError: false);
-        Future.delayed(const Duration(seconds: 1), () {
+        Future.delayed(const Duration(milliseconds: 600), () {
           if (!mounted) return;
-          Navigator.of(context).popUntil((route) => route.isFirst);
+          Navigator.of(context).pushAndRemoveUntil(
+            MaterialPageRoute(builder: (_) => const HomeDashboard()),
+            (route) => false,
+          );
         });
       } else {
         _showSnackBar(response["message"] ?? 'Verification failed', isError: true);
@@ -376,7 +413,6 @@ class _RegisterOtpScreenState extends State<RegisterOtpScreen>
         focusNode: _focusNodes[index],
         keyboardType: TextInputType.number,
         textAlign: TextAlign.center,
-        maxLength: 1,
         style: const TextStyle(
           fontSize: 20,
           fontWeight: FontWeight.bold,

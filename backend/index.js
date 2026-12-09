@@ -58,6 +58,9 @@ app.get('/', (req, res) => {
 // Diagnostic health endpoint verifying both Express and its connection to the Python AI service.
 app.get('/api/health', async (req, res) => {
   const pythonHealthy = await checkPythonHealth(8000);
+  if (!pythonHealthy) {
+    ensurePythonAiService().catch(() => {});
+  }
   res.status(pythonHealthy ? 200 : 503).json({
     success: pythonHealthy,
     backend: 'ok',

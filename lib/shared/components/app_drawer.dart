@@ -10,6 +10,7 @@ import 'package:smart_trip_ai/features/profile/presentation/profile_screen.dart'
 import 'package:smart_trip_ai/features/authentication/presentation/login_screen.dart';
 import '../../features/authentication/providers/auth_provider.dart';
 import '../../features/chat/providers/chat_provider.dart';
+import '../../features/itinerary/providers/trip_provider.dart';
 
 // Stateless side drawer widget displaying user greeting and main app navigation items.
 class AppDrawer extends StatelessWidget {
@@ -121,18 +122,31 @@ class AppDrawer extends StatelessWidget {
             ),
             const Spacer(),
             const Divider(),
-            // Clears the user's login session and resets navigation back to LoginScreen.
+            // Clears the user's login, chat, and trip state and resets navigation back to LoginScreen.
             ListTile(
               leading: const Icon(Icons.logout, color: Colors.redAccent),
               title: const Text(
                 "Logout",
                 style: TextStyle(color: Colors.redAccent),
               ),
-              onTap: () {
-                Provider.of<AuthProvider>(context, listen: false).logout();
-                Navigator.pop(context);
-                Navigator.pushAndRemoveUntil(
+              onTap: () async {
+                final navigator = Navigator.of(context);
+                final authProvider = Provider.of<AuthProvider>(
                   context,
+                  listen: false,
+                );
+                final chatProvider = Provider.of<ChatProvider>(
+                  context,
+                  listen: false,
+                );
+                final tripProvider = Provider.of<TripProvider>(
+                  context,
+                  listen: false,
+                );
+                chatProvider.clearState();
+                tripProvider.clearState();
+                await authProvider.logout();
+                navigator.pushAndRemoveUntil(
                   MaterialPageRoute(builder: (context) => const LoginScreen()),
                   (route) => false,
                 );

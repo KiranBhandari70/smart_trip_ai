@@ -8,6 +8,24 @@ import '../../features/itinerary/models/trip_model.dart';
 
 // Central networking helper class that sends JSON requests and parses backend responses safely.
 class ApiService {
+  static const Duration _authTimeout = Duration(seconds: 60);
+
+  // Formats network and timeout exceptions into clear user-facing messages.
+  static Map<String, dynamic> _connectionError(
+    Object error, {
+    String prefix = 'Connection failed',
+  }) {
+    final raw = error.toString();
+    if (raw.contains('TimeoutException')) {
+      return {
+        "success": false,
+        "message":
+            "The server took too long to respond. If the cloud server is waking up, please try again in a few seconds.",
+      };
+    }
+    return {"success": false, "message": "$prefix: $error"};
+  }
+
   // Safely converts raw HTTP response text into a Dart Map and handles malformed server replies.
   static Map<String, dynamic> _decodeResponse(http.Response response) {
     try {
@@ -20,6 +38,15 @@ class ApiService {
         "message": "Invalid response format (${response.statusCode}).",
       };
     } catch (_) {
+      if (response.statusCode == 502 ||
+          response.statusCode == 503 ||
+          response.statusCode == 504) {
+        return {
+          "success": false,
+          "message":
+              "Server is waking up or temporarily unavailable (${response.statusCode}). Please try again.",
+        };
+      }
       return {
         "success": false,
         "message": "Server error (${response.statusCode}).",
@@ -33,15 +60,20 @@ class ApiService {
     required String email,
   }) async {
     try {
-      // Call the /auth/send-otp endpoint with the user's name and email address.
-      final response = await http.post(
-        Uri.parse("${ApiConstants.baseUrl}/auth/send-otp"),
-        headers: {"Content-Type": "application/json"},
-        body: jsonEncode({"name": name, "email": email}),
-      );
+      // Call the /auth/send-otp endpoint with the user's trimmed name and normalized email address.
+      final response = await http
+          .post(
+            Uri.parse("${ApiConstants.baseUrl}/auth/send-otp"),
+            headers: {"Content-Type": "application/json"},
+            body: jsonEncode({
+              "name": name.trim(),
+              "email": email.trim().toLowerCase(),
+            }),
+          )
+          .timeout(_authTimeout);
       return _decodeResponse(response);
     } catch (e) {
-      return {"success": false, "message": "Connection failed: $e"};
+      return _connectionError(e);
     }
   }
 
@@ -54,19 +86,21 @@ class ApiService {
   }) async {
     try {
       // Send registration details along with the entered OTP to /auth/verify-otp.
-      final response = await http.post(
-        Uri.parse("${ApiConstants.baseUrl}/auth/verify-otp"),
-        headers: {"Content-Type": "application/json"},
-        body: jsonEncode({
-          "name": name,
-          "email": email,
-          "password": password,
-          "otp": otp,
-        }),
-      );
+      final response = await http
+          .post(
+            Uri.parse("${ApiConstants.baseUrl}/auth/verify-otp"),
+            headers: {"Content-Type": "application/json"},
+            body: jsonEncode({
+              "name": name.trim(),
+              "email": email.trim().toLowerCase(),
+              "password": password,
+              "otp": otp.trim(),
+            }),
+          )
+          .timeout(_authTimeout);
       return _decodeResponse(response);
     } catch (e) {
-      return {"success": false, "message": "Connection failed: $e"};
+      return _connectionError(e);
     }
   }
 
@@ -75,15 +109,17 @@ class ApiService {
     required String email,
   }) async {
     try {
-      // Post the email address to /auth/forgot-password so the backend emails a reset code.
-      final response = await http.post(
-        Uri.parse("${ApiConstants.baseUrl}/auth/forgot-password"),
-        headers: {"Content-Type": "application/json"},
-        body: jsonEncode({"email": email}),
-      );
+      // Post the normalized email address to /auth/forgot-password so the backend emails a reset code.
+      final response = await http
+          .post(
+            Uri.parse("${ApiConstants.baseUrl}/auth/forgot-password"),
+            headers: {"Content-Type": "application/json"},
+            body: jsonEncode({"email": email.trim().toLowerCase()}),
+          )
+          .timeout(_authTimeout);
       return _decodeResponse(response);
     } catch (e) {
-      return {"success": false, "message": "Connection failed: $e"};
+      return _connectionError(e);
     }
   }
 
@@ -95,14 +131,20 @@ class ApiService {
   }) async {
     try {
       // Send the OTP code and new password to /auth/reset-password for verification.
-      final response = await http.post(
-        Uri.parse("${ApiConstants.baseUrl}/auth/reset-password"),
-        headers: {"Content-Type": "application/json"},
-        body: jsonEncode({"email": email, "otp": otp, "password": password}),
-      );
+      final response = await http
+          .post(
+            Uri.parse("${ApiConstants.baseUrl}/auth/reset-password"),
+            headers: {"Content-Type": "application/json"},
+            body: jsonEncode({
+              "email": email.trim().toLowerCase(),
+              "otp": otp.trim(),
+              "password": password,
+            }),
+          )
+          .timeout(_authTimeout);
       return _decodeResponse(response);
     } catch (e) {
-      return {"success": false, "message": "Connection failed: $e"};
+      return _connectionError(e);
     }
   }
 
@@ -113,14 +155,19 @@ class ApiService {
   }) async {
     try {
       // Send login credentials to /auth/login and decode the JSON response.
-      final response = await http.post(
-        Uri.parse("${ApiConstants.baseUrl}${ApiConstants.login}"),
-        headers: {"Content-Type": "application/json"},
-        body: jsonEncode({"email": email, "password": password}),
-      );
+      final response = await http
+          .post(
+            Uri.parse("${ApiConstants.baseUrl}${ApiConstants.login}"),
+            headers: {"Content-Type": "application/json"},
+            body: jsonEncode({
+              "email": email.trim().toLowerCase(),
+              "password": password,
+            }),
+          )
+          .timeout(_authTimeout);
       return _decodeResponse(response);
     } catch (e) {
-      return {"success": false, "message": "Connection failed: $e"};
+      return _connectionError(e);
     }
   }
 
@@ -363,14 +410,16 @@ class ApiService {
   ) async {
     try {
       // Send a PUT request to /trips/:tripId with the edited itinerary fields.
-      final response = await http.put(
-        Uri.parse("${ApiConstants.baseUrl}/trips/$tripId"),
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": "Bearer $token",
-        },
-        body: jsonEncode(tripData),
-      );
+      final response = await http
+          .put(
+            Uri.parse("${ApiConstants.baseUrl}/trips/$tripId"),
+            headers: {
+              "Content-Type": "application/json",
+              "Authorization": "Bearer $token",
+            },
+            body: jsonEncode(tripData),
+          )
+          .timeout(const Duration(seconds: 30));
       final decoded = _decodeResponse(response);
       if (decoded['success'] == true && decoded['data'] is Map) {
         decoded['data'] = TripModel.fromJson(
@@ -390,13 +439,15 @@ class ApiService {
   ) async {
     try {
       // Send an authenticated DELETE request to /trips/:tripId.
-      final response = await http.delete(
-        Uri.parse("${ApiConstants.baseUrl}/trips/$tripId"),
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": "Bearer $token",
-        },
-      );
+      final response = await http
+          .delete(
+            Uri.parse("${ApiConstants.baseUrl}/trips/$tripId"),
+            headers: {
+              "Content-Type": "application/json",
+              "Authorization": "Bearer $token",
+            },
+          )
+          .timeout(const Duration(seconds: 30));
       return _decodeResponse(response);
     } catch (e) {
       return {"success": false, "message": "Delete failed: $e"};

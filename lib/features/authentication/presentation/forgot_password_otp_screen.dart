@@ -12,6 +12,7 @@ import '../../../shared/widgets/custom_text_field.dart';
 import '../../../shared/widgets/primary_button.dart';
 import '../../../shared/widgets/app_logo.dart';
 import '../providers/auth_provider.dart';
+import 'login_screen.dart';
 
 // Stateful screen that receives the user's email address from the Forgot Password screen.
 class ForgotPasswordOtpScreen extends StatefulWidget {
@@ -60,6 +61,20 @@ class _ForgotPasswordOtpScreenState extends State<ForgotPasswordOtpScreen>
     _shakeAnimation = Tween<double>(begin: 0, end: 10).animate(
       CurvedAnimation(parent: _shakeController, curve: Curves.elasticIn),
     );
+    for (int i = 0; i < 6; i++) {
+      _focusNodes[i].onKeyEvent = (node, event) {
+        if (event is KeyDownEvent &&
+            event.logicalKey == LogicalKeyboardKey.backspace &&
+            _otpControllers[i].text.isEmpty &&
+            i > 0) {
+          _otpControllers[i - 1].clear();
+          _focusNodes[i - 1].requestFocus();
+          setState(() {});
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      };
+    }
     _startResendTimer();
   }
 
@@ -94,11 +109,30 @@ class _ForgotPasswordOtpScreenState extends State<ForgotPasswordOtpScreen>
   // Combines the text inside all 6 individual OTP boxes into a single 6-digit string.
   String get _otpValue => _otpControllers.map((c) => c.text).join();
 
-  // Moves cursor focus forward when a digit is typed or backward when deleted.
+  // Moves cursor focus forward, handles single-digit overwrites, and distributes pasted 6-digit OTPs.
   void _onDigitChanged(int index, String value) {
-    if (value.isNotEmpty && index < 5) {
-      FocusScope.of(context).requestFocus(_focusNodes[index + 1]);
-    } else if (value.isEmpty && index > 0) {
+    final digits = value.replaceAll(RegExp(r'\D'), '');
+    if (digits.length >= 3) {
+      final startIdx = digits.length >= 6 ? 0 : index;
+      for (int i = 0; i < digits.length && (startIdx + i) < 6; i++) {
+        _otpControllers[startIdx + i].text = digits[i];
+      }
+      final targetFocus = (startIdx + digits.length - 1).clamp(0, 5);
+      FocusScope.of(context).requestFocus(_focusNodes[targetFocus]);
+      setState(() {});
+      return;
+    }
+    if (digits.isNotEmpty) {
+      final latestDigit = digits[digits.length - 1];
+      if (_otpControllers[index].text != latestDigit) {
+        _otpControllers[index].text = latestDigit;
+        _otpControllers[index].selection =
+            const TextSelection.collapsed(offset: 1);
+      }
+      if (index < 5) {
+        FocusScope.of(context).requestFocus(_focusNodes[index + 1]);
+      }
+    } else if (digits.isEmpty && index > 0) {
       FocusScope.of(context).requestFocus(_focusNodes[index - 1]);
     }
     setState(() {});
@@ -129,12 +163,15 @@ class _ForgotPasswordOtpScreenState extends State<ForgotPasswordOtpScreen>
 
       if (!mounted) return;
 
-      // On success, show a green confirmation message and return to the Login screen.
+      // On success, show a green confirmation message and return cleanly to the Login screen.
       if (response["success"] == true) {
         _showSnackBar('Password reset successfully! Please login.', isError: false);
-        Future.delayed(const Duration(seconds: 1), () {
+        Future.delayed(const Duration(milliseconds: 600), () {
           if (!mounted) return;
-          Navigator.of(context).popUntil((route) => route.isFirst);
+          Navigator.of(context).pushAndRemoveUntil(
+            MaterialPageRoute(builder: (_) => const LoginScreen()),
+            (route) => false,
+          );
         });
       } else {
         _showSnackBar(response["message"] ?? 'Reset failed', isError: true);
@@ -305,7 +342,6 @@ class _ForgotPasswordOtpScreenState extends State<ForgotPasswordOtpScreen>
         focusNode: _focusNodes[index],
         keyboardType: TextInputType.number,
         textAlign: TextAlign.center,
-        maxLength: 1,
         inputFormatters: [FilteringTextInputFormatter.digitsOnly],
         onChanged: (val) => _onDigitChanged(index, val),
         decoration: InputDecoration(

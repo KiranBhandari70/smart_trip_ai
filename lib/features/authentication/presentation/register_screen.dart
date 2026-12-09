@@ -51,11 +51,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
 
     try {
+      final cleanName = _nameController.text.trim();
+      final cleanEmail = _emailController.text.trim().toLowerCase();
       // Request the backend to send a verification OTP to the entered email address.
-      final response = await authProvider.sendOTP(
-        _nameController.text.trim(),
-        _emailController.text.trim(),
-      );
+      final response = await authProvider.sendOTP(cleanName, cleanEmail);
 
       // Navigate to RegisterOtpScreen passing name, email, and password once OTP is sent.
       if (response["success"] == true) {
@@ -64,8 +63,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
           context,
           MaterialPageRoute(
             builder: (context) => RegisterOtpScreen(
-              email: _emailController.text.trim(),
-              name: _nameController.text.trim(),
+              email: cleanEmail,
+              name: cleanName,
               password: _passwordController.text,
             ),
           ),
@@ -183,8 +182,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           controller: _nameController,
                           hintText: "Full Name",
                           prefixIcon: Icons.person_4,
-                          validator: (value) =>
-                              Validators.validateRequired(value, 'Full Name'),
+                          validator: Validators.validateName,
                         ),
                         const SizedBox(height: 16),
                         // Email input field with email regex validation.

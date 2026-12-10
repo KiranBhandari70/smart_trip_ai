@@ -10,7 +10,7 @@ import {
   normalizeOtp,
 } from '../services/authService.js';
 import sendEmail from '../utils/sendEmail.js';
-import { resolveEmailPort, resolveOpenAiCompletionsUrl } from '../config/env.js';
+import { resolveEmailPort, resolveEmailWebhookUrl, resolveOpenAiCompletionsUrl } from '../config/env.js';
 
 const createInMemoryAuthDeps = () => {
   const users = [];
@@ -236,4 +236,38 @@ test('env helpers clean trailing commas in EMAIL_PORT and append /chat/completio
     'https://openrouter.ai/api/v1/chat/completions',
   );
   assert.equal(normalizeOtp(' 48 29 15 '), '482915');
+  assert.equal(
+    resolveEmailWebhookUrl('"AKfycbx12345_test"'),
+    'https://script.google.com/macros/s/AKfycbx12345_test/exec',
+  );
+  assert.equal(
+    resolveEmailWebhookUrl('https://script.google.com/macros/s/AKfycbx12345_test/dev'),
+    'https://script.google.com/macros/s/AKfycbx12345_test/exec',
+  );
+});
+
+test('sendEmail detects Google Sign-In HTML page and surfaces webhook error on Render without hiding behind SMTP timeout', async () => {
+  await assert.rejects(
+    () =>
+      sendEmail(
+        {
+          email: 'tester@example.com',
+          subject: 'OTP Code',
+          message: 'Code 123456',
+        },
+        {
+          env: { RENDER: 'true' },
+          emailConfig: {
+            emailWebhookUrl: 'https://script.google.com/macros/s/test/exec',
+            emailHost: 'smtp.gmail.com',
+            emailUser: 'samparkaconnection@gmail.com',
+            emailPassword: 'app-password',
+          },
+          httpPost: async () => ({
+            data: '<!DOCTYPE html><html><body>accounts.google.com Sign in</body></html>',
+          }),
+        },
+      ),
+    /Redeploy with "Who has access" set to "Anyone"/,
+  );
 });

@@ -41,12 +41,28 @@ export const resolveEmailPort = (env = process.env) => {
   return Number.isInteger(parsed) && parsed > 0 ? parsed : 587;
 };
 
+const stripQuotes = (value) =>
+  String(value || "").trim().replace(/^['"]+|['"]+$/g, "").trim();
+
+// Normalizes EMAIL_WEBHOOK_URL: strips quotes, expands bare Google Apps Script deployment IDs, and fixes /dev -> /exec.
+export const resolveEmailWebhookUrl = (rawValue) => {
+  const cleaned = stripQuotes(rawValue);
+  if (!cleaned) return undefined;
+  if (/^AKfycb[\w-]+$/i.test(cleaned)) {
+    return `https://script.google.com/macros/s/${cleaned}/exec`;
+  }
+  if (/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/dev$/i.test(cleaned)) {
+    return cleaned.replace(/\/dev$/i, "/exec");
+  }
+  return cleaned;
+};
+
 // Normalizes an OpenAI-compatible base URL or completions URL so it always targets `/chat/completions`.
 export const resolveOpenAiCompletionsUrl = (
   rawUrl,
   fallback = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions",
 ) => {
-  const trimmed = String(rawUrl || "").trim().replace(/\/+$/, "");
+  const trimmed = stripQuotes(rawUrl).replace(/\/+$/, "");
   if (!trimmed) return fallback;
   return /\/chat\/completions$/i.test(trimmed) ? trimmed : `${trimmed}/chat/completions`;
 };
@@ -62,17 +78,17 @@ export const config = {
   corsOrigin: process.env.CORS_ORIGIN,
 
   // Outbound email settings: supports HTTPS relays/APIs (port 443, ideal for Render) and SMTP via Nodemailer.
-  emailHost: process.env.EMAIL_HOST?.trim() || undefined,
+  emailHost: stripQuotes(process.env.EMAIL_HOST) || undefined,
   emailPort: resolveEmailPort(),
   emailSecure: process.env.EMAIL_SECURE === "true" || resolveEmailPort() === 465,
-  emailUser: process.env.EMAIL_USER?.trim() || undefined,
-  emailPassword: process.env.EMAIL_PASSWORD?.trim() || undefined,
-  emailFrom: process.env.EMAIL_FROM?.trim() || process.env.EMAIL_USER?.trim() || undefined,
-  emailFromName: process.env.EMAIL_FROM_NAME?.trim() || "Smart Trip AI",
-  emailWebhookUrl: process.env.EMAIL_WEBHOOK_URL?.trim() || undefined,
-  emailWebhookSecret: process.env.EMAIL_WEBHOOK_SECRET?.trim() || undefined,
-  brevoApiKey: process.env.BREVO_API_KEY?.trim() || undefined,
-  resendApiKey: process.env.RESEND_API_KEY?.trim() || undefined,
+  emailUser: stripQuotes(process.env.EMAIL_USER) || undefined,
+  emailPassword: stripQuotes(process.env.EMAIL_PASSWORD) || undefined,
+  emailFrom: stripQuotes(process.env.EMAIL_FROM) || stripQuotes(process.env.EMAIL_USER) || undefined,
+  emailFromName: stripQuotes(process.env.EMAIL_FROM_NAME) || "Smart Trip AI",
+  emailWebhookUrl: resolveEmailWebhookUrl(process.env.EMAIL_WEBHOOK_URL),
+  emailWebhookSecret: stripQuotes(process.env.EMAIL_WEBHOOK_SECRET) || undefined,
+  brevoApiKey: stripQuotes(process.env.BREVO_API_KEY) || undefined,
+  resendApiKey: stripQuotes(process.env.RESEND_API_KEY) || undefined,
 
   // API keys and model names for AI language models (Gemini, Qwen, and Groq) used in chat and narrative generation.
   geminiApiKey: process.env.GEMINI_API_KEY,

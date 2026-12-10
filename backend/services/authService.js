@@ -144,9 +144,10 @@ export const sendRegistrationOTP = async ({ name, email } = {}, deps = {}) => {
     });
   } catch (error) {
     console.error('Email Error:', error);
-    const msg = error?.code === 'SMTP_BLOCKED_ON_RENDER'
-      ? error.message
-      : 'Failed to send verification email';
+    const msg =
+      error?.code === 'SMTP_BLOCKED_ON_RENDER' || error?.code === 'EMAIL_TRANSPORT_ERROR'
+        ? error.message
+        : 'Failed to send verification email';
     throw createHttpError(msg, 502);
   }
 };
@@ -188,9 +189,10 @@ export const sendPasswordResetOTP = async ({ email } = {}, deps = {}) => {
     });
   } catch (error) {
     console.error('Email Error:', error);
-    const msg = error?.code === 'SMTP_BLOCKED_ON_RENDER'
-      ? error.message
-      : 'Failed to send reset email';
+    const msg =
+      error?.code === 'SMTP_BLOCKED_ON_RENDER' || error?.code === 'EMAIL_TRANSPORT_ERROR'
+        ? error.message
+        : 'Failed to send reset email';
     throw createHttpError(msg, 502);
   }
 };

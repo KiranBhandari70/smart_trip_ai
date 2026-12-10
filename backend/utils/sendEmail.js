@@ -5,7 +5,51 @@
 
 import axios from 'axios';
 import nodemailer from 'nodemailer';
-import { config } from '../config/env.js';
+import { config, resolveEmailWebhookUrl } from '../config/env.js';
+
+const createConfigError = (message, code = 'EMAIL_TRANSPORT_ERROR') => {
+  const err = new Error(message);
+  err.code = code;
+  return err;
+};
+
+// Detects HTML responses returned by misconfigured Google Apps Script Web Apps (e.g. "Who has access" != "Anyone").
+const inspectWebhookResponseData = (data) => {
+  if (data && typeof data === 'object') {
+    if (data.ok === false || data.success === false) {
+      throw new Error(data.error || data.message || 'Webhook relay rejected email');
+    }
+    return;
+  }
+  if (typeof data === 'string') {
+    const trimmed = data.trim();
+    if (/^<!doctype html|^<html/i.test(trimmed)) {
+      if (/accounts\.google\.com|ServiceLogin|Sign in/i.test(trimmed)) {
+        throw new Error(
+          'Google Apps Script Web App returned a Sign-In page. Redeploy with "Who has access" set to "Anyone".',
+        );
+      }
+      if (/script function not found:\s*doPost/i.test(trimmed)) {
+        throw new Error(
+          'Google Apps Script could not find doPost(). Save Code.gs and create a New deployment.',
+        );
+      }
+      throw new Error(
+        'Google Apps Script returned an HTML error page instead of JSON. Check Web App URL (/exec) and "Anyone" access.',
+      );
+    }
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (parsed?.ok === false || parsed?.success === false) {
+        throw new Error(parsed.error || parsed.message || 'Webhook relay rejected email');
+      }
+    } catch (parseErr) {
+      if (parseErr.message && parseErr.message !== 'Webhook relay rejected email' && !/JSON/i.test(parseErr.message)) {
+        throw parseErr;
+      }
+    }
+  }
+};
 
 // Sends an email via the first configured and working transport (HTTPS Webhook -> Brevo -> Resend -> SMTP).
 const sendEmail = async (options = {}, deps = {}) => {
@@ -21,13 +65,14 @@ const sendEmail = async (options = {}, deps = {}) => {
 
   const fromName = emailConfig.emailFromName || 'Smart Trip AI';
   const fromAddress = emailConfig.emailFrom || emailConfig.emailUser || 'noreply@smarttripai.com';
+  const webhookUrl = resolveEmailWebhookUrl(emailConfig.emailWebhookUrl);
   const errors = [];
 
   // 1. HTTPS Webhook / Google Apps Script Relay (port 443 - works on Render Free Tier with Gmail).
-  if (emailConfig.emailWebhookUrl) {
+  if (webhookUrl) {
     try {
       const response = await httpPost(
-        emailConfig.emailWebhookUrl,
+        webhookUrl,
         {
           to: recipient,
           subject: options.subject,
@@ -37,16 +82,18 @@ const sendEmail = async (options = {}, deps = {}) => {
           ...(emailConfig.emailWebhookSecret ? { secret: emailConfig.emailWebhookSecret } : {}),
         },
         {
-          timeout: 15000,
+          timeout: 20000,
           headers: { 'Content-Type': 'application/json' },
         },
       );
-      if (response?.data?.ok === false || response?.data?.success === false) {
-        throw new Error(response?.data?.error || response?.data?.message || 'Webhook relay rejected email');
-      }
+      inspectWebhookResponseData(response?.data);
       return { provider: 'webhook' };
     } catch (err) {
-      errors.push(`webhook: ${err.message}`);
+      const detail = err.response?.status
+        ? `HTTP ${err.response.status} (${err.message})`
+        : err.message;
+      console.error(`[email] EMAIL_WEBHOOK_URL delivery failed: ${detail}`);
+      errors.push(`webhook: ${detail}`);
     }
   }
 
@@ -73,7 +120,9 @@ const sendEmail = async (options = {}, deps = {}) => {
       );
       return { provider: 'brevo' };
     } catch (err) {
-      errors.push(`brevo: ${err.response?.data?.message || err.message}`);
+      const detail = err.response?.data?.message || err.message;
+      console.error(`[email] BREVO_API_KEY delivery failed: ${detail}`);
+      errors.push(`brevo: ${detail}`);
     }
   }
 
@@ -100,8 +149,19 @@ const sendEmail = async (options = {}, deps = {}) => {
       );
       return { provider: 'resend' };
     } catch (err) {
-      errors.push(`resend: ${err.response?.data?.message || err.message}`);
+      const detail = err.response?.data?.message || err.message;
+      console.error(`[email] RESEND_API_KEY delivery failed: ${detail}`);
+      errors.push(`resend: ${detail}`);
     }
+  }
+
+  // On Render Free Tier, if an HTTPS email transport was configured and failed, surface its exact error immediately
+  // rather than waiting 12s on blocked outbound SMTP port 587 and hiding the real webhook/API error.
+  if (env.RENDER && errors.length > 0) {
+    throw createConfigError(
+      `HTTPS email relay failed (${errors.join('; ')})`,
+      'EMAIL_TRANSPORT_ERROR',
+    );
   }
 
   // 4. Nodemailer SMTP transport with bounded connection/socket timeouts so blocked ports fail fast.
@@ -140,13 +200,12 @@ const sendEmail = async (options = {}, deps = {}) => {
         console.error(
           `[email] Outbound SMTP (${emailConfig.emailHost}:${port}) timed out on Render. ` +
           'Render Free Web Services block outbound SMTP ports 25/465/587. ' +
-          'Set EMAIL_WEBHOOK_URL (see backend/scripts/googleAppsScriptEmailRelay.gs) or BREVO_API_KEY to send OTP emails over HTTPS port 443.',
+          'Set EMAIL_WEBHOOK_URL (see backend/scripts/googleAppsScriptEmailRelay.gs) or BREVO_API_KEY on Render.',
         );
-        const renderErr = new Error(
-          'Email delivery timed out because cloud SMTP ports are blocked. Configure EMAIL_WEBHOOK_URL or BREVO_API_KEY on Render.',
+        throw createConfigError(
+          'Email delivery timed out because cloud SMTP ports are blocked and EMAIL_WEBHOOK_URL / BREVO_API_KEY is not active on this Render service.',
+          'SMTP_BLOCKED_ON_RENDER',
         );
-        renderErr.code = 'SMTP_BLOCKED_ON_RENDER';
-        throw renderErr;
       }
       errors.push(`smtp: ${err.message}`);
     }

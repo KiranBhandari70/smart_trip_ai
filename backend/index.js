@@ -55,16 +55,26 @@ app.get('/', (req, res) => {
   });
 });
 
-// Diagnostic health endpoint verifying both Express and its connection to the Python AI service.
+// Diagnostic health endpoint verifying Express, active email transport type, and Python AI service connection.
 app.get('/api/health', async (req, res) => {
   const pythonHealthy = await checkPythonHealth(8000);
   if (!pythonHealthy) {
     ensurePythonAiService().catch(() => {});
   }
+  const emailTransport = config.emailWebhookUrl
+    ? 'webhook'
+    : config.brevoApiKey
+      ? 'brevo'
+      : config.resendApiKey
+        ? 'resend'
+        : config.emailHost
+          ? 'smtp'
+          : 'none';
   res.status(pythonHealthy ? 200 : 503).json({
     success: pythonHealthy,
     backend: 'ok',
     pythonAiHealthy: pythonHealthy,
+    emailTransport,
   });
 });
 

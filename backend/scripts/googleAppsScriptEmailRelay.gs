@@ -1,29 +1,42 @@
 /**
  * Google Apps Script HTTPS Email Relay for Smart Trip AI (Render Free Tier compatible)
  *
- * Why this exists:
- * Render Free Web Services block outbound TCP traffic on SMTP ports 25, 465, and 587,
- * while outbound HTTPS (port 443) is open. Deploying this script on your Gmail account
- * (e.g. samparkaconnection@gmail.com) lets the Render backend send OTP emails over HTTPS
- * from your real Gmail inbox to any recipient for free.
- *
- * 1-Minute Setup:
- * 1. Open https://script.google.com while signed into samparkaconnection@gmail.com
- * 2. Click "New project", paste this entire file into Code.gs, and save.
- * 3. (Optional) Set SHARED_SECRET below and set the same value in Render's EMAIL_WEBHOOK_SECRET.
- * 4. Click "Deploy" -> "New deployment" -> Select type: "Web app":
+ * IMPORTANT — DO NOT SKIP STEP 3 (AUTHORIZE MAILAPP):
+ * 1. Open https://script.google.com/home while signed into samparkaconnection@gmail.com
+ * 2. Paste this entire file into Code.gs and press Ctrl+S to save.
+ * 3. In the top toolbar dropdown (next to "Run"), select `authorizeMailPermission` and click **Run**:
+ *      - Click "Review permissions" -> choose samparkaconnection@gmail.com
+ *      - Click "Advanced" -> "Go to Untitled project (unsafe)" -> "Allow"
+ *      - Confirm Execution log says: "MailApp authorized! Remaining daily quota: ..."
+ * 4. Click "Deploy" -> "New deployment" -> Gear icon -> "Web app":
  *      - Execute as: "Me"
- *      - Who has access: "Anyone"
- * 5. Authorize when prompted, copy the Web App URL (`https://script.google.com/macros/s/.../exec`),
- *    and add it to your Render backend Environment Variables as:
- *      EMAIL_WEBHOOK_URL=https://script.google.com/macros/s/.../exec
+ *      - Who has access: "Anyone"   <-- MUST be "Anyone" (NOT "Anyone with Google Account"!)
+ * 5. Click "Deploy", copy the **Web app URL** (`https://script.google.com/macros/s/AKfycb.../exec`),
+ *    and add it in Render Dashboard -> `smart-trip-ai-t07z` (Node backend) -> Environment:
+ *      Key:   EMAIL_WEBHOOK_URL
+ *      Value: https://script.google.com/macros/s/AKfycb.../exec
  */
 
-const SHARED_SECRET = ''; // Optional: set a secret string and match EMAIL_WEBHOOK_SECRET in backend env
+const SHARED_SECRET = ''; // Optional: leave empty unless EMAIL_WEBHOOK_SECRET is also set on Render
+
+// Run this function ONCE in the Apps Script editor toolbar to grant MailApp permission!
+function authorizeMailPermission() {
+  const quota = MailApp.getRemainingDailyQuota();
+  Logger.log('MailApp authorized! Remaining daily quota: ' + quota);
+}
+
+function doGet() {
+  return jsonResponse({
+    success: true,
+    service: 'Smart Trip AI Email Relay',
+    status: 'ready',
+  });
+}
 
 function doPost(e) {
   try {
-    const payload = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    const rawBody = (e && e.postData && e.postData.contents) || '{}';
+    const payload = JSON.parse(rawBody);
 
     if (SHARED_SECRET && payload.secret !== SHARED_SECRET) {
       return jsonResponse({ success: false, error: 'Unauthorized webhook secret' });
